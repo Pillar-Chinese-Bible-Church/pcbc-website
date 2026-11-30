@@ -22,6 +22,7 @@ eleventyComputed:
     <h1>{{ e.title | t(c) | escape }}</h1>
   </header>
   <div class="event-layout">
+    <div class="event-side">
     <aside class="event-info" aria-labelledby="event-info-heading">
       <h2 id="event-info-heading">{{ u.events.info }}</h2>
       <dl>
@@ -34,10 +35,13 @@ eleventyComputed:
       {% if e.map_url %}<p><a href="{{ e.map_url }}" target="_blank" rel="noopener">{{ u.events.directions }} ↗</a></p>{% endif %}
       {% if e.registration_url %}<a class="btn dark" data-event-end="{{ e.end }}" href="{{ e.registration_url }}" target="_blank" rel="noopener">{{ u.events.register }} ↗</a>{% endif %}
     </aside>
-    <article class="event-description">
-      {% if e.image %}<img src="{{ e.image }}" alt="{{ e.image_alt | t(c) | escape }}" sizes="(max-width: 760px) 100vw, 680px">{% endif %}
-      <h2>{{ u.events.about }}</h2>
+    <section class="event-about" aria-labelledby="event-about-heading">
+      <h2 id="event-about-heading">{{ u.events.about }}</h2>
       <p>{{ e.details | tt(c) | safe }}</p>
-    </article>
+    </section>
+    </div>
+    {% if e.image %}<article class="event-description">
+      <img src="{{ e.image }}" alt="{{ e.image_alt | t(c) | escape }}" sizes="(max-width: 760px) 100vw, 680px">
+    </article>{% endif %}
   </div>
 </main>
