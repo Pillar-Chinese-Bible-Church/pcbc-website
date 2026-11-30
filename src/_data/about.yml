@@ -25,7 +25,6 @@ mission:
 pastor:
   heading: { zh: 牧者介绍, hant: 牧者介紹, en: Our Pastor }
   name: { zh: 杨东牧师, hant: 楊東牧師, en: Pastor Bill Yang }
-  role: { zh: 柱石华人圣经教会 牧师, hant: 柱石華人聖經教會 牧師, en: "Pastor, Pillar Chinese Bible Church" }
   bio:
     zh: |-
       杨东牧师出生于北京，大学期间主修芯片设计专业，毕业后在中科院软件所工作，后于1996年到美国的一家网络公司任职。
