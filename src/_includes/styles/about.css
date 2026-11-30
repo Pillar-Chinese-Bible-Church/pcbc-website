@@ -1,6 +1,7 @@
 /* About: church introduction, sourced pastor details, and the relocated Church Life rows. */
 .about-mission { display: grid; gap: 24px; padding-block: 42px; }
 .about-mission>div { max-width: 48rem; }
+.about-mission .about-lead { margin-bottom: 18px; }
 .about-mission h2, .about-page .together>h2 { font-size: 1.75rem; font-weight: 500; }
 .about-page .together>h2 { margin-bottom: 24px; }
 .about-mission p { font-size: 1.15rem; line-height: 1.85; }

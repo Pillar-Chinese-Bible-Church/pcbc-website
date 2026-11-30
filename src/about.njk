@@ -16,11 +16,11 @@ eleventyComputed:
   <header class="about-heading page-heading">
     <div class="wrap">
       <h1>{{ a.title | t(c) }}</h1>
-      <p class="about-intro">{{ a.intro | t(c) }}</p>
     </div>
   </header>
 
   <section class="about-mission wrap" aria-labelledby="mission-heading">
+    <div class="about-lead"><p>{{ a.intro | t(c) }}</p></div>
     <h2 id="mission-heading">{{ a.mission.heading | t(c) }}</h2>
     <div>
       <p>{{ a.mission.text | t(c) }}</p>
