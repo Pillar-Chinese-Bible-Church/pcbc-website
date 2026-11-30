@@ -29,16 +29,15 @@ function inspect(value, location) {
 // Only required copy is constrained here; optional introductions/notes may stay empty.
 const required = {
   "site.yml": ["name", "address", "map_link", "email", "sunday.time", "sunday.place", "sunday.note"],
-  "homepage.yml": ["hero.title", "hero.subtitle", "hero.button", "hero.about_button", "hero.image", "hero.image_alt", "sunday.heading", "sunday.image", "sunday.image_alt", "week.heading", "verse.text", "verse.reference", "values.heading", "values.button"],
-  "about.yml": ["title", "intro", "mission.heading", "mission.text", "mission.welcome", "pastor.name", "pastor.bio", "pastor.email", "pastor.image", "pastor.image_alt", "life.heading"],
+  "homepage.yml": ["life.heading", "hero.title", "hero.subtitle", "hero.button", "hero.about_button", "hero.image", "hero.image_alt", "sunday.heading", "sunday.image", "sunday.image_alt", "week.heading", "verse.text", "verse.reference", "values.heading", "values.button"],
+  "about.yml": ["title", "intro", "mission.heading", "mission.text", "mission.welcome", "pastor.name", "pastor.bio", "pastor.email", "pastor.image", "pastor.image_alt"],
   "beliefs.yml": ["title", "question", "button"],
   "events.yml": ["heading"],
   "photos.yml": ["label"],
   "giving.yml": ["title", "intro", "payee", "zelle_email", "office_email", "qr_image", "qr_alt", "methods_heading"],
 };
 const lists = {
-  "homepage.yml": { "week.gatherings": ["name", "time"] },
-  "about.yml": { "life.rows": ["title", "text", "image", "image_alt"] },
+  "homepage.yml": { "week.gatherings": ["name", "time"], "life.rows": ["title", "text", "image", "image_alt"] },
   "beliefs.yml": { items: ["title", "text", "refs"] },
   "values.yml": { items: ["title", "summary", "text", "refs"] },
   "photos.yml": { strip: ["image", "alt"] },

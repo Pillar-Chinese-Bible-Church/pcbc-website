@@ -139,6 +139,20 @@ content:
               - { name: time, label: 时间 When, type: object, fields: *line }
               - { name: place, label: 地点（可以不填）Where, type: object, fields: *line }
               - { name: topic, label: 内容（可以不填）What, type: object, fields: *line }
+      - name: life
+        label: 教会生活 Church life
+        type: object
+        fields:
+          - { name: heading, label: 标题 Heading, type: object, fields: *line }
+          - name: rows
+            label: 每一行（照片 + 文字）Rows
+            type: object
+            list: true
+            fields:
+              - { name: title, label: 标题 Title, type: object, fields: *line }
+              - { name: text, label: 文字 Text, type: object, fields: *para }
+              - { name: image, label: 照片 Photo, type: image }
+              - { name: image_alt, label: 照片说明 Photo description, type: object, fields: *line }
       - name: verse
         label: 经文 Verse
         type: object
@@ -198,20 +212,6 @@ content:
           - { name: image, label: 照片 Portrait, type: image }
           - { name: image_alt, label: 照片说明 Portrait description, type: object, fields: *line }
       - { name: beliefs_link, label: 信仰告白按钮 Beliefs link, type: object, fields: *line }
-      - name: life
-        label: 教会生活 Church life
-        type: object
-        fields:
-          - { name: heading, label: 标题 Heading, type: object, fields: *line }
-          - name: rows
-            label: 每一行（照片 + 文字）Rows
-            type: object
-            list: true
-            fields:
-              - { name: title, label: 标题 Title, type: object, fields: *line }
-              - { name: text, label: 文字 Text, type: object, fields: *para }
-              - { name: image, label: 照片 Photo, type: image }
-              - { name: image_alt, label: 照片说明 Photo description, type: object, fields: *line }
 
   - name: event_section
     label: 活动栏目 Events section

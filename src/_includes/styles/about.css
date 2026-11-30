@@ -30,7 +30,7 @@
 
 /* Church life rows (Olive Tree) */
 .together { padding-block: 40px 0; }
-.about-page .together { padding-bottom: 56px; }
+.together { padding-bottom: 56px; }
 .rows { display: grid; gap: 32px; }
 .row { display: grid; grid-template-columns: .85fr 1.15fr; gap: 32px; align-items: center; }
 .row:nth-child(even) { grid-template-columns: 1.15fr .85fr; }
@@ -49,7 +49,7 @@
 
 /* Official core values share their titles and copy with the homepage summaries. */
 .about-mission p + p { margin-top: 16px; }
-.about-values { padding-block: 42px 0; scroll-margin-top: 88px; }
+.about-values { padding-block: 42px 56px; scroll-margin-top: 88px; }
 .about-values > h2 { font-size: 1.75rem; font-weight: 500; margin-bottom: 24px; }
 .core-values-list { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px; }
 .core-values-list li { border-top: 1px solid var(--line); padding-top: 20px; }

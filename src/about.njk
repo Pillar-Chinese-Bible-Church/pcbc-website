@@ -61,19 +61,5 @@ eleventyComputed:
     </ol>
   </section>
 
-  <section class="together wrap" id="church-life">
-    <h2>{{ about.life.heading | t(c) }}</h2>
-    <div class="rows">
-      {%- for row in about.life.rows %}
-      <div class="row">
-        <div class="pic"><img src="{{ row.image }}" alt="{{ row.image_alt | t(c) }}" sizes="(max-width: 760px) 100vw, 620px"></div>
-        <div>
-          <h3>{{ row.title | t(c) }}</h3>
-          <p>{{ row.text | t(c) }}</p>
-        </div>
-      </div>
-      {%- endfor %}
-    </div>
-  </section>
 
 </main>
