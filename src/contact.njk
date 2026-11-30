@@ -59,14 +59,12 @@ eleventyComputed:
       <section class="contact-email-block">
         <h2>{{ f.emailTitle }}</h2>
         <a class="contact-email" href="mailto:{{ site.email }}">{{ site.email }}</a>
-        <a class="btn dark" href="mailto:{{ site.email }}">{{ f.emailAction }} ↗</a>
       </section>
       <section class="contact-visit-block">
         <h2>{{ f.visitTitle }}</h2>
         <p class="contact-service-time">{{ site.sunday.time | t(c) }}</p>
         <h3>{{ f.address }}</h3>
-        <p>{{ site.address }}</p>
-        <a href="{{ site.map_link }}" target="_blank" rel="noopener">{{ f.directions }} ↗</a>
+        <p class="contact-address"><a href="{{ site.map_link }}" target="_blank" rel="noopener">{{ site.address }}</a></p>
       </section>
     </aside>
     <a class="contact-back" href="{{ L.prefix }}/">{{ f.home }}</a>
