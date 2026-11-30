@@ -198,9 +198,6 @@ content:
           - { name: image, label: 照片 Portrait, type: image }
           - { name: image_alt, label: 照片说明 Portrait description, type: object, fields: *line }
       - { name: beliefs_link, label: 信仰告白按钮 Beliefs link, type: object, fields: *line }
-      - { name: visit_heading, label: 到访标题 Visit heading, type: object, fields: *line }
-      - { name: visit_link, label: 主日信息链接 Sunday link, type: object, fields: *line }
-      - { name: contact_link, label: 联系链接 Contact link, type: object, fields: *line }
       - name: life
         label: 教会生活 Church life
         type: object

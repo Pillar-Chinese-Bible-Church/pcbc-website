@@ -76,13 +76,4 @@ eleventyComputed:
     </div>
   </section>
 
-  <section class="about-visit">
-    <div class="wrap">
-      <div><h2>{{ a.visit_heading | t(c) }}</h2><p>{{ site.sunday.time | t(c) }} · {{ site.address }}</p></div>
-      <div class="about-actions">
-        <a class="btn dark" href="{{ L.prefix }}/#sunday">{{ a.visit_link | t(c) }}</a>
-        <a class="about-text-link" href="{{ L.prefix }}/contact/">{{ a.contact_link | t(c) }} <span aria-hidden="true">→</span></a>
-      </div>
-    </div>
-  </section>
 </main>

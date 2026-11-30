@@ -49,9 +49,6 @@ pastor:
   image: /images/pastor-yang.png
   image_alt: { zh: 杨东牧师, hant: 楊東牧師, en: Pastor Bill Yang }
 beliefs_link: { zh: 阅读我们的信仰告白, hant: 閱讀我們的信仰告白, en: Read our Statement of Faith }
-visit_heading: { zh: 欢迎来认识我们, hant: 歡迎來認識我們, en: Come get to know us }
-visit_link: { zh: 主日崇拜信息, hant: 主日崇拜資訊, en: Plan a Sunday visit }
-contact_link: { zh: 联系我们, hant: 聯絡我們, en: Get in touch }
 life:
   heading:
     zh: 教会生活
