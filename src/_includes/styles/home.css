@@ -114,8 +114,10 @@
 /* Values (City Light) */
 .values { background: var(--soft); padding-block: 44px; }
 .values h2, .values .more { text-align: center; }
-.values-boxes .box, .values-boxes .box:nth-child(n) { text-align: center; padding-inline: 12px; }
-.values-boxes .box h3 { margin-bottom: 0; }
+.vlist { width: fit-content; max-width: 100%; margin: 0 auto; display: grid; gap: 22px; }
+.vitem { display: grid; grid-template-columns: 40px 1fr; gap: 16px; align-items: center; }
+.vitem .num { font-size: 2rem; font-weight: 400; color: #7F93AB; line-height: 1.2; }
+.vitem h3 { font-size: 1.2rem; font-weight: 500; }
 .values .more { margin-top: 28px; }
 .values .more .btn { margin-top: 0; }
 

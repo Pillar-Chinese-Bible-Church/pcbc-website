@@ -117,9 +117,9 @@
       {%- if h.values.mission | t(c) %}
       <p class="intro">{{ h.values.mission | t(c) }}</p>
       {%- endif %}
-      <div class="boxes values-boxes">
+      <div class="vlist">
         {%- for v in values.items %}
-        <div class="box"><h3>{{ v.title | t(c) }}</h3></div>
+        <div class="vitem"><span class="num">{{ loop.index }}</span><h3>{{ v.title | t(c) }}</h3></div>
         {%- endfor %}
       </div>
       <p class="more"><a class="btn dark" href="{{ L.prefix }}/about/#core-values">{{ h.values.button | t(c) }}</a></p>
