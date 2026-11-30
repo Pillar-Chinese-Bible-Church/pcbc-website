@@ -32,6 +32,8 @@
 .sermon-empty a { display: inline-block; margin-top: 18px; }
 .sermon-detail, .bulletin-content { padding-block: 30px 42px; }
 .sermon-back { display: inline-block; margin-bottom: 28px; }
+.bulletin-page .sermon-back { margin-bottom: 14px; }
+.bulletin-date { margin-bottom: 20px; font-size: 1.15rem; color: var(--ink); }
 .bulletin-section { padding-block: 14px 32px; }
 .bulletin-program { list-style: none; margin: 0; padding: 0; }
 .bulletin-program li { border-bottom: 1px solid var(--line); padding-block: 14px; }
@@ -74,6 +76,6 @@
 @media print {
   .bulletin-page .sermon-back, .sermon-preview-bar, body:has(.bulletin-page) .top, body:has(.bulletin-page) footer, .bulletin-page .sermon-recording-band { display: none; }
   .bulletin-page .page-heading { background: white; color: black; padding-block: 12px; }
-  .bulletin-page .page-heading p { color: black; }
+  .bulletin-page .page-heading p, .bulletin-page .bulletin-date { color: black; }
   .bulletin-page .bulletin-section { break-inside: avoid; }
 }
