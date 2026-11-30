@@ -1,7 +1,7 @@
 // Fixed interface wording (menu, labels, buttons). Editors change page content in the YAML files instead.
 export default {
   "zh-Hans": {
-    nav: { about: "关于我们", life: "教会生活", events: "近期活动", sunday: "主日崇拜", groups: "团契小组", beliefs: "信仰告白", giving: "奉献", contact: "联系我们" },
+    nav: { sermons: "主日崇拜", about: "关于我们", life: "教会生活", events: "近期活动", sunday: "主日崇拜", groups: "团契小组", beliefs: "信仰告白", giving: "奉献", contact: "联系我们" },
     menu: "菜单", close: "关闭", langGroup: "语言", sundayResources: "主日资源",
     photos: { open: "查看大图", previous: "上一张照片", next: "下一张照片" },
     at: "在", time: "时间：", place: "地点：", topic: "内容：", more: "了解更多",
@@ -18,7 +18,7 @@ export default {
     sep: "：", // between a name and its time in the footer
   },
   "zh-Hant": {
-    nav: { about: "關於我們", life: "教會生活", events: "近期活動", sunday: "主日崇拜", groups: "團契小組", beliefs: "信仰告白", giving: "奉獻", contact: "聯絡我們" },
+    nav: { sermons: "主日崇拜", about: "關於我們", life: "教會生活", events: "近期活動", sunday: "主日崇拜", groups: "團契小組", beliefs: "信仰告白", giving: "奉獻", contact: "聯絡我們" },
     menu: "選單", close: "關閉", langGroup: "語言", sundayResources: "主日資源",
     photos: { open: "查看大圖", previous: "上一張照片", next: "下一張照片" },
     at: "在", time: "時間：", place: "地點：", topic: "內容：", more: "了解更多",
@@ -35,7 +35,7 @@ export default {
     sep: "：",
   },
   en: {
-    nav: { about: "About Us", life: "Church Life", events: "Events", sunday: "Sunday", groups: "Groups", beliefs: "Beliefs", giving: "Giving", contact: "Contact" },
+    nav: { sermons: "Sermons", about: "About Us", life: "Church Life", events: "Events", sunday: "Sunday", groups: "Groups", beliefs: "Beliefs", giving: "Giving", contact: "Contact" },
     menu: "Menu", close: "Close", langGroup: "Language", sundayResources: "Sunday resources",
     photos: { open: "View photo", previous: "Previous photo", next: "Next photo" },
     at: "at", time: "When: ", place: "Where: ", topic: "What: ", more: "Learn more",
