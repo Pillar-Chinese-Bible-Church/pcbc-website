@@ -58,10 +58,10 @@
         {%- if g.time | t(c) %}<p><b>{{ u.time }}</b>{{ g.time | t(c) }}</p>{% endif %}
         {%- if g.place | t(c) %}<p><b>{{ u.place }}</b>{{ g.place | t(c) }}</p>{% endif %}
         {%- if g.topic | t(c) %}<p><b>{{ u.topic }}</b>{{ g.topic | t(c) }}</p>{% endif %}
-        <a href="{{ L.prefix }}/contact/?topic=gatherings&amp;regarding={{ g.name | t(c) | urlencode }}" aria-label="{{ u.askAbout }} {{ g.name | t(c) }}">{{ u.more }}<span class="sr-only">: {{ g.name | t(c) }}</span></a>
       </div>
       {%- endfor %}
     </div>
+    <a class="week-more" href="{{ L.prefix }}/contact/?topic=gatherings">{{ u.more }}<span aria-hidden="true"> →</span></a>
     </div>
   </section>
 
