@@ -9,7 +9,7 @@
       <p>{{ h.hero.subtitle | t(c) }}</p>
       <div class="hero-actions">
         <a class="btn" href="#sunday">{{ h.hero.button | t(c) }}</a>
-        {% if eventData.upcoming.length %}<a class="btn outline" href="#events" data-events-nav data-last-event-end="{{ eventData.latestEnd }}">{{ u.nav.events }} ↓</a>{% endif %}
+        {% if eventData.upcoming.length %}<a class="btn outline" href="#events" data-events-nav data-last-event-end="{{ eventData.latestEnd }}">{{ u.nav.events }}</a>{% endif %}
         <a class="btn outline" href="{{ L.prefix }}/about/">{{ h.hero.about_button | t(c) }}</a>
       </div>
     </div>
