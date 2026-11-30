@@ -151,7 +151,7 @@ content:
         type: object
         fields:
           - { name: heading, label: 标题 Heading, type: object, fields: *line }
-          - { name: mission, label: 使命 Mission, type: object, fields: *para }
+          - { name: mission, label: 使命（可以不填）Mission, type: object, fields: *para }
           - { name: button, label: 按钮文字 Button, type: object, fields: *line }
 
   - name: core_values
