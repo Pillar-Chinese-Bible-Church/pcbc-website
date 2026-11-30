@@ -7,7 +7,7 @@ permalink: "{{ L.prefix }}/teach/index.html"
 pagePath: "/teach/"
 layout: base.njk
 eleventyComputed:
-  pageDescription: "{{ beliefs.intro | t(L.code) }}"
+  pageDescription: "{{ (beliefs.intro | t(L.code)) or ((beliefs.title | t(L.code)) + ' · ' + (site.name | t(L.code))) }}"
   pageTitle: "{{ beliefs.title | t(L.code) }} · {{ site.name | t(L.code) }}"
 ---
 {%- set c = L.code -%}
@@ -16,7 +16,9 @@ eleventyComputed:
   <header class="thead page-heading">
     <div class="wrap">
       <h1>{{ b.title | t(c) }}</h1>
+      {%- if b.intro | t(c) %}
       <p>{{ b.intro | t(c) }}</p>
+      {%- endif %}
     </div>
   </header>
   <section class="wrap tbody">
