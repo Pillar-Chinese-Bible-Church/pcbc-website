@@ -20,8 +20,7 @@ eleventyComputed:
   </header>
   <div class="contact-layout wrap">
     <section class="contact-form-section" aria-labelledby="contact-form-heading">
-      <h2 id="contact-form-heading">{{ f.formTitle }}</h2>
-      <p class="contact-intro">{{ f.intro }}</p>
+      <h2 id="contact-form-heading">{{ f.intro }}</h2>
       <form id="contact-form" method="post" action="/api/contact" data-language="{{ c }}" data-sending="{{ f.sending }}" data-success="{{ f.success }}" data-unavailable="{{ f.unavailable }}" data-error="{{ f.error }}" data-verification="{{ f.verification }}" data-loading="{{ f.loading }}" data-verified="{{ f.verified }}" data-verification-retry="{{ f.verificationRetry }}" data-verification-expired="{{ f.verificationExpired }}" data-rate-limited="{{ f.rateLimited }}" aria-labelledby="contact-form-heading">
         <p class="contact-required">{{ f.required }}</p>
         <p class="contact-context" hidden>{{ f.regarding }}: <span id="contact-context"></span></p>

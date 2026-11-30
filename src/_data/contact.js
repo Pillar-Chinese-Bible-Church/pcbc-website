@@ -3,7 +3,6 @@ export default {
   "zh-Hans": {
     retryVerification: "重新验证", verified: "验证成功，可以发送留言。", verificationRetry: "验证未能完成。请点击“重新验证”，或直接发送邮件。", verificationExpired: "验证已过期，请重新验证。",
     title: "联系我们", intro: "想了解教会、参加聚会，或有问题想聊聊？欢迎与我们联系。",
-    formTitle: "给我们留言",
     name: "姓名", email: "电子邮箱", topic: "想咨询什么？", chooseTopic: "请选择主题",
     topics: { visit: "第一次来教会", gatherings: "团契与每周聚会", events: "近期活动", beliefs: "信仰问题", giving: "奉献咨询", other: "其他问题" },
     message: "留言内容", messageHint: "请填写 10–4,000 个字符。", required: "所有字段均为必填。",
@@ -17,7 +16,6 @@ export default {
   "zh-Hant": {
     retryVerification: "重新驗證", verified: "驗證成功，可以發送留言。", verificationRetry: "驗證未能完成。請點擊「重新驗證」，或直接發送郵件。", verificationExpired: "驗證已過期，請重新驗證。",
     title: "聯絡我們", intro: "想了解教會、參加聚會，或有問題想聊聊？歡迎與我們聯絡。",
-    formTitle: "給我們留言",
     name: "姓名", email: "電子信箱", topic: "想詢問什麼？", chooseTopic: "請選擇主題",
     topics: { visit: "第一次來教會", gatherings: "團契與每週聚會", events: "近期活動", beliefs: "信仰問題", giving: "奉獻諮詢", other: "其他問題" },
     message: "留言內容", messageHint: "請填寫 10–4,000 個字元。", required: "所有欄位均為必填。",
@@ -31,7 +29,6 @@ export default {
   en: {
     retryVerification: "Try verification again", verified: "Verified. You can now send your message.", verificationRetry: "Verification could not finish. Try verification again, or email us directly.", verificationExpired: "Verification expired. Please verify again.",
     title: "Contact Us", intro: "Curious about the church, joining a gathering, or have a question? We would love to hear from you.",
-    formTitle: "Leave us a message",
     name: "Name", email: "Email address", topic: "What would you like to ask about?", chooseTopic: "Choose a topic",
     topics: { visit: "Visiting for the first time", gatherings: "Groups & weekly gatherings", events: "Upcoming events", beliefs: "Questions about our faith", giving: "Giving questions", other: "Something else" },
     message: "Message", messageHint: "Please use 10–4,000 characters.", required: "All fields are required.",
