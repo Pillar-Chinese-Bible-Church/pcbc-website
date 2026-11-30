@@ -120,7 +120,8 @@ content:
           - { name: eyebrow, label: 标题上方小字 Eyebrow, type: object, fields: *line }
           - { name: heading, label: 标题 Heading, type: object, fields: *line }
           - { name: intro, label: 欢迎语 Welcome text, type: object, fields: *line }
-          - { name: youtube_label, label: YouTube 链接文字 Channel link text, type: object, fields: *line }
+          - { name: info_button, label: 主日信息按钮 Sunday info button, type: object, fields: *line }
+          - { name: youtube_label, label: YouTube 按钮文字 YouTube button, type: object, fields: *line }
           - { name: image, label: 照片 Photo, type: image }
           - { name: image_alt, label: 照片说明 Photo description, type: object, fields: *line }
       - name: week

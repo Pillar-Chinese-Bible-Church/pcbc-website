@@ -23,18 +23,18 @@ hero:
     zh: 全教会在十字架前的大合照
     en: The whole church together in front of the cross
 sunday:
-  eyebrow:
-    zh: 一起敬拜 · 一同成长
-    en: Worship together · Grow together
   heading:
-    zh: 主日崇拜，欢迎你来
+    zh: 欢迎参加主日崇拜
     en: Join us for Sunday worship
   intro:
-    zh: 欢迎你这个主日与我们一同敬拜。
-    en: We’d love to welcome you this Sunday.
+    zh: 中文崇拜，提供英文字幕
+    en: Service in Mandarin, with English subtitles
+  info_button:
+    zh: 主日信息
+    en: Sunday Info
   youtube_label:
-    zh: 教会 YouTube 频道
-    en: Church YouTube channel
+    zh: YouTube视频
+    en: YouTube Videos
   image: /images/building.jpg
   image_alt:
     zh: 弟兄姊妹站在教会门口的台阶上
