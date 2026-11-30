@@ -47,14 +47,14 @@ week:
     - name:
         zh: 姐妹会
         hant: 姐妹會
-        en: Sister's Fellowship
+        en: Women's Fellowship
       time:
         zh: 每周一 10:45AM
         hant: 每週一 10:45AM
         en: Mondays, 10:45AM
       place:
-        zh: ""
-        en: ""
+        zh: 教会
+        en: Church
       topic:
         zh: ""
         en: ""
@@ -89,8 +89,8 @@ week:
         zh: 每周五 6:30PM
         en: Fridays, 6:30PM
       place:
-        zh: ""
-        en: ""
+        zh: 教会
+        en: Church
       topic:
         zh: 信仰讨论、查经和门训
         en: Discussions about faith, Bible study, and discipleship
