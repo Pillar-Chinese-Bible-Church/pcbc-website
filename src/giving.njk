@@ -16,16 +16,18 @@ eleventyComputed:
   <header class="giving-heading page-heading">
     <div class="wrap">
       <h1>{{ g.title | t(c) }}</h1>
-      <p class="giving-intro">{{ g.intro | t(c) }}</p>
-      <p class="giving-thanks">{{ g.thanks | t(c) }}</p>
     </div>
   </header>
+
+  <section class="giving-lead wrap">
+    <p class="giving-intro">{{ g.intro | t(c) }}</p>
+    <p class="giving-thanks">{{ g.thanks | t(c) }}</p>
+  </section>
 
   <section class="giving-methods wrap" aria-labelledby="giving-methods-heading">
     <h2 id="giving-methods-heading">{{ g.methods_heading | t(c) }}</h2>
     <section class="giving-zelle" aria-labelledby="zelle-heading">
       <div class="giving-zelle-content">
-        <span class="giving-method-label">Zelle®</span>
         <h3 id="zelle-heading">{{ g.zelle.title | t(c) }}</h3>
         <p>{{ g.zelle.text | t(c) }}</p>
         <dl class="giving-recipient">
@@ -39,8 +41,6 @@ eleventyComputed:
         <a href="{{ g.qr_image }}" target="_blank" rel="noopener" aria-label="{{ g.zelle.open_qr | t(c) }}">
           <img src="{{ g.qr_image }}" alt="{{ g.qr_alt | t(c) }}" width="1125" height="1169" eleventy:ignore loading="eager">
         </a>
-        <figcaption>{{ g.zelle.scan | t(c) }}</figcaption>
-        <a class="giving-open-qr" href="{{ g.qr_image }}" target="_blank" rel="noopener">{{ g.zelle.open_qr | t(c) }} ↗</a>
       </figure>
     </section>
 

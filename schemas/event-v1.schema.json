@@ -4,7 +4,7 @@
   "title": "Church event v1",
   "type": "object",
   "additionalProperties": false,
-  "required": ["slug", "published", "sample", "title", "summary", "start", "end", "location", "joining", "details"],
+  "required": ["slug", "published", "sample", "title", "summary", "start", "end", "location", "details"],
   "properties": {
     "slug": { "type": "string", "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$" },
     "published": { "type": "boolean" },

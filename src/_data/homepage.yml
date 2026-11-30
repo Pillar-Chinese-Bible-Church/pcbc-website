@@ -23,18 +23,18 @@ hero:
     zh: 全教会在十字架前的大合照
     en: The whole church together in front of the cross
 sunday:
-  eyebrow:
-    zh: 一起敬拜 · 一同成长
-    en: Worship together · Grow together
   heading:
-    zh: 主日崇拜，欢迎你来
+    zh: 欢迎参加主日崇拜
     en: Join us for Sunday worship
   intro:
-    zh: 欢迎你这个主日与我们一同敬拜。
-    en: We’d love to welcome you this Sunday.
+    zh: 中文崇拜，提供英文字幕
+    en: Service in Mandarin, with English subtitles
+  info_button:
+    zh: 主日信息
+    en: Sunday Info
   youtube_label:
-    zh: 教会 YouTube 频道
-    en: Church YouTube channel
+    zh: YouTube视频
+    en: YouTube Videos
   image: /images/building.jpg
   image_alt:
     zh: 弟兄姊妹站在教会门口的台阶上
@@ -47,14 +47,14 @@ week:
     - name:
         zh: 姐妹会
         hant: 姐妹會
-        en: Sister's Fellowship
+        en: Women’s Fellowship
       time:
         zh: 每周一 10:45AM
         hant: 每週一 10:45AM
         en: Mondays, 10:45AM
       place:
-        zh: ""
-        en: ""
+        zh: 教会
+        en: Church
       topic:
         zh: ""
         en: ""
@@ -89,11 +89,46 @@ week:
         zh: 每周五 6:30PM
         en: Fridays, 6:30PM
       place:
-        zh: ""
-        en: ""
+        zh: 教会
+        en: Church
       topic:
         zh: 信仰讨论、查经和门训
         en: Discussions about faith, Bible study, and discipleship
+life:
+  heading:
+    zh: 教会生活
+    en: Church Life
+  rows:
+    - title:
+        zh: 一起敬拜
+        en: Worship together
+      text:
+        zh: 我们的敬拜团由教会里的弟兄姊妹组成，平时上班上学，周末抽时间练歌。我们的敬拜是由心发出，专业第二，用心第一。
+        en: Everyone on our worship team is a regular church member with a job or classes during the week. We practice on weekends. We’re not pros, but we worship with all our hearts.
+      image: /images/worship.jpg
+      image_alt:
+        zh: 穿红衣服的敬拜团在台上合影
+        en: The worship team in red shirts on stage
+    - title:
+        zh: 一起查经
+        en: Study the Bible together
+      text:
+        zh: 每周一上午姐妹会，周三线上祷告会，周四晚线上查经。周五晚的团契也会进行查经和讨论。不需要有任何圣经基础，带着你的问题和思考，我们一起探讨生命、寻求真理。
+        en: Every Monday morning there’s Women’s Fellowship, every Wednesday night there’s an online Prayer Meeting, every Thursday night there’s an online Bible study, and every Friday night we study the Bible and hold small group discussions. You don’t need to know anything about the Bible to join. Bring your questions and thoughts, and we will seek the truth and meaning of life together.
+      image: /images/study.jpg
+      image_alt:
+        zh: 小组围着屏幕一起讨论
+        en: A small group talking through a passage on screen
+    - title:
+        zh: 一起聚会
+        en: Spend time together
+      text:
+        zh: 逢年过节我们都会聚在一起，给异乡的生活带来温暖。春节包饺子，中秋吃月饼，感恩节聚餐。平时主日崇拜后，大家也会一起吃午饭。很多人离家乡很远，但在这儿我们都是主里的家人。
+        en: We celebrate holidays together. We make dumplings at Chinese New Year, share mooncakes at the Mid-Autumn Festival, and enjoy a big meal at Thanksgiving. Most Sundays, people stay for lunch after the service. A lot of us live far from family, but here we find home in Christ.
+      image: /images/festival.jpg
+      image_alt:
+        zh: 弟兄姊妹在挂着春联的副堂里一起过年
+        en: Celebrating Chinese New Year in the church hall
 verse:
   text:
     zh: |-
@@ -110,11 +145,7 @@ values:
     zh: 我们的核心价值
     hant: 我們的核心價值
     en: Our Core Values
-  mission:
-    zh: 忠于圣经、持守福音、彼此相爱、积极宣教，在真理和爱中一同成长，越来越像基督。
-    hant: 忠於聖經、持守福音、彼此相愛、積極宣教，在真理和愛中一同成長，越來越像基督。
-    en: Faithful to Scripture, holding fast to the gospel, loving one another, and actively engaging in missions, we grow together in truth and love to become more like Christ.
   button:
-    zh: 认识我们的核心价值
-    hant: 認識我們的核心價值
+    zh: 了解我们的核心价值
+    hant: 了解我們的核心價值
     en: Explore our core values

@@ -1,7 +1,7 @@
 {%- if eventData.upcoming.length %}
 <section class="events wrap" id="events" data-upcoming-events aria-labelledby="events-heading">
   <div class="section-heading">
-    <div><h2 id="events-heading">{{ events.heading | t(c) | escape }}</h2><p>{{ events.intro | t(c) | escape }}</p></div>
+    <div><h2 id="events-heading">{{ events.heading | t(c) | escape }}</h2>{% if events.intro | t(c) %}<p>{{ events.intro | t(c) | escape }}</p>{% endif %}</div>
     <div class="event-controls" data-event-controls hidden>
       <button type="button" data-event-prev aria-controls="event-track" aria-label="{{ u.events.previous }}">←</button>
       <button type="button" data-event-next aria-controls="event-track" aria-label="{{ u.events.next }}">→</button>

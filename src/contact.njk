@@ -16,13 +16,11 @@ eleventyComputed:
   <header class="contact-heading page-heading">
     <div class="wrap">
       <h1>{{ f.title }}</h1>
-      <p>{{ f.intro }}</p>
     </div>
   </header>
   <div class="contact-layout wrap">
     <section class="contact-form-section" aria-labelledby="contact-form-heading">
-      <h2 id="contact-form-heading">{{ f.formTitle }}</h2>
-      <p class="contact-intro">{{ f.formIntro }}</p>
+      <h2 id="contact-form-heading">{{ f.intro }}</h2>
       <form id="contact-form" method="post" action="/api/contact" data-language="{{ c }}" data-sending="{{ f.sending }}" data-success="{{ f.success }}" data-unavailable="{{ f.unavailable }}" data-error="{{ f.error }}" data-verification="{{ f.verification }}" data-loading="{{ f.loading }}" data-verified="{{ f.verified }}" data-verification-retry="{{ f.verificationRetry }}" data-verification-expired="{{ f.verificationExpired }}" data-rate-limited="{{ f.rateLimited }}" aria-labelledby="contact-form-heading">
         <p class="contact-required">{{ f.required }}</p>
         <p class="contact-context" hidden>{{ f.regarding }}: <span id="contact-context"></span></p>
@@ -59,17 +57,13 @@ eleventyComputed:
     <aside class="contact-sidebar" aria-label="{{ f.emailTitle }}">
       <section class="contact-email-block">
         <h2>{{ f.emailTitle }}</h2>
-        <p>{{ f.emailIntro }}</p>
         <a class="contact-email" href="mailto:{{ site.email }}">{{ site.email }}</a>
-        <a class="btn dark" href="mailto:{{ site.email }}">{{ f.emailAction }} ↗</a>
       </section>
       <section class="contact-visit-block">
         <h2>{{ f.visitTitle }}</h2>
         <p class="contact-service-time">{{ site.sunday.time | t(c) }}</p>
-        <p>{{ site.sunday.note | t(c) }}</p>
         <h3>{{ f.address }}</h3>
-        <p>{{ site.address }}</p>
-        <a href="{{ site.map_link }}" target="_blank" rel="noopener">{{ f.directions }} ↗</a>
+        <p class="contact-address"><a href="{{ site.map_link }}" target="_blank" rel="noopener">{{ site.address }}</a></p>
       </section>
     </aside>
     <a class="contact-back" href="{{ L.prefix }}/">{{ f.home }}</a>

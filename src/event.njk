@@ -20,7 +20,6 @@ eleventyComputed:
     {% if e.sample %}<p class="sample-label">{{ u.events.sample }}</p>{% endif %}
     <p class="event-ended" data-ended-notice="{{ e.end }}" hidden>{{ u.events.ended }}</p>
     <h1>{{ e.title | t(c) | escape }}</h1>
-    <p>{{ e.summary | t(c) | escape }}</p>
   </header>
   <div class="event-layout">
     <aside class="event-info" aria-labelledby="event-info-heading">
@@ -28,11 +27,12 @@ eleventyComputed:
       <dl>
         <dt>{{ u.events.when }}</dt><dd><time datetime="{{ e.start }}">{{ e.start | eventDate(c) }} · {{ e.start | eventTime(c) }}</time><br>{{ u.events.until }} <time datetime="{{ e.end }}">{{ e.end | eventDate(c) }} · {{ e.end | eventTime(c) }}</time><br><small>{{ u.events.timezone }}</small></dd>
         <dt>{{ u.events.where }}</dt><dd>{{ e.location | t(c) | escape }}{% if e.address %}<br>{{ e.address }}{% endif %}</dd>
+        {%- if e.joining and (e.joining | t(c)) %}
         <dt>{{ u.events.joining }}</dt><dd>{{ e.joining | t(c) | escape }}</dd>
+        {%- endif %}
       </dl>
       {% if e.map_url %}<p><a href="{{ e.map_url }}" target="_blank" rel="noopener">{{ u.events.directions }} ↗</a></p>{% endif %}
       {% if e.registration_url %}<a class="btn dark" data-event-end="{{ e.end }}" href="{{ e.registration_url }}" target="_blank" rel="noopener">{{ u.events.register }} ↗</a>{% endif %}
-      <a class="event-question" href="{{ L.prefix }}/contact/?topic=events&amp;regarding={{ e.title | t(c) | urlencode }}">{{ u.events.question }}</a>
     </aside>
     <article class="event-description">
       {% if e.image %}<img src="{{ e.image }}" alt="{{ e.image_alt | t(c) | escape }}" sizes="(max-width: 760px) 100vw, 680px">{% endif %}
