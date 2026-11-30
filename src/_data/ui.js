@@ -35,7 +35,7 @@ export default {
     sep: "：",
   },
   en: {
-    nav: { sermons: "Sermons", about: "About Us", life: "Church Life", events: "Events", sunday: "Sunday", groups: "Groups", beliefs: "Beliefs", giving: "Giving", contact: "Contact" },
+    nav: { sermons: "Sunday Worship", about: "About Us", life: "Church Life", events: "Events", sunday: "Sunday", groups: "Groups", beliefs: "Beliefs", giving: "Giving", contact: "Contact" },
     menu: "Menu", close: "Close", langGroup: "Language", sundayResources: "Sunday resources",
     photos: { open: "View photo", previous: "Previous photo", next: "Next photo" },
     at: "at", time: "When: ", place: "Where: ", topic: "What: ", more: "Learn more",
