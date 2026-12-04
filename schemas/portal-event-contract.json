@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "consumer": {
+    "repository": "Pillar-Chinese-Bible-Church/pcbc-dashboard",
+    "commit": "43d0152ac667052ff892817dcfe7ee92c4be68a8",
+    "schemaPath": "src/features/website/event-v1.schema.json"
+  },
+  "sha256": "ae8a650be6a118f566483c75bc9f11862ddbe03443c2c4995bbd064742af374c"
+}

@@ -28,9 +28,6 @@ eleventyComputed:
       <dl>
         <dt>{{ u.events.when }}</dt><dd><time datetime="{{ e.start }}">{{ e.start | eventDate(c) }} · {{ e.start | eventTime(c) }}</time><br>{{ u.events.until }} <time datetime="{{ e.end }}">{{ e.end | eventDate(c) }} · {{ e.end | eventTime(c) }}</time><br><small>{{ u.events.timezone }}</small></dd>
         <dt>{{ u.events.where }}</dt><dd>{{ e.location | t(c) | escape }}{% if e.address %}<br>{{ e.address }}{% endif %}</dd>
-        {%- if e.joining and (e.joining | t(c)) %}
-        <dt>{{ u.events.joining }}</dt><dd>{{ e.joining | t(c) | escape }}</dd>
-        {%- endif %}
       </dl>
       {% if e.map_url %}<p><a href="{{ e.map_url }}" target="_blank" rel="noopener">{{ u.events.directions }} ↗</a></p>{% endif %}
       {% if e.registration_url %}<a class="btn dark" data-event-end="{{ e.end }}" href="{{ e.registration_url }}" target="_blank" rel="noopener">{{ u.events.register }} ↗</a>{% endif %}

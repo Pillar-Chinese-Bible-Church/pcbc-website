@@ -422,6 +422,12 @@ All payment activity stays in the donor's own banking app. The giving page uses 
 
 ## Engineering checks and content contracts
 
+Event data is also consumed by the separately deployed church portal. Run
+`npm run check:contract` before changing event fields. Read
+[EVENT-CONTRACT.md](EVENT-CONTRACT.md) for the verified portal compatibility lock
+and coordinated schema rollout; hiding a field never authorizes removing required
+stored data. `npm run check` enforces this contract in PR and publish checks.
+
 Run `npm run check` before opening a PR. It validates required copy, essential lists, localized YAML and interface-key
 parity, event types/dates/URLs, image files and CMS fields; runs regression tests; builds
 both `live` and a feature preview; and checks internal links, anchors, metadata, sitemap

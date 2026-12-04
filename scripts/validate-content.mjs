@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { checkEventContract } from "./check-event-contract.mjs";
 import { pathToFileURL } from "node:url";
 import { readYaml, readEvents, assertLocalizedContent, assertInterfaceTranslations, isHttpsUrl } from "../lib/content.js";
 import { eventData } from "../lib/events.js";
@@ -60,6 +61,7 @@ export function assertRequiredContent(value, name) {
   }
 }
 export function validateContent() {
+  checkEventContract();
   for (const name of new Set([...Object.keys(required), ...Object.keys(lists), ...fs.readdirSync("src/_data").filter(name => name.endsWith(".yml"))])) {
     const value = readYaml(path.join("src/_data", name));
     assertRequiredContent(value, name);
