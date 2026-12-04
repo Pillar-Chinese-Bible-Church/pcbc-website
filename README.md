@@ -11,7 +11,9 @@ The website of Pillar Chinese Bible Church, in Simplified Chinese, Traditional C
 
 Church volunteers change the text and photos through **Pages CMS**, which shows web forms and needs no coding.
 Use an editing branch in Pages CMS and open a PR to `main`; direct saves to protected `main` are blocked.
-Changes appear on the branch preview, then the shared main preview after merging. They reach the live site only when someone presses **Publish website**.
+Pages CMS changes appear on the branch preview, then the shared main preview after
+merging, and reach the live site through **Publish website**. Portal event updates
+can instead use the reviewed **Approve and publish** flow described below.
 
 Editors who just want to change content can read the Chinese guide in [EDITING.md](EDITING.md).
 This README is for whoever looks after the site.
@@ -63,6 +65,12 @@ The layout follows City Light Bible Church's site, with the friendlier photo sec
 (aaotcc.org). The text is set in a light Song typeface (Noto Serif SC / TC). English pages use Noto Serif.
 
 ## How changes go live
+
+Portal event editors can review a preview and choose **Approve and publish**.
+That releases approved content through the guarded flow in
+[PORTAL-PUBLISHING.md](PORTAL-PUBLISHING.md), with progress shown in the portal.
+Code, layout, schema and other releases still use the manual process below.
+Release any code waiting on main before publishing another portal event.
 
 ### Preview a proposed code change without merging
 
