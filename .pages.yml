@@ -36,6 +36,7 @@ content:
             label: 周报 Bulletin (optional)
             type: object
             fields:
+              - { name: scripture, label: 讲道经文 Sermon Scripture reference (optional), type: object, fields: *sermon_text }
               - name: program
                 label: 崇拜程序 Order of worship
                 type: object

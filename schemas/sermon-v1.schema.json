@@ -15,6 +15,7 @@
     "bulletin": {
       "type": "object", "additionalProperties": false, "required": ["program", "announcements"],
       "properties": {
+        "scripture": {"$ref": "#/definitions/text"},
         "program": {"type": "array", "minItems": 1, "maxItems": 40, "items": {"type": "object", "additionalProperties": false, "required": ["label"], "properties": {
           "label": {"$ref": "#/definitions/text"}, "detail": {"$ref": "#/definitions/text"}
         }}},

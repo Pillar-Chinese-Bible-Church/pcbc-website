@@ -553,6 +553,8 @@ A weekly entry has localized title and speaker, `published`, and a
 `recording` status of `pending`, `ready`, or `unavailable`. `ready` requires an
 11-character `youtube_id`; omit that field for other statuses. `bulletin` is
 optional; when supplied it has an ordered `program` and `announcements` list.
+The bulletin starts with the date, sermon title, speaker and optional localized
+`bulletin.scripture` reference, followed by the program and announcements.
 Announcement headings, paragraphs/line breaks and optional labeled HTTPS links
 are formatted by the templates. Arbitrary HTML is escaped. No PDF, image upload,
 video upload, new database or storage bucket is needed. A print stylesheet is included.

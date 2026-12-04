@@ -44,11 +44,12 @@ test("first launch has no content, navigation or bulletin target", () => {
 test("bulletin publishes before video, ready video requires a safe ID", () => {
   assert.doesNotThrow(() => assertSermon(entry));
   assert.throws(() => assertSermon({ ...entry, passage: { zh: "经文", en: "Verse" } }));
+  assert.doesNotThrow(() => assertSermon({ ...entry, bulletin: { ...bulletin, scripture: { zh: "诗篇 100", en: "Psalm 100" } } }));
   const data = sermonData(collection([{ ...entry, bulletin }]), now);
   assert.equal(data.current.recording, "pending");
   assert.equal(data.items.length, 1);
   assert.doesNotThrow(() => assertSermon({ ...entry, recording: "ready", youtube_id: "abcdefghijk" }));
-  for (const changes of [{ recording: "ready" }, { youtube_id: "abcdefghijk" }, { recording: "ready", youtube_id: "https://youtube.com/watch?v=bad" }, { date: "2026-11-23" }, { date: "2026-02-30" }, { published: "true" }, { title: { zh: "标题" } }, { bulletin: { program: [], announcements: [] } }]) {
+  for (const changes of [{ recording: "ready" }, { youtube_id: "abcdefghijk" }, { recording: "ready", youtube_id: "https://youtube.com/watch?v=bad" }, { date: "2026-11-23" }, { date: "2026-02-30" }, { published: "true" }, { title: { zh: "标题" } }, { bulletin: { program: [], announcements: [] } }, { bulletin: { ...bulletin, scripture: { en: "Psalm 100" } } }]) {
     assert.throws(() => assertSermon({ ...entry, ...changes }));
   }
 });
@@ -226,15 +227,32 @@ test("real detail and dated-bulletin metadata escape special characters exactly 
   const sample = { ...real, date: dateString(dateNumber(real.date) - 14 * 86400000), sample: true };
   const withoutBulletin = { ...real, date: dateString(dateNumber(real.date) - 21 * 86400000) };
   delete withoutBulletin.bulletin;
-  fs.writeFileSync(path.join(root, "content/sermons.yml"), yaml.dump(collection([real, future, draft, sample, withoutBulletin]), { noRefs: true }));
+  const legacyBulletin = { ...real, date: dateString(dateNumber(real.date) - 28 * 86400000), bulletin };
+  fs.writeFileSync(path.join(root, "content/sermons.yml"), yaml.dump(collection([real, future, draft, sample, withoutBulletin, legacyBulletin]), { noRefs: true }));
   execFileSync(process.execPath, ["scripts/build.mjs"], { cwd: root, env: { ...process.env, CF_PAGES_BRANCH: "live", SERMONS_PREVIEW: "1" }, timeout: 60000, stdio: "pipe" });
-  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(root, "_site/assets/bulletins.json"), "utf8")), { version: 1, preview: false, dates: [future.date, real.date] });
-  for (const prefix of ["", "en", "zh-hant"]) {
-    const weekly = parseHTML(fs.readFileSync(path.join(root, "_site", prefix, "bulletin/index.html"), "utf8")).document;
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(root, "_site/assets/bulletins.json"), "utf8")), { version: 1, preview: false, dates: [future.date, real.date, legacyBulletin.date] });
+  for (const [prefix, speaker, scripture] of [
+    ["", "示例讲员", "帖撒罗尼迦前书 5:16–18"],
+    ["en", "Sample speaker", "1 Thessalonians 5:16–18"],
+    ["zh-hant", "示例講員", "帖撒羅尼迦前書 5:16–18"]
+  ]) {
+    const localeRoot = path.join(root, "_site", prefix);
+    const dated = date => path.join(localeRoot, "sermons", date, "bulletin/index.html");
+    const weekly = parseHTML(fs.readFileSync(path.join(localeRoot, "bulletin/index.html"), "utf8")).document;
     assert.equal(weekly.querySelector(".bulletin-program"), null);
     assert.ok(weekly.querySelector("[data-bulletin-week]"));
-    assert.ok(fs.existsSync(path.join(root, "_site", prefix, "sermons", future.date, "bulletin/index.html")));
-    for (const hidden of [draft, sample]) assert.equal(fs.existsSync(path.join(root, "_site", prefix, "sermons", hidden.date)), false);
+    assert.ok(fs.existsSync(dated(future.date)));
+    assert.equal(fs.existsSync(dated(withoutBulletin.date)), false);
+    for (const hidden of [draft, sample]) assert.equal(fs.existsSync(path.join(localeRoot, "sermons", hidden.date)), false);
+
+    const page = parseHTML(fs.readFileSync(dated(real.date), "utf8")).document;
+    assert.equal(page.querySelector(".bulletin-heading time").getAttribute("datetime"), real.date);
+    assert.deepEqual(Array.from(page.querySelectorAll(".bulletin-sermon-details dd"), element => element.textContent), [speaker, scripture]);
+    assert.deepEqual(Array.from(page.querySelectorAll(".bulletin-content > section"), element => element.className), ["bulletin-sermon", "sermon-columns bulletin-section", "sermon-columns bulletin-section"]);
+    assert.equal(page.querySelector(".bulletin-announcement p br").tagName, "BR");
+    const legacy = parseHTML(fs.readFileSync(dated(legacyBulletin.date), "utf8")).document;
+    assert.equal(legacy.querySelectorAll(".bulletin-sermon-details dd").length, 1);
+    assert.equal(legacy.querySelectorAll(".bulletin-program li").length, 1);
   }
   const siteName = yaml.load(fs.readFileSync("src/_data/site.yml", "utf8")).name.en;
   for (const suffix of ["", "bulletin/"]) {
@@ -242,7 +260,7 @@ test("real detail and dated-bulletin metadata escape special characters exactly 
     assert.equal(document.title, `${title} · ${siteName}`);
     assert.equal(document.querySelector('meta[property="og:title"]').getAttribute("content"), `${title} · ${siteName}`);
     assert.equal(document.querySelector("script:not([src])"), null);
-    if (!suffix) assert.equal(document.querySelector("h1").textContent, title);
+    assert.equal(document.querySelector(suffix ? ".bulletin-sermon h2" : "h1").textContent, title);
   }
 });
 test("real recording creates exactly one privacy-enhanced player after Play; no script leaves a YouTube link", () => {

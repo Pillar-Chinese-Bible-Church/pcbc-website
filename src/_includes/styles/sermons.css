@@ -37,15 +37,24 @@ body:has(> .sermons-page) > :is(.top, footer, .sermon-preview-bar) { flex-shrink
 .sermon-detail, .bulletin-content { padding-block: 30px 42px; }
 .sermon-back { display: inline-block; margin-bottom: 28px; }
 .bulletin-page .sermon-back { margin-bottom: 14px; }
-.bulletin-date { margin-bottom: 20px; font-size: 1.15rem; color: var(--ink); }
-.bulletin-section { padding-block: 14px 32px; }
+.bulletin-heading .bulletin-date { margin-top: 4px; }
+.bulletin-sermon { background: #F5F2EB; padding: clamp(18px, 3vw, 28px); margin-bottom: 26px; overflow-wrap: anywhere; }
+.bulletin-sermon h2 { font-size: clamp(1.6rem, 3vw, 2.15rem); line-height: 1.35; }
+.bulletin-sermon-details { display: flex; flex-wrap: wrap; gap: 8px 36px; margin: 12px 0 0; }
+.bulletin-sermon-details div { min-width: 0; }
+.bulletin-sermon-details dt { color: var(--muted); font-size: .85rem; }
+.bulletin-sermon-details dd { margin: 0; }
+.bulletin-section { padding-block: 14px 26px; overflow-wrap: anywhere; }
+.bulletin-section + .bulletin-section { border-top: 1px solid var(--line); padding-top: 24px; }
 .bulletin-program { list-style: none; margin: 0; padding: 0; }
-.bulletin-program li { border-bottom: 1px solid var(--line); padding-block: 14px; }
+.bulletin-program li { padding-block: 10px; }
+.bulletin-program li + li { border-top: 1px solid var(--line); }
 .bulletin-program li:first-child { padding-top: 0; }
+.bulletin-program li:last-child { padding-bottom: 0; }
 .bulletin-program small { display: block; color: var(--muted); font-size: .9rem; }
-.bulletin-announcement { margin-bottom: 26px; }
-.bulletin-announcement h3 { font-size: 1.25rem; font-weight: 500; margin-bottom: 8px; }
-.bulletin-announcement p { color: var(--muted); }
+.bulletin-announcement + .bulletin-announcement { margin-top: 18px; }
+.bulletin-announcement h3 { font-size: 1.25rem; font-weight: 500; line-height: 1.5; margin-bottom: 4px; }
+.bulletin-recording .sermon-status { margin-top: 0; }
 .sermon-recording-band { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 20px 32px; }
 .sermon-recording-band h2 { font-size: 1.4rem; font-weight: 500; }
 .sermon-recording-band>div>p { color: var(--muted); font-size: .95rem; }
@@ -69,6 +78,7 @@ body:has(> .sermons-page) > :is(.top, footer, .sermon-preview-bar) { flex-shrink
 .sermon-preview-picker select { max-width: 100%; border: 1px solid var(--line); border-radius: 6px; padding: 8px 32px 8px 12px; background: white; color: var(--ink); font: 400 1rem/1.5 var(--font); }
 @media(max-width:760px) {
   .sermon-columns { grid-template-columns: 1fr; gap: 16px; }
+  .bulletin-content { padding-block: 18px 28px; }
   .sermon-history { padding-block: 30px; }
   .sermon-row { grid-template-columns: 150px minmax(0,1fr); gap: 22px; }
   .sermon-row h3 { font-size: 1.3rem; }
@@ -78,8 +88,19 @@ body:has(> .sermons-page) > :is(.top, footer, .sermon-preview-bar) { flex-shrink
 }
 @media(max-width:440px) { .sermon-row { grid-template-columns: 1fr; gap: 18px; } }
 @media print {
-  .bulletin-page .sermon-back, .sermon-preview-bar, body:has(.bulletin-page) .top, body:has(.bulletin-page) footer, .bulletin-page .sermon-recording-band { display: none; }
-  .bulletin-page .page-heading { background: white; color: black; padding-block: 12px; }
-  .bulletin-page .page-heading p, .bulletin-page .bulletin-date { color: black; }
-  .bulletin-page .bulletin-section { break-inside: avoid; }
+  .bulletin-page .sermon-back, .sermon-preview-bar, body:has(.bulletin-page) .top, body:has(.bulletin-page) footer, .bulletin-recording { display: none; }
+  .bulletin-page { color: black; font-size: 11pt; line-height: 1.45; }
+  .bulletin-heading { background: white; color: black; padding-block: 0 8pt; }
+  .bulletin-heading h1 { font-size: 20pt; }
+  .bulletin-heading .bulletin-date { color: black; font-size: inherit; }
+  .bulletin-content { padding-block: 0; }
+  .bulletin-sermon { background: white; border-block: 1px solid var(--line); padding: 8pt 0; margin-bottom: 12pt; }
+  .bulletin-sermon h2, .bulletin-section h2 { font-size: 15pt; }
+  .bulletin-sermon-details { margin-top: 4pt; }
+  .bulletin-section, .bulletin-section + .bulletin-section { display: block; padding-block: 0 10pt; border: 0; }
+  .bulletin-section h2 { margin-bottom: 4pt; }
+  .bulletin-announcement h3 { font-size: 12pt; }
+  .bulletin-sermon, .bulletin-program li { break-inside: avoid; }
+  .bulletin-section h2, .bulletin-announcement h3 { break-after: avoid; }
+  .bulletin-program li { padding-block: 4pt; }
 }
