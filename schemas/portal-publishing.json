@@ -6,6 +6,6 @@
   "production": { "origin": "https://pillarcbc.org", "branch": "live", "marker": "/assets/release.json" },
   "kinds": {
     "event": { "enabled": true, "collection": "content/events.yml", "branchPrefix": "content/event-", "images": true },
-    "sermon": { "enabled": false, "collection": "content/sermons.yml", "branchPrefix": "content/sermon-", "images": false }
+    "sermon": { "enabled": true, "collection": "content/sermons.yml", "branchPrefix": "content/sermon-", "images": false }
   }
 }

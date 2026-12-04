@@ -25,12 +25,25 @@ const comparison = { merge_base_commit: { sha: p.base }, total_commits: 3,
 
 test("only the real authenticated portal bot can request an enabled publication kind", () => {
   assert.deepEqual(publicationInput(event, contract, repository), p);
+  const sermon = { ...p, kind: "sermon" };
+  assert.deepEqual(publicationInput({ ...event, client_payload: sermon }, contract, repository), sermon);
   for (const change of [{ sender: { id: 1, login: contract.actor.login, type: "Bot" } },
     { sender: { ...contract.actor, type: "User" } }, { repository: { full_name: "other/repo" } },
-    { client_payload: { ...p, kind: "sermon" } }, { client_payload: { ...p, kind: "__proto__" } },
+    { client_payload: { ...p, kind: "__proto__" } },
     { client_payload: { ...p, target: "main" } }, { client_payload: { ...p, actor: contract.actor } },
     { client_payload: { ...p, id: "../../bad" } }]) {
     assert.throws(() => publicationInput({ ...event, ...change }, contract, repository));
+  }
+});
+test("sermon approval accepts only the reviewed sermon branch and collection", () => {
+  const sermon = { ...p, kind: "sermon" };
+  const sermonPull = { ...pull, head: { ...pull.head, ref: `content/sermon-${id}-r12` } };
+  const files = [{ filename: "content/sermons.yml", status: "modified" }];
+  assert.doesNotThrow(() => assertPublicationProvenance(sermon, contract, repository, sermonPull, commit, preview, checks));
+  assert.throws(() => assertPublicationProvenance(sermon, contract, repository, pull, commit, preview, checks), /unreviewed/);
+  assert.doesNotThrow(() => assertPublicationDiff(sermon, contract, { ...comparison, files }));
+  for (const additional of [comparison.files[0], { filename: "src/images/event-test-0123456789abcdef.jpg", status: "added" }]) {
+    assert.throws(() => assertPublicationDiff(sermon, contract, { ...comparison, files: [...files, additional] }), /unreleasedWebsiteChanges/);
   }
 });
 test("publication is bound to the merged portal PR's exact head, two parents, tree and passing preview checks", () => {
