@@ -1,0 +1,74 @@
+# Publishing portal content
+
+The portal's explicit **Approve and publish** action may merge and release reviewed
+event content. Code, layout, schema and other changes still use the manual **Publish
+website** workflow. Both workflows share the `publish` concurrency group and use
+the existing non-forced `scripts/publish.sh` promotion.
+
+## Trust and release boundaries
+
+`schemas/portal-publishing.json` is shared with the portal's
+`src/features/publishing/contract.json`; its CI checks both copies. The trusted bot
+ID/login were verified from existing portal PRs, including website PR #41.
+Replacing the GitHub App requires deliberately updating both contracts.
+
+The existing repository-scoped App can send `repository_dispatch` with Contents
+write permission. No Actions write permission or Cloudflare credential is added to
+the portal. Workflow job tokens independently read PRs/checks, report an exact-target
+publication check, and promote the revision.
+
+The website independently verifies the real GitHub sender, enabled content kind,
+merged bot-owned PR, exact preview head and two-parent merge tree, passing GitHub
+and Cloudflare preview checks, and target ancestry on main. Its full diff from the
+approved base may contain only `content/events.yml` and at most one newly added
+content-addressed event JPEG. Live must still equal that base. Already-included
+targets are no-ops, never backward moves. The policy runs again before promotion.
+
+The portal checks main/live and the served production revision before merging.
+Unreleased code or a previous deployment therefore blocks event publication. The
+workflow independently catches races after approval. Do not replace these checks
+with push-path filters or automatically publish every main change.
+
+## Production confirmation and recovery
+
+`/assets/release.json` contains the build's `CF_PAGES_COMMIT_SHA` and
+`CF_PAGES_BRANCH`, supplied by Cloudflare. It is served with `Cache-Control:
+no-store` and contains no private data. The portal probes the fixed production
+origin without credentials or redirects. Live requires a marker from the `live`
+branch containing the approved target or a verified newer descendant. A preview
+check or successful git push is insufficient.
+
+The portal checkpoints the target before moving main and each dispatch before
+sending it. Metadata stays with the locked draft until Live is verified, then
+existing private-upload/draft cleanup runs. The PR, publication check and workflow
+retain the audit trail. Retries never merge again. Never-applied merge checkpoints
+are cleared only after authoritative reconciliation; ambiguous outcomes are retained.
+
+For GitHub validation/promotion failure, use **Retry publication**. If promotion
+succeeds but the production marker stays old, use **Check publication**. A website
+maintainer must inspect **Cloudflare → pillarcbc → Deployments → production/live**
+and retry the failed deployment there. Redispatching an already-promoted SHA cannot
+restart Cloudflare; the portal does not claim that it can. No scheduler or extra
+hosting credential is introduced.
+
+## Initial rollout
+
+1. Merge the reviewed website infrastructure PR after checks and preview pass.
+2. Publish that exact main revision once through **Publish website**. This code
+   release remains manual. Wait for production deployment, then verify
+   `https://pillarcbc.org/assets/release.json` names that revision and `live`.
+3. Merge the reviewed portal PR after its cross-repository check passes. The
+   existing Cloud Run main deployment enables the flow; preserve IAP, App and
+   storage configuration. If step 2 is incomplete, publishing fails safely before
+   merging an event and retains its draft.
+4. Verify the next real approved event through preview, approval and production
+   confirmation. Simulate failures with fixtures; do not create fake live events.
+
+## Future sermons
+
+The shared publisher and typed durable checkpoint live in the portal's
+`src/features/publishing` module. The contract reserves a disabled `sermon` kind
+with `content/sermons.yml` and its own branch prefix. Implement its editor, preview
+approval, schema synchronization, source conflicts and retention before enabling
+it in both contracts with regression tests. Reuse publication and production proof;
+never accept caller-provided paths or an unchecked publication kind.

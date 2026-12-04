@@ -12,4 +12,7 @@ consumer in `Pillar-Chinese-Bible-Church/pcbc-dashboard`.
 - Run `npm run check:contract` first and `npm run check` before proposing a PR.
   A schema mismatch is an integration failure; do not update the compatibility
   lock merely to silence it. Follow the coordinated rollout in `EVENT-CONTRACT.md`.
-- Keep publication manual through the existing Publish website workflow.
+- Code/layout/schema publication stays manual through Publish website. Portal event
+  content may publish only through explicit reviewed approval and the guarded flow
+  in `PORTAL-PUBLISHING.md`. Keep its contract in sync with the portal and preserve
+  exact-target, provenance and full-diff checks.

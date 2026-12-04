@@ -1,0 +1,90 @@
+name: Publish portal content
+on:
+  repository_dispatch:
+    types: [portal-publish]
+permissions:
+  contents: read
+# The same group as the manual publisher; neither can race the other.
+concurrency:
+  group: publish
+  cancel-in-progress: false
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      checks: write
+      pull-requests: read
+    outputs:
+      sha: ${{ steps.plan.outputs.sha }}
+      check_id: ${{ steps.plan.outputs.check_id }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - name: Verify trusted portal request and complete publication diff
+        id: plan
+        run: node scripts/portal-publish.mjs plan
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.plan.outputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - run: npm ci
+      - run: npm run check
+  publish:
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      checks: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.validate.outputs.sha }}
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - name: Recheck live immediately before promotion
+        id: verify
+        run: node scripts/portal-publish.mjs verify
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - name: Promote the approved revision
+        if: steps.verify.outputs.already_live != 'true'
+        run: bash scripts/publish.sh
+        env:
+          REVISION: ${{ needs.validate.outputs.sha }}
+  report:
+    if: always() && needs.validate.outputs.check_id != ''
+    needs: [validate, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      checks: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - run: node scripts/portal-publish.mjs report
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PUBLICATION_CHECK_ID: ${{ needs.validate.outputs.check_id }}
+          VALIDATION_RESULT: ${{ needs.validate.result }}
+          PUBLICATION_RESULT: ${{ needs.publish.result }}
