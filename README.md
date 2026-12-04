@@ -559,13 +559,12 @@ Announcement headings, paragraphs/line breaks and optional labeled HTTPS links
 are formatted by the templates. Arbitrary HTML is escaped. No PDF, image upload,
 video upload, new database or storage bucket is needed. A print stylesheet is included.
 
-Publish an entry with its Sunday date and bulletin before the service through the
-normal reviewed workflow. Later change `recording` to `ready`, add the YouTube ID,
-preview and publish again. Recording availability is independent of bulletin
-publication; no manual current-bulletin selector is needed. Published future
+In the church portal, use **Sunday Worship Material** to preview and publish an
+entry with its Sunday date and bulletin before the service. Use **Sermon recording**
+in Service plan to preview and publish the YouTube link when it is ready.
+Recording availability is independent of bulletin publication. Published future
 bulletin pages are prebuilt so the weekly route can reach them when their week
-arrives. The detailed dashboard editing experience is a separate follow-up;
-Pages CMS fields are provided meanwhile.
+arrives. Pages CMS also provides direct editing fields for the reviewed website workflow.
 
 The weekly function reads a generated date-only `/assets/bulletins.json` manifest;
 it contains no drafts, samples, or bulletin text. Only the three localized weekly

@@ -1,7 +1,7 @@
 # Publishing portal content
 
-The portal's explicit **Approve and publish** action may merge and release reviewed
-event content. Code, layout, schema and other changes still use the manual **Publish
+The portal's explicit approval actions may merge and release reviewed
+event or sermon content. Code, layout, schema and other changes still use the manual **Publish
 website** workflow. Both workflows share the `publish` concurrency group and use
 the existing non-forced `scripts/publish.sh` promotion.
 
@@ -21,7 +21,8 @@ The website independently verifies the real GitHub sender, enabled content kind,
 merged bot-owned PR, exact preview head and two-parent merge tree, passing GitHub
 and Cloudflare preview checks, and target ancestry on main. Its full diff from the
 approved base may contain only `content/events.yml` and at most one newly added
-content-addressed event JPEG. Live must still equal that base. Already-included
+content-addressed event JPEG for event updates, or `content/sermons.yml` alone for
+bulletins and recordings. Live must still equal that base. Already-included
 targets are no-ops, never backward moves. The policy runs again before promotion.
 
 The portal checks main/live and the served production revision before merging.
@@ -64,11 +65,10 @@ hosting credential is introduced.
 4. Verify the next real approved event through preview, approval and production
    confirmation. Simulate failures with fixtures; do not create fake live events.
 
-## Future sermons
+## Sunday worship material
 
-The shared publisher and typed durable checkpoint live in the portal's
-`src/features/publishing` module. The contract reserves a disabled `sermon` kind
-with `content/sermons.yml` and its own branch prefix. Implement its editor, preview
-approval, schema synchronization, source conflicts and retention before enabling
-it in both contracts with regression tests. Reuse publication and production proof;
-never accept caller-provided paths or an unchecked publication kind.
+The portal's **Sunday Worship Material** tool publishes bulletins and recordings as
+separate reviewed updates to the same dated sermon. Keep `schemas/sermon-v1.schema.json`
+in sync with the portal copy. Release this website contract to `live` and verify its
+production marker before enabling the matching portal build. During the transition,
+the old portal's exact contract check can pause event publishing until its update.
