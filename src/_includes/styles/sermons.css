@@ -1,4 +1,8 @@
 /* Extend the existing church page headings, navy buttons and cream Sunday band. */
+/* Short archives fill the viewport so the footer leaves no white strip below it. */
+body:has(> .sermons-page) { display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; }
+body > .sermons-page { flex: 1 0 auto; }
+body:has(> .sermons-page) > :is(.top, footer, .sermon-preview-bar) { flex-shrink: 0; }
 .sermon-current { background: #F5F2EB; padding-block: 30px; }
 .sermon-columns { display: grid; grid-template-columns: minmax(0,.65fr) minmax(0,1.35fr); gap: 32px 56px; }
 .sermons-page h2, .bulletin-page h2 { font-size: 1.7rem; font-weight: 500; }
