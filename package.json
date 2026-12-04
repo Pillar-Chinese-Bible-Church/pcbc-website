@@ -8,6 +8,7 @@
     "build": "node scripts/build.mjs",
     "test": "node --test tests/*.test.js",
     "validate": "node scripts/validate-content.mjs",
+    "check:contract": "node scripts/check-event-contract.mjs",
     "check": "node scripts/check.mjs",
     "sermons:prune": "node scripts/prune-sermons.mjs",
     "dev:sermons": "SERMONS_PREVIEW=1 eleventy --serve --port 8088"

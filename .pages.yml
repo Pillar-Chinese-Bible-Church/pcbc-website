@@ -252,7 +252,7 @@ content:
             fields:
               - { name: x, label: 水平 Horizontal (0–100), type: number }
               - { name: y, label: 垂直 Vertical (0–100), type: number }
-          - { name: joining, label: 参加方式（可以不填）How to join, type: object, fields: *para }
+          - { name: joining, label: 参加方式（必填）How to join (required), type: object, fields: *para }
           - { name: registration_url, label: 报名链接 Registration URL (HTTPS / optional), type: string }
           - { name: details, label: 活动介绍 Full description, type: object, fields: *para }
 
