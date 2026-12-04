@@ -1,16 +1,62 @@
 {% set s = sermonUi[L.code] %}
 <main id="main" class="bulletin-page">
-  <section class="page-heading"><div class="wrap"><h1>{{ s.bulletin }}</h1></div></section>
+  <header class="page-heading bulletin-heading">
+    <div class="wrap">
+      <h1>{{ s.bulletin }}</h1>
+      {% if e %}
+        <p class="bulletin-date"><time datetime="{{ e.date }}">{{ e.date | sermonDate(L.code) }}</time></p>
+      {% elif weeklyBulletinPage %}
+        <p class="bulletin-date"><time data-bulletin-week datetime="{{ sd.bulletinSunday }}">{{ sd.bulletinSunday | sermonDate(L.code) }}</time></p>
+      {% endif %}
+    </div>
+  </header>
   <div class="wrap bulletin-content">
     <a class="sermon-text-link sermon-back" href="{{ sermonBase }}{{ sd | sermonArchiveReturn(e.date) }}">{{ s.back }}</a>
-    {% if e %}<p class="bulletin-date"><time datetime="{{ e.date }}">{{ e.date | sermonDate(L.code) }}</time></p>{% elif weeklyBulletinPage %}<p class="bulletin-date"><time data-bulletin-week datetime="{{ sd.bulletinSunday }}">{{ sd.bulletinSunday | sermonDate(L.code) }}</time></p>{% endif %}
     {% if e and e.bulletin %}
       {% if e.sample %}<p class="sample-label">{{ s.sample }}</p>{% endif %}
-      <section class="sermon-columns bulletin-section"><h2>{{ s.program }}</h2><ol class="bulletin-program">{% for step in e.bulletin.program %}<li><span>{{ step.label | t(L.code) | escape }}{% if step.detail %}<small>{{ step.detail | tt(L.code) | safe }}</small>{% endif %}</span></li>{% endfor %}</ol></section>
-      <section class="sermon-columns bulletin-section"><h2>{{ s.announcements }}</h2><div>{% for notice in e.bulletin.announcements %}<article class="bulletin-announcement"><h3>{{ notice.heading | t(L.code) | escape }}</h3><p>{{ notice.text | tt(L.code) | safe }}</p>{% if notice.link %}<a class="sermon-text-link" href="{{ notice.link }}" target="_blank" rel="noopener">{{ notice.link_label | t(L.code) | escape }}</a>{% endif %}</article>{% else %}<p>{{ s.noAnnouncements }}</p>{% endfor %}</div></section>
+      <section class="bulletin-sermon" aria-labelledby="bulletin-sermon-title">
+        <h2 id="bulletin-sermon-title">{{ e.title | t(L.code) | escape }}</h2>
+        <dl class="bulletin-sermon-details">
+          <div><dt>{{ s.speaker }}</dt><dd>{{ e.speaker | t(L.code) | escape }}</dd></div>
+          {% if e.bulletin.scripture %}
+            <div><dt>{{ s.scripture }}</dt><dd>{{ e.bulletin.scripture | t(L.code) | escape }}</dd></div>
+          {% endif %}
+        </dl>
+      </section>
+      <section class="sermon-columns bulletin-section" aria-labelledby="bulletin-program-title">
+        <h2 id="bulletin-program-title">{{ s.program }}</h2>
+        <ol class="bulletin-program" role="list">
+          {% for step in e.bulletin.program %}
+            <li>{{ step.label | t(L.code) | escape }}{% if step.detail %}<small>{{ step.detail | tt(L.code) | safe }}</small>{% endif %}</li>
+          {% endfor %}
+        </ol>
+      </section>
+      <section class="sermon-columns bulletin-section" aria-labelledby="bulletin-announcements-title">
+        <h2 id="bulletin-announcements-title">{{ s.announcements }}</h2>
+        <div>
+          {% for notice in e.bulletin.announcements %}
+            <article class="bulletin-announcement">
+              <h3>{{ notice.heading | t(L.code) | escape }}</h3>
+              <p>{{ notice.text | tt(L.code) | safe }}</p>
+              {% if notice.link %}
+                <a class="sermon-text-link" href="{{ notice.link }}" target="_blank" rel="noopener">{{ notice.link_label | t(L.code) | escape }}</a>
+              {% endif %}
+            </article>
+          {% else %}
+            <p>{{ s.noAnnouncements }}</p>
+          {% endfor %}
+        </div>
+      </section>
     {% else %}
       <section class="sermon-empty"><h2>{{ s.notReady }}</h2><a class="sermon-text-link" href="{{ sermonHome }}#sunday">{{ ui[L.code].nav.sunday }}<span aria-hidden="true"> →</span></a></section>
     {% endif %}
   </div>
-  {% if e %}<section class="sermon-current"><div class="wrap sermon-recording-band"><div><h2>{{ e.title | t(L.code) | escape }}</h2>{% if e.recording != 'ready' %}<p class="sermon-status">{{ s.unavailable if e.recording == 'unavailable' else s.pending }}</p>{% endif %}</div><a class="btn dark" href="{{ sermonBase }}/sermons/{{ e.date }}/">{{ s.watch if e.recording == 'ready' else s.details }}</a></div></section>{% endif %}
+  {% if e %}
+    <div class="sermon-current bulletin-recording">
+      <div class="wrap sermon-recording-band">
+        <a class="btn dark" href="{{ sermonBase }}/sermons/{{ e.date }}/">{{ s.watch if e.recording == 'ready' else s.details }}</a>
+        {% if e.recording != 'ready' %}<p class="sermon-status">{{ s.unavailable if e.recording == 'unavailable' else s.pending }}</p>{% endif %}
+      </div>
+    </div>
+  {% endif %}
 </main>
