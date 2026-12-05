@@ -16,3 +16,7 @@ consumer in `Pillar-Chinese-Bible-Church/pcbc-dashboard`.
   content may publish only through explicit reviewed approval and the guarded flow
   in `PORTAL-PUBLISHING.md`. Keep its contract in sync with the portal and preserve
   exact-target, provenance and full-diff checks.
+- Scheduled content retention removes published events seven days after their
+  end time and published sermons outside the existing 52-week Pacific window.
+  Preserve samples, drafts, images, required checks, and verified production
+  synchronization before applying a cleanup.

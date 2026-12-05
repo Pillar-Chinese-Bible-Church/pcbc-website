@@ -354,7 +354,8 @@ previous/next buttons. It does not auto-rotate and respects reduced-motion prefe
 Browser JavaScript also removes ended cards/registration links when an old
 static deployment is visited or left open, and labels ended detail pages in older deployments.
 Without JavaScript, date visibility remains as of the last build; rebuild after
-events end if that fallback must be current. Delete expired records manually through the dashboard; publication remains manual.
+events end if that fallback must be current. The scheduled cleanup removes old records
+after the seven-day retention period described below.
 An empty upcoming list hides the homepage events section and its navigation link.
 
 Run `npm test` for sample/production isolation, validation, and Pacific-time tests;
@@ -500,12 +501,20 @@ The collection replaces the former `content/events/<slug>.yml` files. All edits 
 
 ## Removing expired events
 
-Delete expired event records manually through the dashboard, then merge the checked content
-PR and publish normally. The website does not run a scheduled cleanup or delete source records
-automatically. Builds exclude expired events from the homepage, detail pages, and sitemap,
-even when their source records have not yet been deleted. Existing deployments change only
-after rebuilding and publishing; browser JavaScript hides ended cards in the meantime.
-Shared image files are not automatically deleted because other content may use them.
+Real published events become eligible for removal seven full days (168 hours) after
+their end time. **Expire published content** checks daily and removes eligible entries from
+`content/events.yml`. Pending drafts, unpublished entries, preview samples, and images
+are kept. Removed records remain in Git history.
+
+Cleanup requires the same passing website check as other changes. It runs only when
+`main`, `live`, and the served production revision agree. The checked cleanup commit
+advances both branches together and Cloudflare rebuilds the site. If another update
+is ahead of production, cleanup waits for a later run. Use the workflow's **Run workflow**
+button with **dry_run** enabled to list eligible records without updating any branches.
+
+Builds exclude ended public events from the homepage, detail pages, and sitemap at
+the event's end time. Older deployments use browser JavaScript to hide ended cards
+until the next publication. Editors can still remove records early through the portal.
 
 Giving content is editable under **Pages CMS → 奉献 Giving**. When changing the Zelle
 recipient, update and verify the original QR image together with the email text.
@@ -583,15 +592,18 @@ published future Sundays, still capped at 52 records overall. Future dated
 pages are public when explicitly published, but stay out of the archive until
 their week. Drafts and samples are excluded. Age filtering works even with gaps.
 
-Run `npm run sermons:prune` when preparing an update to remove expired/overflow
-published source records. It preserves
-unpublished drafts and later future entries. Review that diff and generate the
-normal preview before publishing. Validation rejects more than 52 published
-source records, prompting pruning before the next weekly update can merge.
-Builds never silently rewrite the reviewed commit or alter the publish workflow.
+The same daily **Expire published content** workflow removes real published
+sermons older than the 52-week Pacific window from `content/sermons.yml`. It
+preserves future services, unpublished entries, and samples. Both collections
+can be cleaned up in one checked commit. Their source history remains in Git.
 
-Archive ordering and retention are evaluated on rebuild/publication; there is no
-scheduler or database. The weekly QR route alone evaluates the current week at
+Sermon updates still check the source limit of 52 published entries. If the
+limit is reached, allow the scheduled workflow to remove expired entries or
+reduce the number of published entries before generating a new preview. Builds
+never rewrite the reviewed source files.
+
+Archive ordering and visibility are evaluated on rebuild/publication. The
+weekly QR route alone evaluates the current week at
 request time; homepage/archive snapshots stay as built until replaced. Historical text remains in Git
 history, but there are no accumulated PDF/video binaries. Older recordings remain on YouTube; the
 archive links to the channel when `site.links.youtube` has been supplied.

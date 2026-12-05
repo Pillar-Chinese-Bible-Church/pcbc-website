@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { assertSermon, assertSermonCollection, sermonData, sundayWindow, dateString, dateNumber, previewAllowed, pruneSermons, formatSermonDate, paginatePastSermons, SERMONS_PER_PAGE, sermonArchiveReturn } from "../lib/sermons.js";
+import { assertSermon, assertSermonCollection, sermonData, sundayWindow, dateString, dateNumber, previewAllowed, pruneExpiredSermons, formatSermonDate, paginatePastSermons, SERMONS_PER_PAGE, sermonArchiveReturn } from "../lib/sermons.js";
 import { sermonPreviewScenarios, sermonPreviewPages } from "../lib/sermon-previews.js";
 import { readFileSync } from "node:fs";
 import { parseHTML } from "linkedom";
@@ -80,7 +80,6 @@ test("current Sunday is automatic and future bulletins are prebuilt for request-
   assert.equal(monday.current.date, next.date);
   assert.deepEqual(monday.recent.map(item => item.date), [entry.date]);
   assert.equal(sermonData(collection([entry]), Date.parse("2026-11-23T08:00:00Z")).current, null);
-  assert.deepEqual(pruneSermons(collection([next]), now).items, [next]);
   assert.throws(() => assertSermonCollection({ ...collection([entry]), current_bulletin: entry.date }));
   assert.throws(() => assertSermonCollection(collection([entry, entry])));
 });
@@ -93,13 +92,17 @@ test("drafts, distant future and sample entries never enter the real collection 
   assert.equal(sermonPreviewScenarios(now).length, 5);
   assert.ok(sermonPreviewPages(now).every(page => page.pagePath.startsWith("/_preview/sermons/") && page.data.preview));
 });
-test("pruning removes expired source records and preserves drafts", () => {
-  const old = { ...entry, date: "2025-01-05", bulletin };
-  const draft = { ...entry, date: "2025-01-12", published: false };
-  const result = pruneSermons(collection([entry, old, draft]), now);
-  assert.deepEqual(result.items.map(i => i.date), [entry.date, draft.date]);
-  assert.deepEqual(Object.keys(result), ["version", "items"]);
-  assert.deepEqual(pruneSermons(result, now), result);
+test("scheduled cleanup removes published Sundays outside the Pacific window", () => {
+  const cutoff = { ...entry, date: sundayWindow(now).cutoff };
+  const old = { ...entry, date: dateString(dateNumber(cutoff.date) - 7 * 86400000) };
+  const draft = { ...entry, date: "2024-01-07", published: false };
+  const sample = { ...entry, date: "2024-01-14", sample: true };
+  const future = { ...entry, date: "2027-01-31" };
+  const records = collection([old, draft, cutoff, sample, future]);
+  const retained = pruneExpiredSermons(records, now);
+  assert.deepEqual(retained, collection([draft, cutoff, sample, future]));
+  assert.deepEqual(pruneExpiredSermons(retained, now), retained);
+  assert.deepEqual(pruneExpiredSermons(records, Date.parse("2026-11-22T07:59:59Z")), records);
 });
 test("preview UI covers empty, bulletin-first, recorded and past-only without a real player", () => {
   const env = new nunjucks.Environment(new nunjucks.FileSystemLoader("src/_includes"));

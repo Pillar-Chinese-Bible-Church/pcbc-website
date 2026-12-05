@@ -1,0 +1,52 @@
+name: Expire published content
+on:
+  schedule:
+    - cron: '23 11 * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Report eligible events and sermons without updating any branches
+        type: boolean
+        default: true
+permissions: {}
+jobs:
+  preview:
+    if: github.ref == 'refs/heads/main' && inputs.dry_run
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: node scripts/prune-published-content.mjs
+  expire:
+    if: github.ref == 'refs/heads/main' && !inputs.dry_run
+    concurrency:
+      # Keep maintenance from replacing a queued manual or portal release.
+      group: published-content-expiry
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: bash scripts/publish-content-expiry.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
