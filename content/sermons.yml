@@ -1,3 +1,87 @@
-# Real weekly entries only. Preview examples are generated separately.
 version: 1
-items: []
+items:
+  - date: 2027-01-31
+    published: true
+    title:
+      zh: 【测试】周报与投影片流程
+      en: "[TEST] Bulletin and slide workflow"
+    speaker:
+      zh: 门户测试
+      en: Portal test
+    recording: pending
+    bulletin:
+      scripture:
+        zh: 诗篇 100:1-2
+        en: Psalm 100:1–2
+      program:
+        - label:
+            zh: 欢迎
+            en: Welcome
+        - label:
+            zh: 家事分享
+            en: Announcements
+        - label:
+            zh: 宣召
+            en: Call to worship
+          detail:
+            zh: 诗篇 95:1
+            en: Psalm 95:1
+        - label:
+            zh: 敬拜诗歌 1
+            en: Worship song 1
+          detail:
+            zh: 奇异恩典，不再有捆绑
+            en: 奇异恩典，不再有捆绑
+        - label:
+            zh: 祷告
+            en: Prayer
+        - label:
+            zh: 讲道
+            en: Sermon
+        - label:
+            zh: 结束祷告与祝福
+            en: Closing prayer and blessing
+          detail:
+            zh: 回应 · 奉献 · 祝福
+            en: Response · Offering · Blessing
+        - label:
+            zh: 默祷
+            en: Silent prayer
+      announcements:
+        - heading:
+            zh: 【测试】二维码验证
+            en: "[TEST] QR code verification"
+          text:
+            zh: 这是一则临时测试消息，用于验证门户发布与二维码流程。
+            en: This temporary announcement is for testing the church portal and bulletin QR
+              code.
+        - heading:
+            zh: 【测试】欢迎提示
+            en: "[TEST] Welcome slide"
+          text:
+            zh: 用于验证欢迎提示在周报与投影片中的显示。
+            en: Checks that a short welcome notice appears in both outputs.
+        - heading:
+            zh: 【测试】代祷提示
+            en: "[TEST] Prayer announcement"
+          text:
+            zh: 这是一则用于验证周报显示的模拟代祷消息。
+            en: A sample notice for checking the printed and projected announcement lists.
+        - heading:
+            zh: 【测试】聚会提醒
+            en: "[TEST] Service reminder"
+          text:
+            zh: 这是一则用于测试长文字换行的临时提醒。
+            en: A temporary item that checks how a longer notice wraps in the presentation.
+        - heading:
+            zh: 【测试】第五则家事分享
+            en: "[TEST] Fifth projected notice"
+          text:
+            zh: 用于检查第五则家事分享是否完整显示。
+            en: Checks that a fifth projected item can be found in both outputs.
+        - heading:
+            zh: 【测试】周报专属内容
+            en: "[TEST] Bulletin-only notice"
+          text:
+            zh: 用来验证仅显示在周报里的内容。
+            en: This sample item checks that extra details can appear in the bulletin alone.
