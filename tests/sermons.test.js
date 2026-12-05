@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { assertSermon, assertSermonCollection, sermonData, sundayWindow, dateString, dateNumber, previewAllowed, pruneExpiredSermons, formatSermonDate, paginatePastSermons, SERMONS_PER_PAGE, sermonArchiveReturn } from "../lib/sermons.js";
+import { assertSermon, assertSermonCollection, sermonData, sundayWindow, dateString, dateNumber, previewAllowed, formatSermonDate, paginatePastSermons, SERMONS_PER_PAGE, sermonArchiveReturn } from "../lib/sermons.js";
 import { assertUpcomingSermonLimit, UPCOMING_SERMON_LIMIT } from "../lib/sermons.js";
 import { sermonPreviewScenarios, sermonPreviewPages } from "../lib/sermon-previews.js";
 import { readFileSync } from "node:fs";
@@ -19,7 +19,7 @@ const entry = { date: "2026-11-22", published: true, title: { zh: "感谢", en: 
 const bulletin = { program: [{ label: { zh: "祷告", en: "Prayer" } }], announcements: [] };
 const collection = items => ({ version: 1, items });
 test("static archive pagination covers empty, exact and partial pages without omissions", () => {
-  for (const count of [0, 1, 6, 7, 12, 13, 51, 52]) {
+  for (const count of [0, 1, 6, 7, 12, 13, 52, 156]) {
     const items = Array.from({ length: count }, (_, index) => ({ date: String(index) }));
     const pages = paginatePastSermons(items);
     assert.equal(pages.length, Math.max(1, Math.ceil(count / SERMONS_PER_PAGE)));
@@ -32,6 +32,8 @@ test("static archive pagination covers empty, exact and partial pages without om
       assert.equal(page.number, index + 1);
       assert.equal(page.previous?.path, pages[index - 1]?.path);
       assert.equal(page.next?.path, pages[index + 1]?.path);
+      assert.ok(page.pages.length <= 5);
+      assert.ok(page.pages.some(link => link.number === page.number));
       if (index) assert.equal(page.path, `/sermons/page/${index + 1}/`);
     }
   }
@@ -54,15 +56,14 @@ test("bulletin publishes before video, ready video requires a safe ID", () => {
     assert.throws(() => assertSermon({ ...entry, ...changes }));
   }
 });
-test("the rolling 52 calendar weeks exclude stale entries even with gaps", () => {
+test("the archive keeps published sermons past one year, including collections with gaps", () => {
   const items = Array.from({ length: 60 }, (_, i) => ({ ...entry, date: dateString(dateNumber(entry.date) - i * 7 * 86400000) }));
   const data = sermonData(collection(items), now);
-  assert.equal(data.items.length, 52);
-  assert.equal(data.items.at(-1).date, data.cutoff);
-  assert.equal(sermonData(collection([items[59]]), now).hasContent, false);
-  assert.deepEqual(data.items.map(i => i.date), [...data.items.map(i => i.date)].sort().reverse());
+  assert.deepEqual(data.items, items);
+  assert.deepEqual(data.recent, items.slice(1));
+  assert.deepEqual(sermonData(collection([items[59], items[12]]), now).recent, [items[12], items[59]]);
 });
-test("a full public archive keeps the next dated bulletin without consuming archive space", () => {
+test("the upcoming sermon limit applies independently of the archive size", () => {
   const week = 7 * 86400000;
   const archive = Array.from({ length: 53 }, (_, index) => ({ ...entry, date: dateString(dateNumber(entry.date) - index * week) }));
   const upcoming = Array.from({ length: UPCOMING_SERMON_LIMIT }, (_, index) => ({
@@ -71,7 +72,8 @@ test("a full public archive keeps the next dated bulletin without consuming arch
   const content = collection([...archive, ...upcoming]);
   assert.doesNotThrow(() => assertUpcomingSermonLimit(content, now));
   const data = sermonData(content, now);
-  assert.equal(data.items.length, 52);
+  assert.deepEqual(data.items, archive);
+  assert.deepEqual(data.recent, archive.slice(1));
   assert.ok(upcoming.every(sermon => data.datedItems.includes(sermon)));
   const extra = { ...entry, date: dateString(dateNumber(entry.date) + (UPCOMING_SERMON_LIMIT + 1) * week) };
   assert.throws(() => assertUpcomingSermonLimit(collection([...content.items, extra]), now), /published in advance/);
@@ -106,18 +108,6 @@ test("drafts, distant future and sample entries never enter the real collection 
   assert.equal(previewAllowed({ CF_PAGES_BRANCH: "codex/sermons" }), true);
   assert.equal(sermonPreviewScenarios(now).length, 5);
   assert.ok(sermonPreviewPages(now).every(page => page.pagePath.startsWith("/_preview/sermons/") && page.data.preview));
-});
-test("scheduled cleanup removes published Sundays outside the Pacific window", () => {
-  const cutoff = { ...entry, date: sundayWindow(now).cutoff };
-  const old = { ...entry, date: dateString(dateNumber(cutoff.date) - 7 * 86400000) };
-  const draft = { ...entry, date: "2024-01-07", published: false };
-  const sample = { ...entry, date: "2024-01-14", sample: true };
-  const future = { ...entry, date: "2027-01-31" };
-  const records = collection([old, draft, cutoff, sample, future]);
-  const retained = pruneExpiredSermons(records, now);
-  assert.deepEqual(retained, collection([draft, cutoff, sample, future]));
-  assert.deepEqual(pruneExpiredSermons(retained, now), retained);
-  assert.deepEqual(pruneExpiredSermons(records, Date.parse("2026-11-22T07:59:59Z")), records);
 });
 test("preview UI covers empty, bulletin-first, recorded and past-only without a real player", () => {
   const env = new nunjucks.Environment(new nunjucks.FileSystemLoader("src/_includes"));
@@ -245,8 +235,12 @@ test("real detail and dated-bulletin metadata escape special characters exactly 
   const sample = { ...real, date: dateString(dateNumber(real.date) - 14 * 86400000), sample: true };
   const withoutBulletin = { ...real, date: dateString(dateNumber(real.date) - 21 * 86400000) };
   delete withoutBulletin.bulletin;
-  const legacyBulletin = { ...real, date: dateString(dateNumber(real.date) - 28 * 86400000), bulletin };
-  fs.writeFileSync(path.join(root, "content/sermons.yml"), yaml.dump(collection([real, future, draft, sample, withoutBulletin, legacyBulletin]), { noRefs: true }));
+  const legacyBulletin = { ...real, date: dateString(dateNumber(real.date) - 104 * 7 * 86400000), bulletin };
+  const sermonsFile = path.join(root, "content/sermons.yml");
+  const sermons = yaml.dump(collection([real, future, draft, sample, withoutBulletin, legacyBulletin]), { noRefs: true });
+  fs.writeFileSync(sermonsFile, sermons);
+  execFileSync(process.execPath, ["scripts/prune-published-content.mjs", "--write"], { cwd: root, stdio: "pipe" });
+  assert.equal(fs.readFileSync(sermonsFile, "utf8"), sermons);
   execFileSync(process.execPath, ["scripts/build.mjs"], { cwd: root, env: { ...process.env, CF_PAGES_BRANCH: "live", SERMONS_PREVIEW: "1" }, timeout: 60000, stdio: "pipe" });
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(root, "_site/assets/bulletins.json"), "utf8")), { version: 1, preview: false, dates: [future.date, real.date, legacyBulletin.date] });
   for (const [prefix, speaker, scripture] of [
@@ -256,6 +250,11 @@ test("real detail and dated-bulletin metadata escape special characters exactly 
   ]) {
     const localeRoot = path.join(root, "_site", prefix);
     const dated = date => path.join(localeRoot, "sermons", date, "bulletin/index.html");
+    const index = JSON.parse(fs.readFileSync(path.join(localeRoot, "sermons/search.json"), "utf8"));
+    assert.deepEqual(index, [
+      { date: withoutBulletin.date, title, speaker, scripture: "", bulletin: false },
+      { date: legacyBulletin.date, title, speaker, scripture: "", bulletin: true },
+    ]);
     const weekly = parseHTML(fs.readFileSync(path.join(localeRoot, "bulletin/index.html"), "utf8")).document;
     assert.equal(weekly.querySelector(".bulletin-program"), null);
     assert.ok(weekly.querySelector("[data-bulletin-week]"));

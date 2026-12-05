@@ -36,10 +36,12 @@ eleventyComputed:
         </div>
         <div class="contact-field">
           <label for="contact-topic">{{ f.topic }}</label>
-          <select id="contact-topic" name="topic" required>
-            <option value="">{{ f.chooseTopic }}</option>
-            {% for value, label in f.topics %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
-          </select>
+          <span class="select-control">
+            <select id="contact-topic" name="topic" required>
+              <option value="">{{ f.chooseTopic }}</option>
+              {% for value, label in f.topics %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
+            </select>
+          </span>
         </div>
         <div class="contact-field">
           <label for="contact-message">{{ f.message }}</label>

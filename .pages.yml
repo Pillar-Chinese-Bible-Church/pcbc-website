@@ -16,7 +16,7 @@ content:
     fields:
       - { name: version, label: Content version, type: number, default: 1 }
       - name: items
-        label: 主日信息 Sundays (latest 52 weeks)
+        label: 主日信息 Sundays
         type: object
         list: true
         fields:

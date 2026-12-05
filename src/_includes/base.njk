@@ -37,10 +37,11 @@
 <nav class="sermon-preview-bar" aria-label="{{ sermonUi[L.code].preview }}" data-sermon-preview-controls><div class="wrap">
 {% if sermonPreviewPage %}<span>{{ sermonUi[L.code].sample }}</span>{% endif %}
 <label class="sermon-preview-picker">{{ sermonUi[L.code].preview }}
+<span class="select-control">
 <select data-sermon-preview-state>
 <option data-state="actual" value="{{ L.prefix }}/"{% if not sermonPreviewPage %} selected{% endif %}>{{ sermonUi[L.code].previewExit }}</option>
 {% for scene, label in sermonUi[L.code].scenes %}<option data-state="{{ scene }}" value="{{ L.prefix }}/_preview/sermons/{{ scene }}/{{ previewView }}/"{% if sermonPreviewPage and scene == sermonPreviewPage.id %} selected{% endif %}>{{ label }}</option>{% endfor %}
-</select></label>
+</select></span></label>
 <noscript>{% for scene, label in sermonUi[L.code].scenes %}<a href="{{ L.prefix }}/_preview/sermons/{{ scene }}/{{ previewView }}/">{{ label }}</a>{% endfor %}</noscript>
 <span class="sermon-preview-page-links"><a href="{{ home }}">{{ sermonUi[L.code].home }}</a><a href="{{ sermonBase }}/sermons/">{{ sermonUi[L.code].archive }}</a><a href="{{ sermonBase }}/bulletin/">{{ sermonUi[L.code].bulletin }}</a></span></div></nav>
 {% endif %}
@@ -98,5 +99,6 @@
 <script src="/assets/site.js?v={{ assets.version }}"></script>
 {% if sermonPreviewEnabled %}<script src="/assets/sermon-preview.js?v={{ assets.version }}" defer></script>{% endif %}
 {% if sermonPage or sermonPreviewPage %}<script src="/assets/sermons.js?v={{ assets.version }}" defer></script>{% endif %}
+{% if sd.recent.length and (sermonArchivePage or sermonPreviewPage.view == 'archive') %}<script src="/assets/sermon-search.js?v={{ assets.version }}" defer></script>{% endif %}
 </body>
 </html>

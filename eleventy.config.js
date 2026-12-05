@@ -40,9 +40,11 @@ export default function (eleventyConfig) {
   // One event snapshot per build, shared by cards, navigation, detail pages and sitemap.
   let events;
   let sermons;
+  let sermonPreviews;
   const getSermons = () => sermons ||= sermonData(readSermons());
+  const getSermonPreviews = () => sermonPreviews ||= previewAllowed() ? sermonPreviewPages() : [];
   const getEvents = () => events ||= eventData({ items: readEvents() });
-  eleventyConfig.on("eleventy.before", () => { events = undefined; sermons = undefined; validateContent(); });
+  eleventyConfig.on("eleventy.before", () => { events = undefined; sermons = undefined; sermonPreviews = undefined; validateContent(); });
   eleventyConfig.addWatchTarget("content/");
   eleventyConfig.addWatchTarget("schemas/");
   eleventyConfig.addWatchTarget("src/_includes/styles/");
@@ -51,7 +53,27 @@ export default function (eleventyConfig) {
   eleventyConfig.addGlobalData("sermonData", getSermons);
   eleventyConfig.addGlobalData("sermonArchivePages", () => paginatePastSermons(getSermons().recent).flatMap(page => locales.map(language => ({ ...page, language }))));
   eleventyConfig.addGlobalData("sermonPreviewEnabled", () => previewAllowed());
-  eleventyConfig.addGlobalData("sermonPreviewPages", () => previewAllowed() ? sermonPreviewPages() : []);
+  eleventyConfig.addGlobalData("sermonPreviewPages", getSermonPreviews);
+  eleventyConfig.addGlobalData("sermonSearchPages", () => {
+    const indexPage = (language, prefix, items) => ({
+      path: `${language.prefix}${prefix}/sermons/search.json`,
+      items: items.map(item => ({
+        date: item.date,
+        title: pick(item.title, language.code),
+        speaker: pick(item.speaker, language.code),
+        scripture: pick(item.bulletin?.scripture, language.code),
+        bulletin: !!item.bulletin,
+      })),
+    });
+    const { recent } = getSermons();
+    const pages = recent.length ? locales.map(language => indexPage(language, "", recent)) : [];
+    for (const page of getSermonPreviews()) {
+      if (page.archivePage?.number === 1 && page.data.recent.length) {
+        pages.push(indexPage(page.language, page.prefix, page.data.recent));
+      }
+    }
+    return pages;
+  });
   eleventyConfig.addGlobalData("bulletinManifest", () => ({ version: 1, preview: previewAllowed(), dates: getSermons().datedItems.filter(item => item.bulletin).map(item => item.date) }));
   eleventyConfig.addGlobalData("sermonPages", () => getSermons().datedItems.flatMap((sermon, index, items) => locales.flatMap(language => {
     const page = { sermon, language, newer: items[index - 1], older: items[index + 1] };

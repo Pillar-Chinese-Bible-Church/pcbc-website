@@ -2,9 +2,8 @@
 set -euo pipefail
 
 base=$(git rev-parse HEAD)
-collections=(content/events.yml content/sermons.yml)
 node scripts/prune-published-content.mjs --write
-if git diff --quiet -- "${collections[@]}"; then
+if git diff --quiet -- content/events.yml; then
   exit 0
 fi
 
@@ -40,7 +39,7 @@ JS
 
 branch="maintenance/content-expiry-${GITHUB_RUN_ID:?}-${GITHUB_RUN_ATTEMPT:?}"
 git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
-  commit --only -m 'Remove expired published content' -- "${collections[@]}"
+  commit --only -m 'Remove expired published events' -- content/events.yml
 target=$(git rev-parse HEAD)
 gh auth setup-git --hostname github.com
 git push origin "$target:refs/heads/$branch"
