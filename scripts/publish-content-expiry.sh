@@ -2,9 +2,9 @@
 set -euo pipefail
 
 base=$(git rev-parse HEAD)
-events=content/events.yml
-node scripts/prune-events.mjs --write
-if git diff --quiet -- "$events"; then
+collections=(content/events.yml content/sermons.yml)
+node scripts/prune-published-content.mjs --write
+if git diff --quiet -- "${collections[@]}"; then
   exit 0
 fi
 
@@ -34,13 +34,13 @@ const response = await fetch(`${origin}${marker}?check=${Date.now()}`, {
 if (!response.ok) throw new Error("Could not verify the production website.");
 const release = await response.json();
 if (release.version !== 1 || release.branch !== branch || release.revision !== process.argv[2]) {
-  throw new Error("Wait for the existing production release before expiring events.");
+  throw new Error("Wait for the existing production release before cleaning up published content.");
 }
 JS
 
-branch="maintenance/event-expiry-${GITHUB_RUN_ID:?}-${GITHUB_RUN_ATTEMPT:?}"
+branch="maintenance/content-expiry-${GITHUB_RUN_ID:?}-${GITHUB_RUN_ATTEMPT:?}"
 git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
-  commit --only -m 'Remove expired event records' -- "$events"
+  commit --only -m 'Remove expired published content' -- "${collections[@]}"
 target=$(git rev-parse HEAD)
 gh auth setup-git --hostname github.com
 git push origin "$target:refs/heads/$branch"

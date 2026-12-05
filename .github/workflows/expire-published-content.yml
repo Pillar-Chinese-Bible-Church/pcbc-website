@@ -1,11 +1,11 @@
-name: Expire past events
+name: Expire published content
 on:
   schedule:
     - cron: '23 11 * * *'
   workflow_dispatch:
     inputs:
       dry_run:
-        description: Report eligible events without updating any branches
+        description: Report eligible events and sermons without updating any branches
         type: boolean
         default: true
 permissions: {}
@@ -24,8 +24,8 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
-      - run: npm ci
-      - run: node scripts/prune-events.mjs
+      - run: npm ci --ignore-scripts
+      - run: node scripts/prune-published-content.mjs
   expire:
     if: github.ref == 'refs/heads/main' && !inputs.dry_run
     concurrency:
@@ -46,6 +46,6 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci --ignore-scripts
-      - run: bash scripts/publish-event-expiry.sh
+      - run: bash scripts/publish-content-expiry.sh
         env:
           GH_TOKEN: ${{ github.token }}

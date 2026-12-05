@@ -502,7 +502,7 @@ The collection replaces the former `content/events/<slug>.yml` files. All edits 
 ## Removing expired events
 
 Real published events become eligible for removal seven full days (168 hours) after
-their end time. **Expire past events** checks daily and removes eligible entries from
+their end time. **Expire published content** checks daily and removes eligible entries from
 `content/events.yml`. Pending drafts, unpublished entries, preview samples, and images
 are kept. Removed records remain in Git history.
 
@@ -592,15 +592,18 @@ published future Sundays, still capped at 52 records overall. Future dated
 pages are public when explicitly published, but stay out of the archive until
 their week. Drafts and samples are excluded. Age filtering works even with gaps.
 
-Run `npm run sermons:prune` when preparing an update to remove expired/overflow
-published source records. It preserves
-unpublished drafts and later future entries. Review that diff and generate the
-normal preview before publishing. Validation rejects more than 52 published
-source records, prompting pruning before the next weekly update can merge.
-Builds never silently rewrite the reviewed commit or alter the publish workflow.
+The same daily **Expire published content** workflow removes real published
+sermons older than the 52-week Pacific window from `content/sermons.yml`. It
+preserves future services, unpublished entries, and samples. Both collections
+can be cleaned up in one checked commit. Their source history remains in Git.
 
-Archive ordering and retention are evaluated on rebuild/publication; there is no
-scheduler or database. The weekly QR route alone evaluates the current week at
+Sermon updates still check the source limit of 52 published entries. Use
+`npm run sermons:prune` to prepare a manual update that needs pruning before
+the next scheduled run. Review that diff and generate the normal preview before
+publishing. Builds never rewrite the reviewed source files.
+
+Archive ordering and visibility are evaluated on rebuild/publication. The
+weekly QR route alone evaluates the current week at
 request time; homepage/archive snapshots stay as built until replaced. Historical text remains in Git
 history, but there are no accumulated PDF/video binaries. Older recordings remain on YouTube; the
 archive links to the channel when `site.links.youtube` has been supplied.
