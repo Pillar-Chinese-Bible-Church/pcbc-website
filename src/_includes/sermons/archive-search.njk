@@ -1,0 +1,24 @@
+<div class="sermon-search" data-sermon-search="{{ sermonBase }}/sermons/" hidden>
+  <form role="search" aria-label="{{ s.search.label }}" class="sermon-search-form">
+    <div class="sermon-search-field">
+      <label for="sermon-query">{{ s.search.label }}</label>
+      <input id="sermon-query" type="search" name="query" placeholder="{{ s.search.placeholder }}">
+    </div>
+    <div class="sermon-search-field">
+      <label for="sermon-speaker">{{ s.speaker }}</label>
+      <select id="sermon-speaker" name="speaker"><option value="">{{ s.search.allSpeakers }}</option></select>
+    </div>
+    <button type="reset" class="sermon-search-button" hidden>{{ s.search.clear }}</button>
+  </form>
+  <p class="sermon-search-status" role="status" data-search-status data-count="{{ s.search.count }}" data-empty="{{ s.search.empty }}"></p>
+  <div data-search-results></div>
+  <button type="button" class="sermon-search-button" data-search-more hidden>{{ s.search.more }}</button>
+  <template>
+    <article class="sermon-search-result">
+      <p class="sermon-date"><time></time></p>
+      <h3><a data-result-title></a></h3>
+      <p class="sermon-meta"><span data-result-speaker></span><span data-result-scripture> · <span></span></span></p>
+      <a class="sermon-text-link" data-result-bulletin>{{ s.readBulletin }}</a>
+    </article>
+  </template>
+</div>

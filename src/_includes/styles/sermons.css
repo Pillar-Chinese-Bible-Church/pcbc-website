@@ -15,8 +15,18 @@ body:has(> .sermons-page) > :is(.top, footer, .sermon-preview-bar) { flex-shrink
 .sermon-actions .btn, .sermon-recording-band .btn { margin-top: 0; }
 .sermon-text-link { color: var(--slate); font-weight: 500; font-size: .95rem; text-underline-offset: 5px; }
 .sermon-history { padding-block: 42px; }
-.sermon-history-heading { display: flex; justify-content: space-between; align-items: baseline; gap: 20px; }
-.sermon-history-heading>p { color: var(--muted); font-size: .9rem; }
+.sermon-search-form { display: flex; flex-wrap: wrap; align-items: end; gap: 12px 16px; margin-block: 18px 4px; }
+.sermon-search-field { display: grid; gap: 4px; min-width: 0; font-size: .95rem; }
+.sermon-search-field:first-child { flex: 1 1 240px; max-width: 32rem; }
+.sermon-search-form :is(input, select), .sermon-search-button { min-height: 44px; border: 1px solid var(--line); border-radius: 6px; background: var(--white); color: var(--ink); font: inherit; padding: 8px 12px; }
+.sermon-search-form :is(input, select) { width: 100%; }
+.sermon-search-button { color: var(--slate); cursor: pointer; }
+.sermon-search-status { color: var(--muted); margin-top: 16px; }
+.sermon-search-status:empty { margin: 0; }
+.sermon-search-result { padding-block: 18px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.sermon-search-result .sermon-text-link { display: inline-block; margin-top: 8px; }
+.sermon-search-result .sermon-text-link[hidden] { display: none; }
+[data-search-more] { margin-top: 18px; }
 .sermon-pagination { display: flex; align-items: center; flex-wrap: wrap; gap: 14px 22px; margin-top: 28px; }
 .sermon-pagination ul { display: flex; flex-wrap: wrap; gap: 8px; list-style: none; padding: 0; margin: 0; }
 .sermon-pagination li>a, .sermon-pagination li>span { display: grid; place-items: center; min-width: 44px; min-height: 44px; padding: 6px 10px; border-radius: 999px; color: var(--slate); text-decoration: none; }
@@ -82,7 +92,6 @@ body:has(> .sermons-page) > :is(.top, footer, .sermon-preview-bar) { flex-shrink
   .sermon-history { padding-block: 30px; }
   .sermon-row { grid-template-columns: 150px minmax(0,1fr); gap: 22px; }
   .sermon-row h3 { font-size: 1.3rem; }
-  .sermon-history-heading { flex-direction: column; align-items: flex-start; gap: 6px; }
   .sermon-recording-band { align-items: flex-start; flex-direction: column; }
   .sermon-video-placeholder { padding: 24px; }
 }

@@ -598,26 +598,19 @@ bulletin content if function execution is unavailable. See Cloudflare's
 
 ### Retention
 
-Builds cap the public archive at 52 published Sundays within the Pacific calendar
-window. Up to 12 additional services beyond the current Monday–Sunday bulletin
-week can be published in advance. Those dated pages are public when approved and
-stay out of the archive until their week. Drafts and samples are excluded. Age
-filtering works even with gaps.
+The archive keeps all published past Sundays. Each archive page offers keyword
+search by sermon title, speaker, or scripture and a speaker filter across the
+full archive. The search index contains only public past sermon metadata and is
+generated in each site language. The paginated archive also works without JavaScript.
 
-The same daily **Expire published content** workflow removes real published
-sermons older than the 52-week Pacific window from `content/sermons.yml`. It
-preserves future services, unpublished entries, and samples. Both collections
-can be cleaned up in one checked commit. Their source history remains in Git.
+Up to 12 services beyond the current Monday–Sunday bulletin week can be published
+in advance. Their dated pages are public when approved and stay out of the archive
+until their week. Drafts and samples are excluded from production. The daily
+**Expire published content** workflow removes expired events only.
 
-Upcoming services have a separate publishing allowance so an archive at capacity or
-a delayed cleanup does not block the next bulletin. Builds never rewrite the reviewed
-source files.
-
-Archive ordering and visibility are evaluated on rebuild/publication. The
-weekly QR route alone evaluates the current week at
-request time; homepage/archive snapshots stay as built until replaced. Historical text remains in Git
-history, but there are no accumulated PDF/video binaries. Older recordings remain on YouTube; the
-archive links to the channel when `site.links.youtube` has been supplied.
+Archive ordering and visibility are evaluated on rebuild/publication. The weekly
+QR route evaluates the current week at request time. Sermon text and YouTube links
+are stored in Git, and the videos are hosted on YouTube.
 
 ### Preview scenarios
 

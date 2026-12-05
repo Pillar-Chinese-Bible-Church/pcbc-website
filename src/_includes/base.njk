@@ -98,5 +98,6 @@
 <script src="/assets/site.js?v={{ assets.version }}"></script>
 {% if sermonPreviewEnabled %}<script src="/assets/sermon-preview.js?v={{ assets.version }}" defer></script>{% endif %}
 {% if sermonPage or sermonPreviewPage %}<script src="/assets/sermons.js?v={{ assets.version }}" defer></script>{% endif %}
+{% if sd.recent.length and (sermonArchivePage or sermonPreviewPage.view == 'archive') %}<script src="/assets/sermon-search.js?v={{ assets.version }}" defer></script>{% endif %}
 </body>
 </html>

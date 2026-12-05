@@ -1,0 +1,9 @@
+---
+pagination:
+  data: sermonSearchPages
+  size: 1
+  alias: sermonSearchPage
+permalink: "{{ sermonSearchPage.path }}"
+eleventyExcludeFromCollections: true
+---
+{{ sermonSearchPage.items | json | safe }}

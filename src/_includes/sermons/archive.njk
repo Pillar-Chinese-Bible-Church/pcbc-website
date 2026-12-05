@@ -44,10 +44,9 @@
       <p>{{ s.noPastText }}</p>
     </div>
     {% else %}
-    <div class="sermon-history-heading">
-      <h2>{{ s.past }}</h2>
-      <p>{{ s.history }}</p>
-    </div>
+    <h2>{{ s.past }}</h2>
+    {% include "sermons/archive-search.njk" %}
+    <div data-sermon-browse>
     {% for e in archivePage.items %}
     {% set entryUrl = sermonBase + "/sermons/" + e.date + "/" %}
     <article class="sermon-row">
@@ -81,6 +80,7 @@
     {% if archivePage.totalPages > 1 %}
     {% include "sermons/archive-pagination.njk" %}
     {% endif %}
+    </div>
     {% if site.links.youtube %}
     <p class="sermon-channel">{{ s.more }} <a href="{{ site.links.youtube }}" target="_blank" rel="noopener">{{ s.channel }}</a></p>
     {% endif %}
