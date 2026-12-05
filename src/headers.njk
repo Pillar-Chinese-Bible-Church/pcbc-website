@@ -9,3 +9,11 @@ eleventyExcludeFromCollections: true
 /assets/release.json
   Cache-Control: no-store
   Content-Type: application/json; charset=utf-8
+{% for lang in langs -%}
+{% for suffix in ["", "/", "/index.html"] -%}
+{{ lang.prefix }}/sermons/:date/bulletin{{ suffix }}
+  Cache-Control: no-store
+  CDN-Cache-Control: no-store
+  Cloudflare-CDN-Cache-Control: no-store
+{% endfor -%}
+{% endfor -%}
