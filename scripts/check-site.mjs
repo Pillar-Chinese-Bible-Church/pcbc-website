@@ -21,6 +21,14 @@ export function checkSite(directory = "_site", production = false) {
   for (const [name, value] of Object.entries(documentHeaders)) {
     assert.ok(headers.includes(`  ${name}: ${value}\n`), `Missing generated header ${name}`);
   }
+  for (const { prefix } of locales) {
+    for (const suffix of ["", "/", "/index.html"]) {
+      const route = `${prefix}/sermons/:date/bulletin${suffix}`;
+      const noStore = ["Cache-Control", "CDN-Cache-Control", "Cloudflare-CDN-Cache-Control"]
+        .map(name => `  ${name}: no-store\n`).join("");
+      assert.ok(headers.includes(`\n${route}\n${noStore}`), `${route}: dated bulletins must not be cached after deletion`);
+    }
+  }
   for (const [file, document] of pages) {
     const relative = path.relative(root, file).replaceAll(path.sep, "/");
     assert.equal(!!document.querySelector("[data-sermon-preview-controls]"), !production, `${relative}: preview state controls must appear on feature pages only`);
