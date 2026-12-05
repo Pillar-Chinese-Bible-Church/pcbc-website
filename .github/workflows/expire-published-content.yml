@@ -17,10 +17,10 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -28,6 +28,7 @@ jobs:
       - run: node scripts/prune-published-content.mjs
   expire:
     if: github.ref == 'refs/heads/main' && !inputs.dry_run
+    environment: production-release
     concurrency:
       # Keep maintenance from replacing a queued manual or portal release.
       group: published-content-expiry
@@ -38,15 +39,24 @@ jobs:
       contents: write
       actions: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: main
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci --ignore-scripts
+      - name: Start a release App session
+        if: vars.WEBSITE_RELEASE_APP_ID != ''
+        id: release-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3
+        with:
+          client-id: ${{ vars.WEBSITE_RELEASE_APP_ID }}
+          private-key: ${{ secrets.WEBSITE_RELEASE_APP_KEY }}
+          permission-contents: write
       - run: bash scripts/publish-content-expiry.sh
         env:
           GH_TOKEN: ${{ github.token }}
+          WEBSITE_RELEASE_TOKEN: ${{ steps.release-token.outputs.token || github.token }}

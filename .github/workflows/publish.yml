@@ -8,7 +8,9 @@ on:
         type: string
 permissions:
   contents: read
-concurrency: publish
+concurrency:
+  group: publish
+  queue: max
 jobs:
   validate:
     if: github.ref == 'refs/heads/main'
@@ -24,14 +26,14 @@ jobs:
         run: |
           [[ "$REVISION" =~ ^[0-9a-f]{40}$ ]] || { echo 'Enter a full commit SHA'; exit 1; }
           echo "sha=$REVISION" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ steps.revision.outputs.sha }}
           fetch-depth: 0
           persist-credentials: false
       - name: Require a main commit
         run: git merge-base --is-ancestor HEAD origin/main
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -41,16 +43,28 @@ jobs:
     needs: validate
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    environment: production-release
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ needs.validate.outputs.sha }}
           fetch-depth: 0
+          persist-credentials: false
+      - name: Start a release App session
+        if: vars.WEBSITE_RELEASE_APP_ID != ''
+        id: release-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3
+        with:
+          client-id: ${{ vars.WEBSITE_RELEASE_APP_ID }}
+          private-key: ${{ secrets.WEBSITE_RELEASE_APP_KEY }}
+          permission-contents: write
       - name: Publish the tested revision
         env:
           REVISION: ${{ needs.validate.outputs.sha }}
+          GH_TOKEN: ${{ steps.release-token.outputs.token || github.token }}
         run: |
+          gh auth setup-git --hostname github.com
           bash scripts/publish.sh
           echo "Moved live to validated commit $REVISION. Cloudflare deployment status is available in the repository checks." >> "$GITHUB_STEP_SUMMARY"

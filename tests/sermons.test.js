@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { assertSermon, assertSermonCollection, sermonData, sundayWindow, dateString, dateNumber, previewAllowed, pruneExpiredSermons, formatSermonDate, paginatePastSermons, SERMONS_PER_PAGE, sermonArchiveReturn } from "../lib/sermons.js";
+import { assertUpcomingSermonLimit, UPCOMING_SERMON_LIMIT } from "../lib/sermons.js";
 import { sermonPreviewScenarios, sermonPreviewPages } from "../lib/sermon-previews.js";
 import { readFileSync } from "node:fs";
 import { parseHTML } from "linkedom";
@@ -60,6 +61,20 @@ test("the rolling 52 calendar weeks exclude stale entries even with gaps", () =>
   assert.equal(data.items.at(-1).date, data.cutoff);
   assert.equal(sermonData(collection([items[59]]), now).hasContent, false);
   assert.deepEqual(data.items.map(i => i.date), [...data.items.map(i => i.date)].sort().reverse());
+});
+test("a full public archive keeps the next dated bulletin without consuming archive space", () => {
+  const week = 7 * 86400000;
+  const archive = Array.from({ length: 53 }, (_, index) => ({ ...entry, date: dateString(dateNumber(entry.date) - index * week) }));
+  const upcoming = Array.from({ length: UPCOMING_SERMON_LIMIT }, (_, index) => ({
+    ...entry, bulletin, date: dateString(dateNumber(entry.date) + (index + 1) * week),
+  }));
+  const content = collection([...archive, ...upcoming]);
+  assert.doesNotThrow(() => assertUpcomingSermonLimit(content, now));
+  const data = sermonData(content, now);
+  assert.equal(data.items.length, 52);
+  assert.ok(upcoming.every(sermon => data.datedItems.includes(sermon)));
+  const extra = { ...entry, date: dateString(dateNumber(entry.date) + (UPCOMING_SERMON_LIMIT + 1) * week) };
+  assert.throws(() => assertUpcomingSermonLimit(collection([...content.items, extra]), now), /published in advance/);
 });
 test("Pacific week boundary works across UTC midnight and DST", () => {
   assert.equal(sundayWindow(Date.parse("2026-11-22T07:59:59Z")).sunday, "2026-11-15");

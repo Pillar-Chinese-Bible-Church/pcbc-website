@@ -5,6 +5,33 @@ event or sermon content. Code, layout, schema and other changes still use the ma
 website** workflow. Both workflows share the `publish` concurrency group and use
 the existing non-forced `scripts/publish.sh` promotion.
 
+## Production branch controls
+
+The **Protect production live** GitHub ruleset targets only `live` and blocks force
+pushes and deletion. Keep that ruleset independent of the ruleset that limits
+updates so the release identity remains subject to the safety rules.
+
+To restrict updates to automation, use a private organization-owned GitHub App
+installed on this website repository alone. Grant **Contents: Read and write** and
+the mandatory **Metadata: Read** permission. The App needs no webhook, access to
+the dashboard repository, or deployment credentials. Keep the existing portal
+editor App separate.
+
+In GitHub, restrict the website's `production-release` environment to `main`.
+Save the release App's client ID as the environment variable
+`WEBSITE_RELEASE_APP_ID` and its private key as the environment secret
+`WEBSITE_RELEASE_APP_KEY`. The three publishers then use short-lived App tokens
+for the promotion. Scheduled expiry keeps its job token for staging the candidate
+and dispatching the required check.
+
+Verify one reviewed promotion with the App before activating a second ruleset
+for `live` with **Restrict updates** and the release App as the sole always-bypass
+actor. Keep the existing no-force and no-delete ruleset active without bypasses.
+Verify the repository identifies the App as the publisher and the production
+revision marker matches the approved SHA. Until those steps are complete, the
+workflows can use their existing job token and normal updates to `live` remain
+possible for users with repository write access.
+
 ## Trust and release boundaries
 
 `schemas/portal-publishing.json` is shared with the portal's

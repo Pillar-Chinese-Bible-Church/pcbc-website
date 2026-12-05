@@ -447,6 +447,18 @@ from GitHub Actions on `main`, with pull requests, no force pushes, and no delet
 Pages CMS direct saves must use a branch and PR under this policy; the dashboard already
 opens content PRs. Branch protection is a repository setting and is not applied by merging code.
 
+CI also exercises the production build in mobile Chromium. Locally, install the
+browser once with `npx playwright install chromium` and run `npm run test:browser`
+after `npm run check`. The contact smoke test uses mocked providers and sends no
+mail. Run `npm run measure:homepages -- https://pillarcbc.org` to measure three cold
+mobile loads per Chinese locale. It reports LCP and the bytes transferred from
+Google Fonts under controlled browser throttling. For a preview, use its origin.
+
+The generated `_headers` file adds a report-only Content Security Policy. The
+weekly bulletin function applies the same policy to its HTML fallback. Check
+browser console reports for contact verification, event image framing, and YouTube
+playback on a feature preview before changing the policy to enforcing.
+
 `schemas/event-v1.schema.json` is the shared v1 event contract. Dashboard integrations should
 validate its output against it and also enforce end-after-start and unique slugs,
 as `lib/content.js` and `lib/events.js` do. `published` and
@@ -586,21 +598,20 @@ bulletin content if function execution is unavailable. See Cloudflare's
 
 ### Retention
 
-Builds include at most 52 published Sundays, newest first, within the latest
-52 Pacific calendar weeks (current Sunday and previous 51 Sundays), plus
-published future Sundays, still capped at 52 records overall. Future dated
-pages are public when explicitly published, but stay out of the archive until
-their week. Drafts and samples are excluded. Age filtering works even with gaps.
+Builds cap the public archive at 52 published Sundays within the Pacific calendar
+window. Up to 12 additional services beyond the current Monday–Sunday bulletin
+week can be published in advance. Those dated pages are public when approved and
+stay out of the archive until their week. Drafts and samples are excluded. Age
+filtering works even with gaps.
 
 The same daily **Expire published content** workflow removes real published
 sermons older than the 52-week Pacific window from `content/sermons.yml`. It
 preserves future services, unpublished entries, and samples. Both collections
 can be cleaned up in one checked commit. Their source history remains in Git.
 
-Sermon updates still check the source limit of 52 published entries. If the
-limit is reached, allow the scheduled workflow to remove expired entries or
-reduce the number of published entries before generating a new preview. Builds
-never rewrite the reviewed source files.
+Upcoming services have a separate publishing allowance so an archive at capacity or
+a delayed cleanup does not block the next bulletin. Builds never rewrite the reviewed
+source files.
 
 Archive ordering and visibility are evaluated on rebuild/publication. The
 weekly QR route alone evaluates the current week at

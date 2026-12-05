@@ -7,6 +7,7 @@ import { readEvents } from "./lib/content.js";
 import { readSermons, sermonData, formatSermonDate, previewAllowed, paginatePastSermons, sermonArchiveReturn } from "./lib/sermons.js";
 import { sermonPreviewPages } from "./lib/sermon-previews.js";
 import { locales, timeZone } from "./lib/locales.js";
+import { documentHeaders } from "./lib/security-headers.js";
 import { validateContent } from "./scripts/validate-content.mjs";
 
 // 简体 → 繁體 (Taiwan characters) for any text an editor left without a 繁體 version.
@@ -46,6 +47,7 @@ export default function (eleventyConfig) {
   eleventyConfig.addWatchTarget("schemas/");
   eleventyConfig.addWatchTarget("src/_includes/styles/");
   eleventyConfig.addGlobalData("eventData", getEvents);
+  eleventyConfig.addGlobalData("documentHeaders", documentHeaders);
   eleventyConfig.addGlobalData("sermonData", getSermons);
   eleventyConfig.addGlobalData("sermonArchivePages", () => paginatePastSermons(getSermons().recent).flatMap(page => locales.map(language => ({ ...page, language }))));
   eleventyConfig.addGlobalData("sermonPreviewEnabled", () => previewAllowed());
@@ -90,7 +92,6 @@ export default function (eleventyConfig) {
 
   eleventyConfig.addPassthroughCopy({ "src/assets": "assets" });
   eleventyConfig.addPassthroughCopy({ "src/_routes.json": "_routes.json" });
-  eleventyConfig.addPassthroughCopy({ "src/_headers": "_headers" });
   eleventyConfig.addPassthroughCopy({ "src/images/logo-pillar.svg": "images/logo-pillar.svg" });
   eleventyConfig.addPassthroughCopy({ "src/images/favicon.svg": "images/favicon.svg" });
   // Preserve the church's original payment QR image without resizing or recompression.

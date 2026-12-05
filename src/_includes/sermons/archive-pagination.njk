@@ -1,0 +1,20 @@
+<nav class="sermon-pagination" aria-label="{{ s.pagination }}">
+  {% if archivePage.previous %}
+  <a class="sermon-text-link" rel="prev" href="{{ sermonBase }}{{ archivePage.previous.path }}#past-sermons">{{ s.previousPage }}</a>
+  {% endif %}
+  <ul>
+    {% for link in archivePage.pages %}
+    <li>
+      {% if link.number == archivePage.number %}
+      <span aria-current="page" aria-label="{{ s.page }} {{ link.number }}">{{ link.number }}</span>
+      {% else %}
+      <a href="{{ sermonBase }}{{ link.path }}#past-sermons" aria-label="{{ s.page }} {{ link.number }}">{{ link.number }}</a>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% if archivePage.next %}
+  <a class="sermon-text-link" rel="next" href="{{ sermonBase }}{{ archivePage.next.path }}#past-sermons">{{ s.nextPage }}</a>
+  {% endif %}
+  <p>{{ s.pageStatus | replace('{page}', archivePage.number) | replace('{total}', archivePage.totalPages) }}</p>
+</nav>

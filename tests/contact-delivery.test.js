@@ -1,13 +1,31 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { webcrypto } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 import { onRequest } from "../functions/api/contact.js";
 if (!globalThis.crypto) globalThis.crypto = webcrypto;
 const recipient = "info@pillarcbc.org";
 const payload = { name: "Visitor", email: "visitor@example.com", topic: "visit", message: "I would like to visit on Sunday.", token: "challenge", language: "en" };
 function setup(overrides = {}) {
-  const store = new Map();
-  return { CONTACT_FORM_ENABLED: "true", RESEND_API_KEY: "private-token", TURNSTILE_SITE_KEY: "public-sitekey", TURNSTILE_SECRET_KEY: "private-secret", CONTACT_ABUSE: { get: async key => store.has(key) ? JSON.parse(store.get(key)) : null, put: async (key, value) => { store.set(key, value); } }, ...overrides };
+  const database = new DatabaseSync(":memory:");
+  database.exec(readFileSync(new URL("../migrations/contact/0001_rate_limits.sql", import.meta.url), "utf8"));
+  const binding = {
+    prepare: sql => ({ bind: (...params) => ({ sql, params }) }),
+    async batch(statements) {
+      database.exec("BEGIN");
+      try {
+        const results = statements.map(({ sql, params }) => ({ results: database.prepare(sql).all(...params) }));
+        database.exec("COMMIT");
+        return results;
+      } catch (error) {
+        database.exec("ROLLBACK");
+        throw error;
+      }
+    },
+    rows: () => database.prepare("SELECT * FROM contact_rate_limits").all(),
+  };
+  return { CONTACT_FORM_ENABLED: "true", RESEND_API_KEY: "private-token", TURNSTILE_SITE_KEY: "public-sitekey", TURNSTILE_SECRET_KEY: "private-secret", CONTACT_RATE_LIMIT: binding, ...overrides };
 }
 function request(data = payload, headers = {}) {
   return new Request("https://pillarcbc.org/api/contact", { method: "POST", headers: { Origin: "https://pillarcbc.org", "Content-Type": "application/json", "CF-Connecting-IP": "192.0.2.1", ...headers }, body: JSON.stringify(data) });
@@ -73,15 +91,34 @@ test("provider rejection, malformed responses and network failure never report s
     t.mock.restoreAll();
   }
 });
-test("throttle stores short-lived counters without visitor content or raw IP", async t => {
+test("simultaneous attempts share a quota and expired pseudonymous counters are removed", async t => {
+  const instant = new Date("2026-12-04T18:00:00Z");
+  t.mock.timers.enable({ apis: ["Date"], now: instant });
   const calls = mockNetwork(t);
   const env = setup();
-  const writes = [];
-  const original = env.CONTACT_ABUSE.put;
-  env.CONTACT_ABUSE.put = async (key, value, options) => { writes.push({ key, value, options }); return original(key, value); };
-  for (let i = 0; i < 5; i++) assert.equal((await onRequest({ request: request(), env })).status, 200);
-  assert.equal((await onRequest({ request: request(), env })).status, 429);
+  const responses = await Promise.all(Array.from({ length: 8 }, () => onRequest({ request: request(), env })));
+  assert.equal(responses.filter(response => response.status === 200).length, 5);
+  for (const response of responses.filter(response => response.status !== 200)) {
+    assert.equal(response.status, 429);
+    assert.equal(response.headers.get("Retry-After"), "60");
+  }
   assert.equal(calls.length, 10);
-  assert.doesNotMatch(JSON.stringify(writes), /192\.0\.2|Visitor|visitor@example|Sunday|challenge/);
-  assert.ok(writes.every(write => write.options.expirationTtl === 120));
+  const [counter] = env.CONTACT_RATE_LIMIT.rows();
+  assert.match(counter.ip_hash, /^[a-f0-9]{64}$/);
+  assert.equal(counter.attempts, 5);
+  assert.equal(counter.expires_at, instant.getTime() / 1000 + 60);
+  assert.doesNotMatch(JSON.stringify(counter), /192\.0\.2|Visitor|visitor@example|Sunday|challenge/);
+  t.mock.timers.tick(60_000);
+  assert.equal((await onRequest({ request: request(payload, { "CF-Connecting-IP": "192.0.2.2" }), env })).status, 200);
+  assert.ok(env.CONTACT_RATE_LIMIT.rows().every(row => row.ip_hash !== counter.ip_hash));
+});
+
+test("a missing or unavailable D1 binding fails closed before email delivery", async t => {
+  const calls = mockNetwork(t);
+  const missing = setup({ CONTACT_RATE_LIMIT: undefined });
+  assert.equal((await onRequest({ request: request(), env: missing })).status, 503);
+  const env = setup();
+  env.CONTACT_RATE_LIMIT.batch = async () => { throw new Error("database unavailable"); };
+  assert.equal((await onRequest({ request: request(), env })).status, 503);
+  assert.equal(calls.length, 0);
 });

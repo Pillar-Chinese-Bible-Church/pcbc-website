@@ -1,0 +1,24 @@
+---
+pagination:
+  data: langs
+  size: 1
+  alias: L
+permalink: "{{ L.prefix }}/404.html"
+pagePath: "/404.html"
+notFound: true
+layout: base.njk
+eleventyComputed:
+  pageTitle: "{{ ui[L.code].notFound.title }} · {{ site.name | t(L.code) }}"
+  pageDescription: "{{ ui[L.code].notFound.description }}"
+---
+<main id="main">
+  <section class="page-heading">
+    <div class="wrap">
+      <h1>{{ ui[L.code].notFound.title }}</h1>
+      <p>{{ ui[L.code].notFound.description }}</p>
+    </div>
+  </section>
+  <div class="wrap sermon-empty">
+    <p><a class="btn dark" href="{{ L.prefix }}/">{{ sermonUi[L.code].home }}</a></p>
+  </div>
+</main>
