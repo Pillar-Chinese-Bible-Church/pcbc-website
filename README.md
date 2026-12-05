@@ -354,7 +354,8 @@ previous/next buttons. It does not auto-rotate and respects reduced-motion prefe
 Browser JavaScript also removes ended cards/registration links when an old
 static deployment is visited or left open, and labels ended detail pages in older deployments.
 Without JavaScript, date visibility remains as of the last build; rebuild after
-events end if that fallback must be current. Delete expired records manually through the dashboard; publication remains manual.
+events end if that fallback must be current. The scheduled cleanup removes old records
+after the seven-day retention period described below.
 An empty upcoming list hides the homepage events section and its navigation link.
 
 Run `npm test` for sample/production isolation, validation, and Pacific-time tests;
@@ -500,12 +501,20 @@ The collection replaces the former `content/events/<slug>.yml` files. All edits 
 
 ## Removing expired events
 
-Delete expired event records manually through the dashboard, then merge the checked content
-PR and publish normally. The website does not run a scheduled cleanup or delete source records
-automatically. Builds exclude expired events from the homepage, detail pages, and sitemap,
-even when their source records have not yet been deleted. Existing deployments change only
-after rebuilding and publishing; browser JavaScript hides ended cards in the meantime.
-Shared image files are not automatically deleted because other content may use them.
+Real published events become eligible for removal seven full days (168 hours) after
+their end time. **Expire past events** checks daily and removes eligible entries from
+`content/events.yml`. Pending drafts, unpublished entries, preview samples, and images
+are kept. Removed records remain in Git history.
+
+Cleanup requires the same passing website check as other changes. It runs only when
+`main`, `live`, and the served production revision agree. The checked cleanup commit
+advances both branches together and Cloudflare rebuilds the site. If another update
+is ahead of production, cleanup waits for a later run. Use the workflow's **Run workflow**
+button with **dry_run** enabled to list eligible records without updating any branches.
+
+Builds exclude ended public events from the homepage, detail pages, and sitemap at
+the event's end time. Older deployments use browser JavaScript to hide ended cards
+until the next publication. Editors can still remove records early through the portal.
 
 Giving content is editable under **Pages CMS → 奉献 Giving**. When changing the Zelle
 recipient, update and verify the original QR image together with the email text.

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { eventData, formatEventDate } from "../lib/events.js";
+import { eventData, eventRetention, formatEventDate } from "../lib/events.js";
 
 const now = Date.parse("2026-11-16T12:00:00Z");
 const event = { slug: "test-event", published: true, sample: false,
@@ -22,6 +22,19 @@ test("drafts are excluded, upcoming sorts by instant, expired events are exclude
   assert.deepEqual(data.items.map(e => e.slug), ["test-event"]);
   assert.deepEqual(data.upcoming.map(e => e.slug), ["test-event"]);
   assert.equal(eventData({ items: [event] }, {}, Date.parse(event.end)).items.length, 0);
+});
+test("source retention removes only real published events once seven full days have elapsed", () => {
+  const cutoff = Date.parse("2026-11-08T17:00:00Z");
+  const pastEvent = { ...event, start: "2026-11-01T08:00:00-08:00", end: "2026-11-01T09:00:00-08:00" };
+  const draft = { ...pastEvent, slug: "draft", published: false };
+  const sample = { ...pastEvent, slug: "sample", sample: true };
+  const extended = { ...pastEvent, slug: "extended", end: "2026-11-02T09:00:00-08:00" };
+  const records = [draft, pastEvent, extended, sample, event];
+  assert.deepEqual(eventRetention(records, cutoff - 1), { expired: [], retained: records });
+  assert.deepEqual(eventRetention(records, cutoff), {
+    expired: [pastEvent],
+    retained: [draft, extended, sample, event],
+  });
 });
 test("rejects ambiguous dates, unsafe paths, duplicate IDs and non-HTTPS links", () => {
   for (const change of [{ start: "2026-12-06T12:30:00" }, { end: event.start }, { slug: "../bad" },
