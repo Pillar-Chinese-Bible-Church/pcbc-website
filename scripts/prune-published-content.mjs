@@ -1,5 +1,5 @@
 import { writeFileSync } from "node:fs";
-import yaml from "js-yaml";
+import * as yaml from "js-yaml";
 import { readEvents } from "../lib/content.js";
 import { eventRetention } from "../lib/events.js";
 

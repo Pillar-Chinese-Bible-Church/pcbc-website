@@ -8,7 +8,7 @@
 .contact-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
 .contact-field { display: flex; flex-direction: column; gap: 7px; margin-bottom: 20px; min-width: 0; }
 .contact-field label { font-weight: 500; font-size: .95rem; }
-.contact-field input, .contact-field select, .contact-field textarea { width: 100%; min-width: 0; border: 1px solid #AEB7C2; border-radius: 6px; padding: 11px 12px; background: var(--white); color: var(--ink); font: 400 1rem/1.6 var(--font); }
+.contact-field input, .contact-field select, .contact-field textarea { width: 100%; min-width: 0; border: 1px solid #AEB7C2; border-radius: 6px; padding: 11px var(--select-end-padding, 12px) 11px 12px; background: var(--white); color: var(--ink); font: 400 1rem/1.6 var(--font); }
 .contact-field textarea { resize: vertical; min-height: 180px; }
 .contact-message-hint { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; font-size: .8rem; color: var(--muted); }
 .contact-message-hint small { font-size: inherit; }

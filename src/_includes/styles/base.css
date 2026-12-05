@@ -26,6 +26,20 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
 h1, h2, h3, p { margin: 0; }
 a { color: inherit; }
 img { max-width: 100%; display: block; }
+.select-control { --select-end-padding: 2.4rem; position: relative; display: inline-grid; min-width: 0; max-width: 100%; }
+.select-control > select { -webkit-appearance: none; appearance: none; min-width: 0; }
+.select-control::after {
+  content: "";
+  position: absolute;
+  inset-inline-end: .9rem;
+  top: 50%;
+  width: .5rem;
+  height: .5rem;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-70%) rotate(45deg);
+  pointer-events: none;
+}
 :focus-visible { outline: 2px solid var(--slate); outline-offset: 3px; }
 .top :focus-visible, footer :focus-visible, .hero :focus-visible { outline-color: var(--yellow); }
 .wrap {

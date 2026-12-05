@@ -18,7 +18,7 @@ body:has(> .sermons-page) > :is(.top, footer, .sermon-preview-bar) { flex-shrink
 .sermon-search-form { display: flex; flex-wrap: wrap; align-items: end; gap: 12px 16px; margin-block: 18px 4px; }
 .sermon-search-field { display: grid; gap: 4px; min-width: 0; font-size: .95rem; }
 .sermon-search-field:first-child { flex: 1 1 240px; max-width: 32rem; }
-.sermon-search-form :is(input, select), .sermon-search-button { min-height: 44px; border: 1px solid var(--line); border-radius: 6px; background: var(--white); color: var(--ink); font: inherit; padding: 8px 12px; }
+.sermon-search-form :is(input, select), .sermon-search-button { min-height: 44px; border: 1px solid var(--line); border-radius: 6px; background: var(--white); color: var(--ink); font: inherit; padding: 8px var(--select-end-padding, 12px) 8px 12px; }
 .sermon-search-form :is(input, select) { width: 100%; }
 .sermon-search-button { color: var(--slate); cursor: pointer; }
 .sermon-search-status { color: var(--muted); margin-top: 16px; }
@@ -85,7 +85,7 @@ body:has(> .sermons-page) > :is(.top, footer, .sermon-preview-bar) { flex-shrink
 .sermon-preview-bar a[aria-current] { font-weight: 600; }
 .sermon-preview-page-links { display: flex; flex-wrap: wrap; gap: 12px 20px; border-left: 1px solid var(--line); padding-left: 20px; }
 .sermon-preview-picker { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
-.sermon-preview-picker select { max-width: 100%; border: 1px solid var(--line); border-radius: 6px; padding: 8px 32px 8px 12px; background: white; color: var(--ink); font: 400 1rem/1.5 var(--font); }
+.sermon-preview-picker select { max-width: 100%; border: 1px solid var(--line); border-radius: 6px; padding: 8px var(--select-end-padding) 8px 12px; background: white; color: var(--ink); font: 400 1rem/1.5 var(--font); }
 @media(max-width:760px) {
   .sermon-columns { grid-template-columns: 1fr; gap: 16px; }
   .bulletin-content { padding-block: 18px 28px; }
