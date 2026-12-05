@@ -383,10 +383,10 @@ valid result arrives. There is no extra Start verification button or application
 challenge deadline. The native widget handles retry and token refresh. A 15-second
 resource-loading timeout offers a reload control if initialization fails. Late
 callbacks from previous widgets are ignored; failed sends preserve fields and
-initialize a fresh verification. No Cloudflare dashboard change is required.
+initialize a fresh verification using the existing Turnstile widget.
 
 The form stays disabled unless its runtime settings, Resend secret, Turnstile
-keys and KV abuse-counter binding are configured. Sending, accepted, verification,
+keys and D1 rate-limit binding are configured. Sending, accepted, verification,
 rate-limit and error messages are available in all three languages. Failed sends
 preserve the typed message; repeated clicks are blocked while sending and after
 acceptance. No automatic send retry is made because a timed-out request may already
@@ -395,8 +395,8 @@ have been accepted. Provider acceptance does not prove inbox delivery.
 See [CONTACT-SETUP.md](CONTACT-SETUP.md) for Production and Preview configuration,
 manual delivery verification and the existing Publish website workflow. Message
 content is not logged or stored by the application; Resend processes the content
-to deliver email. KV stores only daily-salted IP hashes and temporary counters.
-The KV throttle is eventually consistent, not an atomic global quota.
+to deliver email. D1 stores daily-salted IP hashes and temporary counters.
+An atomic reservation limits each IP to five submission attempts per minute.
 
 Copy lives in `src/_data/contact.js`, layout in `src/contact.njk`, browser behavior
 in `src/assets/contact.js`, and the endpoint in `functions/api/contact.js`.
