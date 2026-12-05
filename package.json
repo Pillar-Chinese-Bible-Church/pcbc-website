@@ -26,6 +26,6 @@
     "js-yaml": "^4.3.2",
     "linkedom": "^0.18.15",
     "nunjucks": "^3.2.4",
-    "opencc-js": "^1.0.5"
+    "opencc-js": "^1.4.2"
   }
 }
