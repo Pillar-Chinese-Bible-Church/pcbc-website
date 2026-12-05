@@ -4,7 +4,7 @@ import { checkEventContract } from "./check-event-contract.mjs";
 import { pathToFileURL } from "node:url";
 import { readYaml, readEvents, assertLocalizedContent, assertInterfaceTranslations, isHttpsUrl } from "../lib/content.js";
 import { eventData } from "../lib/events.js";
-import { readSermons } from "../lib/sermons.js";
+import { HISTORY_WEEKS, readSermons } from "../lib/sermons.js";
 import sermonUi from "../src/_data/sermonUi.js";
 import ui from "../src/_data/ui.js";
 import contact from "../src/_data/contact.js";
@@ -69,7 +69,9 @@ export function validateContent() {
     inspect(value, name);
   }
   const sermons = readSermons();
-  if (sermons.items.filter(item => item.published).length > 52) throw new Error("Sermon source exceeds 52 published entries; run npm run sermons:prune, review the diff and regenerate the preview.");
+  if (sermons.items.filter(item => item.published).length > HISTORY_WEEKS) {
+    throw new Error(`Sermon source exceeds ${HISTORY_WEEKS} published entries. Allow the scheduled cleanup to remove expired entries, or reduce the number of published entries before generating a new preview.`);
+  }
   assertInterfaceTranslations(sermonUi, "sermonUi");
   const items = readEvents();
   eventData({ items }, { CF_PAGES_BRANCH: "live" }); // Includes duplicates and interval checks, even for drafts.

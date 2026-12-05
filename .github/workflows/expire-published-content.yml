@@ -29,7 +29,8 @@ jobs:
   expire:
     if: github.ref == 'refs/heads/main' && !inputs.dry_run
     concurrency:
-      group: publish
+      # Keep maintenance from replacing a queued manual or portal release.
+      group: published-content-expiry
       cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 20

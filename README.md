@@ -597,10 +597,10 @@ sermons older than the 52-week Pacific window from `content/sermons.yml`. It
 preserves future services, unpublished entries, and samples. Both collections
 can be cleaned up in one checked commit. Their source history remains in Git.
 
-Sermon updates still check the source limit of 52 published entries. Use
-`npm run sermons:prune` to prepare a manual update that needs pruning before
-the next scheduled run. Review that diff and generate the normal preview before
-publishing. Builds never rewrite the reviewed source files.
+Sermon updates still check the source limit of 52 published entries. If the
+limit is reached, allow the scheduled workflow to remove expired entries or
+reduce the number of published entries before generating a new preview. Builds
+never rewrite the reviewed source files.
 
 Archive ordering and visibility are evaluated on rebuild/publication. The
 weekly QR route alone evaluates the current week at
