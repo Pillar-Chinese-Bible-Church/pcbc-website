@@ -68,4 +68,4 @@ fi
 
 require_current_refs
 # Both updates are fast-forwards from base. A rejected main update must leave live unchanged.
-git push --atomic origin "$target:refs/heads/main" "$target:refs/heads/live"
+GH_TOKEN="${WEBSITE_RELEASE_TOKEN:-$GH_TOKEN}" git push --atomic origin "$target:refs/heads/main" "$target:refs/heads/live"

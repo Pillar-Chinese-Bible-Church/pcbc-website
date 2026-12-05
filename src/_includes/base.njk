@@ -18,7 +18,7 @@
 <meta property="og:url" content="{{ (L.prefix + pagePath) | absoluteUrl(deployment.url) }}">
 <meta property="og:site_name" content="{{ site.name | t(L.code) }}">
 <meta name="twitter:card" content="summary">
-{% if sermonPreviewPage or (eventPage and eventPage.event.sample) %}<meta name="robots" content="noindex, nofollow">{% endif %}
+{% if notFound or sermonPreviewPage or (eventPage and eventPage.event.sample) %}<meta name="robots" content="noindex, nofollow">{% endif %}
 {%- for l in langs %}
 <link rel="alternate" hreflang="{{ l.code }}" href="{{ (l.prefix + pagePath) | absoluteUrl(deployment.url) }}">
 {%- endfor %}
@@ -26,7 +26,8 @@
 {% if pagePath == "/contact/" %}<link rel="preconnect" href="https://challenges.cloudflare.com">{% endif %}
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family={{ L.font }}:wght@300;400;500;600&amp;display=swap">
+{% set fontWeights = '300;400;500;600' if L.code == 'en' else '300..600' %}
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family={{ L.font }}:wght@{{ fontWeights }}&amp;display=swap">
 <link rel="stylesheet" href="/assets/site.css?v={{ assets.version }}">
 {% if L.prefix == "" and pagePath == "/" and not sermonPreviewPage %}<script src="/assets/lang.js?v={{ assets.version }}"></script>{% endif %}
 </head>

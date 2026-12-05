@@ -1,0 +1,11 @@
+---
+permalink: /_headers
+eleventyExcludeFromCollections: true
+---
+/*
+{% for name, value in documentHeaders -%}
+{{ "  " }}{{ name }}: {{ value | safe }}
+{% endfor %}
+/assets/release.json
+  Cache-Control: no-store
+  Content-Type: application/json; charset=utf-8

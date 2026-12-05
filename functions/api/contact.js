@@ -2,12 +2,21 @@ const RECIPIENT = "info@pillarcbc.org";
 const SENDER = "website@pillarcbc.org";
 const TOPICS = { visit: "First visit", gatherings: "Groups and gatherings", events: "Events", beliefs: "Faith questions", giving: "Giving", other: "Other" };
 const MAX_BYTES = 24000;
+const RATE_LIMIT_SECONDS = 60;
+const RATE_LIMIT_ATTEMPTS = 5;
+const reserveAttempt = `
+  INSERT INTO contact_rate_limits (ip_hash, expires_at, attempts)
+  VALUES (?1, ?2, 1)
+  ON CONFLICT(ip_hash) DO UPDATE SET attempts = attempts + 1
+  WHERE attempts < ?3
+  RETURNING attempts
+`;
 
-function reply(status, code, extra = {}) {
-  return Response.json({ code, ...extra }, { status, headers: { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
+function reply(status, code, extra = {}, headers = {}) {
+  return Response.json({ code, ...extra }, { status, headers: { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", ...headers } });
 }
 function configured(env) {
-  return env.CONTACT_FORM_ENABLED === "true" && env.RESEND_API_KEY && env.TURNSTILE_SITE_KEY && env.TURNSTILE_SECRET_KEY && env.CONTACT_ABUSE;
+  return env.CONTACT_FORM_ENABLED === "true" && env.RESEND_API_KEY && env.TURNSTILE_SITE_KEY && env.TURNSTILE_SECRET_KEY && env.CONTACT_RATE_LIMIT;
 }
 function allowedHost(hostname, env) {
   return (env.CONTACT_ALLOWED_HOSTNAMES || "pillarcbc.org,www.pillarcbc.org").split(",").map(s => s.trim()).includes(hostname);
@@ -35,6 +44,19 @@ async function digest(value) {
   return Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, "0")).join("");
 }
 
+async function allowAttempt(env, ip) {
+  const now = Math.floor(Date.now() / 1000);
+  const day = new Date(now * 1000).toISOString().slice(0, 10);
+  const hash = await digest(`contact-rate-limit:${env.TURNSTILE_SECRET_KEY}:${day}:${ip}`);
+  // D1 executes a batch as a transaction. The conditional update applies the
+  // limit before calling outside services, even for simultaneous submissions.
+  const [, attempt] = await env.CONTACT_RATE_LIMIT.batch([
+    env.CONTACT_RATE_LIMIT.prepare("DELETE FROM contact_rate_limits WHERE expires_at <= ?").bind(now),
+    env.CONTACT_RATE_LIMIT.prepare(reserveAttempt).bind(hash, now + RATE_LIMIT_SECONDS, RATE_LIMIT_ATTEMPTS),
+  ]);
+  return attempt.results.length === 1;
+}
+
 // No visitor fields, email credentials or provider error bodies are logged or persisted.
 export async function onRequest({ request, env }) {
   const url = new URL(request.url);
@@ -58,17 +80,9 @@ export async function onRequest({ request, env }) {
       !["en", "zh-Hans", "zh-Hant"].includes(language)) return reply(400, "invalid");
 
   try {
-    // KV stores only a daily-salted IP hash and short-lived counters. It is a coarse
-    // abuse guard, not a globally atomic quota; Turnstile is always required too.
     const ip = request.headers.get("CF-Connecting-IP");
     if (!ip) return reply(403, "forbidden");
-    const day = new Date().toISOString().slice(0, 10);
-    const key = "contact:" + await digest(`${env.TURNSTILE_SECRET_KEY}:${day}:${ip}`);
-    const previous = await env.CONTACT_ABUSE.get(key, "json");
-    const now = Date.now();
-    const count = previous && now - previous.start < 60000 ? previous.count : 0;
-    if (count >= 5) return reply(429, "rate_limited");
-    await env.CONTACT_ABUSE.put(key, JSON.stringify({ start: count ? previous.start : now, count: count + 1 }), { expirationTtl: 120 });
+    if (!await allowAttempt(env, ip)) return reply(429, "rate_limited", {}, { "Retry-After": String(RATE_LIMIT_SECONDS) });
 
     const verification = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
       method: "POST", headers: { "Content-Type": "application/json" },

@@ -2,7 +2,7 @@
 
 The contact form sends through **Resend**, with Cloudflare Pages hosting its
 `/api/contact` endpoint. Google Workspace continues to handle incoming church mail.
-No Workers Paid subscription or Cloudflare Email Routing is required.
+Cloudflare Email Routing is unnecessary. The D1 limiter can run on the free tier.
 
 - From: `website@pillarcbc.org`
 - To: `info@pillarcbc.org` (fixed on the server)
@@ -37,14 +37,18 @@ Never put either API credentials or Turnstile secret keys in source code or chat
 
 ### Submission throttling
 
-Create a Workers KV namespace named `pillarcbc-contact-abuse`. In **Workers &
-Pages → pillarcbc → Settings → Bindings**, add a KV namespace binding whose
-variable name is **CONTACT_ABUSE**, pointing to that namespace.
+In Cloudflare, create a D1 database named `pillarcbc-contact-rate-limit`. Apply
+[`migrations/contact/0001_rate_limits.sql`](migrations/contact/0001_rate_limits.sql)
+in its SQL console, then add a D1 binding named **CONTACT_RATE_LIMIT** under
+**Workers & Pages → pillarcbc → Settings → Bindings → Production**. Complete
+these steps before publishing the first revision that uses D1. Keep the old KV
+binding through the rollback window so the previous deployment can still use it.
 
-KV stores daily-salted IP hashes with short-lived counters (120-second expiry),
-not names, raw IPs, email addresses or messages. The coarse limit is five attempts
-per minute per IP. KV is eventually consistent: this is not an atomic global
-quota and does not guarantee exactly-once delivery. Turnstile is always required.
+The database stores daily-salted IP hashes, counts and one-minute expiration
+times. Each valid submission atomically deletes expired counters and reserves
+one attempt from that IP's quota. A sixth attempt in the window receives a
+`429` before calling Turnstile or Resend. Names, email addresses, raw IPs and
+message contents are never stored in D1. Turnstile is always required.
 
 ### Production variables and secrets
 
@@ -59,7 +63,7 @@ Under **Workers & Pages → pillarcbc → Settings → Variables and Secrets**, 
 | `CONTACT_ALLOWED_HOSTNAMES` | Text | `pillarcbc.org,www.pillarcbc.org` |
 | `CONTACT_FORM_ENABLED` | Text | `true` only when setup and publication are ready |
 
-`CONTACT_ABUSE` is a KV binding, not a text variable. No `CF_ACCOUNT_ID` or
+`CONTACT_RATE_LIMIT` is a D1 binding. No `CF_ACCOUNT_ID` or
 `CF_EMAIL_API_TOKEN` is used by this endpoint. Missing settings leave the form
 unavailable with direct-email links in all three languages. Disable submissions
 by setting `CONTACT_FORM_ENABLED=false` and redeploying.
@@ -67,13 +71,13 @@ by setting `CONTACT_FORM_ENABLED=false` and redeploying.
 Bindings and secrets take effect on a subsequent deployment. Keep the production
 branch set to `live`, build command `npm run build`, output directory `_site`.
 Pages discovers the root `functions/` directory. `_routes.json` limits Function
-invocations to `/api/contact`; other pages remain static.
+invocations to `/api/contact` and the three localized weekly bulletin routes.
 
 ## Preview and publication
 
 Production secrets are separate from Preview. Leave previews disabled by default.
 For a deliberately enabled feature preview, configure its exact hostname, a
-separate Turnstile widget and KV namespace, and a separate domain-scoped Resend
+separate Turnstile widget and D1 database, and a separate domain-scoped Resend
 key in Preview. Preview settings may be shared across branches; authorize only
 the exact preview hostname being tested. Do not use production Turnstile test
 keys to bypass verification. Enabled previews send real notifications to the fixed

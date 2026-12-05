@@ -5,11 +5,22 @@ import { parseHTML } from "linkedom";
 import { locales } from "../lib/locales.js";
 import { readEvents } from "../lib/content.js";
 import { readSermons, sermonData } from "../lib/sermons.js";
+import { documentHeaders } from "../lib/security-headers.js";
 
 export function checkSite(directory = "_site", production = false) {
   const root = path.resolve(directory);
   const files = fs.readdirSync(root, { recursive: true }).filter(name => name.endsWith(".html"));
   const pages = new Map(files.map(file => [path.join(root, file), parseHTML(fs.readFileSync(path.join(root, file), "utf8")).document]));
+  for (const locale of locales) {
+    const file = path.join(root, locale.prefix, "404.html");
+    const document = pages.get(file);
+    assert.equal(document?.documentElement.lang, locale.code, `${file}: localized 404 is missing`);
+    assert.equal(document.querySelector('meta[name="robots"]')?.content, "noindex, nofollow", `${file}: 404 should be excluded from indexing`);
+  }
+  const headers = fs.readFileSync(path.join(root, "_headers"), "utf8");
+  for (const [name, value] of Object.entries(documentHeaders)) {
+    assert.ok(headers.includes(`  ${name}: ${value}\n`), `Missing generated header ${name}`);
+  }
   for (const [file, document] of pages) {
     const relative = path.relative(root, file).replaceAll(path.sep, "/");
     assert.equal(!!document.querySelector("[data-sermon-preview-controls]"), !production, `${relative}: preview state controls must appear on feature pages only`);
