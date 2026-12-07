@@ -8,7 +8,7 @@ items:
     speaker:
       zh: 示例讲员
       en: Sample Speaker
-    recording: pending
+    recording: ready
     bulletin:
       scripture:
         zh: 馬太福音 11:28-30
@@ -109,3 +109,4 @@ items:
             en: If you are interested in a spring Bible study group, stop by the welcome
               table after worship and let us know which days work for you. We
               will use the responses to plan meeting times.
+    youtube_id: 3TL-2Aph1ts
