@@ -53,7 +53,7 @@
       {%- endif %}
       {%- set schedule = h.week.gatherings | weeklySchedule(c) %}
       {%- if schedule.length %}
-      <ol class="week-schedule" role="list">
+      <ol class="week-timeline" role="list">
         {%- for day in schedule %}
         <li class="week-day">
           <h3>{{ day.label }}</h3>

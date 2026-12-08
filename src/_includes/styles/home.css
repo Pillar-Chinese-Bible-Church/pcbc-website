@@ -57,34 +57,52 @@
   .hero-actions { gap: 12px; margin-top: 22px; }
 }
 
-/* Weekly schedule: matching weekday cards with a shared time for simultaneous gatherings. */
+/* Weekly timeline: each connector stops at the next weekday's marker. */
 .week { background: var(--white); padding-block: 2rem; }
 .week h2, .together h2, .values h2 { font-size: 1.75rem; font-weight: 500; text-align: left; margin-bottom: 24px; }
 .intro { color: var(--muted); text-align: center; max-width: 34em; margin: -16px auto 36px; }
 .week h2 { line-height: 1.3; margin-bottom: .75rem; }
 .week-intro { color: var(--muted); max-width: 34em; margin-bottom: .75rem; }
-.week-schedule, .week-gatherings { margin: 0; padding: 0; list-style: none; }
-.week-schedule {
-  --week-divider: #C4CED8;
+.week-timeline, .week-gatherings { margin: 0; padding: 0; list-style: none; }
+.week-timeline {
+  --timeline-gap: 1.25rem;
+  --timeline-dot: .6rem;
+  --timeline-rail: #AAB6C3;
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: .75rem;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: var(--timeline-gap);
   line-height: 1.45;
   overflow-wrap: anywhere;
 }
 .week-day {
+  position: relative;
   display: grid;
   align-content: start;
-  gap: .6rem;
-  padding: 1rem;
-  border-radius: .625rem;
-  background: #E8EDF3;
+  gap: .35rem;
+  padding-block-start: 1.15rem;
 }
-.week-day h3 {
-  padding-bottom: .5rem;
-  border-bottom: 1px solid var(--week-divider);
-  color: var(--slate);
+.week-day::before, .week-day:not(:last-child)::after {
+  content: "";
+  position: absolute;
 }
+.week-day::before {
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  z-index: 1;
+  inline-size: var(--timeline-dot);
+  block-size: var(--timeline-dot);
+  border: 1px solid var(--slate);
+  border-radius: 50%;
+  background: var(--slate);
+}
+.week-day:not(:last-child)::after {
+  inset-block-start: calc(var(--timeline-dot) / 2);
+  inset-inline-start: calc(var(--timeline-dot) / 2);
+  inline-size: calc(100% + var(--timeline-gap));
+  border-block-start: 1px solid var(--timeline-rail);
+}
+.week-day h3 { color: var(--slate); }
 .week-slots, .week-gatherings { display: grid; gap: .75rem; }
 .week-slot { display: grid; gap: .35rem; }
 .week-day h3, .week-day h4, .week-slot time { margin: 0; font-size: 1.2rem; font-weight: 600; }
@@ -103,18 +121,23 @@
   color: var(--slate);
 }
 .week-more:hover, .week-more:focus-visible { text-decoration: underline; }
-@media (max-width: 900px) {
-  .week-schedule { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
-@media (max-width: 520px) {
-  .week-schedule { grid-template-columns: minmax(0, 1fr); }
-  .week-day { grid-template-columns: minmax(0, 1fr) auto; gap: .45rem .6rem; padding: .75rem; }
-  .week-day h3 { padding-bottom: 0; border-bottom: 0; }
+@media (max-width: 760px) {
+  .week-timeline { --timeline-gutter: 1.5rem; display: block; padding-inline-start: var(--timeline-gutter); }
+  .week-day { grid-template-columns: minmax(0, 1fr) auto; gap: .2rem .65rem; padding-block: .625rem; }
+  .week-day + .week-day { border-block-start: 1px solid var(--line); }
+  .week-day::before { inset-block-start: 1.2rem; inset-inline-start: calc(-1 * var(--timeline-gutter)); }
+  .week-day:not(:last-child)::after {
+    inset-block-start: calc(1.2rem + var(--timeline-dot) / 2);
+    inset-inline-start: calc(var(--timeline-dot) / 2 - var(--timeline-gutter));
+    inline-size: 0;
+    block-size: calc(100% + 1px);
+    border-block-start: 0;
+    border-inline-start: 1px solid var(--timeline-rail);
+  }
   .week-slots, .week-slot { display: contents; }
   .week-slot time { text-align: end; }
   .week-gatherings, .week-slot + .week-slot > time { grid-column: 1 / -1; }
-  .week-gatherings { border-top: 1px solid var(--week-divider); padding-top: .45rem; }
-  .week-slot + .week-slot > time { text-align: start; }
+  .week-slot + .week-slot > time { text-align: start; margin-top: .5rem; }
 }
 
 /* Verse band (City Light mission band, with our verse) */
