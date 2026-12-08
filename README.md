@@ -142,7 +142,7 @@ Most of these are done in Pages CMS. Save to an editing branch and review its pr
 | Change colors, fonts or layout | Code: `src/_includes/styles/` (combined into one stylesheet) |
 | Add a new page | Code: a new template in `src/` (copy `teach.njk`), plus a menu link in `src/_includes/base.njk` and an entry in `src/sitemap.njk` |
 
-Gathering times are entered once. They appear both in the weekly boxes and in the footer.
+Choose a weekday and enter the gathering's local start time in 24-hour format (for example, `18:30`). The homepage schedule and footer use the same data. Gatherings at the same day and time appear in the order set in Pages CMS.
 
 ## How the content files work
 
