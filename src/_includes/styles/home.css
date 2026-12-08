@@ -61,7 +61,6 @@
 .week { background: var(--soft); padding-block: 2rem; }
 .week h2, .together h2, .values h2 { font-size: 1.75rem; font-weight: 500; text-align: left; margin-bottom: 24px; }
 .intro { color: var(--muted); text-align: center; max-width: 34em; margin: -16px auto 36px; }
-.week .wrap { max-width: 54rem; }
 .week h2 { line-height: 1.3; margin-bottom: .75rem; }
 .week-intro { color: var(--muted); max-width: 34em; margin-bottom: .75rem; }
 .week-timeline, .week-gatherings { margin: 0; padding: 0; list-style: none; }
@@ -71,6 +70,7 @@
   --day-width: 7.25rem;
   --marker-center: 1.45rem;
   position: relative;
+  max-inline-size: 51.5rem;
   padding-inline-start: var(--rail-gutter);
   line-height: 1.45;
   overflow-wrap: anywhere;
