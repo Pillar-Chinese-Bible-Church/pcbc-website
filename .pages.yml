@@ -132,12 +132,30 @@ content:
           - { name: heading, label: 标题 Heading, type: object, fields: *line }
           - { name: intro, label: 介绍（可以不填）Intro, type: object, fields: *para }
           - name: gatherings
-            label: 聚会（可以添加、删除、拖动排序）Gatherings
+            label: 聚会 Gatherings
             type: object
             list: true
             fields:
               - { name: name, label: 聚会名称 Name, type: object, fields: *line }
-              - { name: time, label: 时间 When, type: object, fields: *line }
+              - name: weekday
+                label: 星期 Day of the week
+                type: select
+                required: true
+                options:
+                  values:
+                    - { name: mon, label: 周一 Monday }
+                    - { name: tue, label: 周二 Tuesday }
+                    - { name: wed, label: 周三 Wednesday }
+                    - { name: thu, label: 周四 Thursday }
+                    - { name: fri, label: 周五 Friday }
+                    - { name: sat, label: 周六 Saturday }
+                    - { name: sun, label: 周日 Sunday }
+              - name: time
+                label: 开始时间 Start time (HH:mm)
+                type: string
+                required: true
+                description: 教会当地时间，24小时制（例如 18:30）。 Church local time, 24-hour format (e.g. 18:30).
+                pattern: '^(?:[01][0-9]|2[0-3]):[0-5][0-9]$'
               - { name: place, label: 地点（可以不填）Where, type: object, fields: *line }
               - { name: topic, label: 内容（可以不填）What, type: object, fields: *line }
       - name: life

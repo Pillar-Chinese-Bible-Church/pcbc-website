@@ -4,6 +4,7 @@ import { checkEventContract } from "./check-event-contract.mjs";
 import { pathToFileURL } from "node:url";
 import { readYaml, readEvents, assertLocalizedContent, assertInterfaceTranslations, isHttpsUrl } from "../lib/content.js";
 import { eventData } from "../lib/events.js";
+import { gatheringTimePattern, gatheringWeekdays } from "../lib/gatherings.js";
 import { assertUpcomingSermonLimit, readSermons } from "../lib/sermons.js";
 import sermonUi from "../src/_data/sermonUi.js";
 import ui from "../src/_data/ui.js";
@@ -38,7 +39,7 @@ const required = {
   "giving.yml": ["title", "intro", "payee", "zelle_email", "office_email", "qr_image", "qr_alt", "methods_heading"],
 };
 const lists = {
-  "homepage.yml": { "week.gatherings": ["name", "time"], "life.rows": ["title", "text", "image", "image_alt"] },
+  "homepage.yml": { "week.gatherings": ["name"], "life.rows": ["title", "text", "image", "image_alt"] },
   "beliefs.yml": { items: ["title", "text", "refs"] },
   "values.yml": { items: ["title", "summary", "text", "refs"] },
   "photos.yml": { strip: ["image", "alt"] },
@@ -58,6 +59,13 @@ export function assertRequiredContent(value, name) {
     const items = at(value, key);
     if (!Array.isArray(items)) throw new Error(`${name}.${key}: expected a list`);
     items.forEach((item, index) => fields.forEach(field => requireField(item, field, `${name}.${key}[${index}]`)));
+  }
+  if (name === "homepage.yml") {
+    value.week.gatherings.forEach(({ weekday, time }, index) => {
+      const location = `${name}.week.gatherings[${index}]`;
+      if (!gatheringWeekdays.includes(weekday)) throw new Error(`${location}.weekday: expected a weekday from mon through sun`);
+      if (typeof time !== "string" || time.length !== 5 || !gatheringTimePattern.test(time)) throw new Error(`${location}.time: expected a 24-hour start time (HH:mm)`);
+    });
   }
 }
 export function validateContent() {

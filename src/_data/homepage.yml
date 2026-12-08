@@ -48,10 +48,8 @@ week:
         zh: 姐妹会
         hant: 姐妹會
         en: Women’s Fellowship
-      time:
-        zh: 每周一 10:45AM
-        hant: 每週一 10:45AM
-        en: Mondays, 10:45AM
+      weekday: mon
+      time: "10:45"
       place:
         zh: 教会
         en: Church
@@ -61,9 +59,8 @@ week:
     - name:
         zh: 祷告会
         en: Prayer Meeting
-      time:
-        zh: 每周三 8:00PM
-        en: Wednesdays, 8:00PM
+      weekday: wed
+      time: "20:00"
       place:
         zh: 线上
         en: Online
@@ -73,9 +70,8 @@ week:
     - name:
         zh: 查经班
         en: Bible Study
-      time:
-        zh: 每周四 8:30PM
-        en: Thursdays, 8:30PM
+      weekday: thu
+      time: "20:30"
       place:
         zh: 线上
         en: Online
@@ -85,15 +81,23 @@ week:
     - name:
         zh: 青年团契
         en: Young Adults Fellowship
-      time:
-        zh: 每周五 6:30PM
-        en: Fridays, 6:30PM
+      weekday: fri
+      time: "18:30"
       place:
         zh: 教会
         en: Church
       topic:
         zh: 信仰讨论、查经和门训
         en: Discussions about faith, Bible study, and discipleship
+    - name:
+        zh: 庇哩亚团契
+        hant: 庇哩亞團契
+        en: Berean Fellowship
+      weekday: fri
+      time: "18:30"
+      place:
+        zh: 教会
+        en: Church
 life:
   heading:
     zh: 教会生活

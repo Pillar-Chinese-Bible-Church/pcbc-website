@@ -3,6 +3,7 @@ import * as yaml from "js-yaml";
 import * as OpenCC from "opencc-js";
 import { eleventyImageTransformPlugin } from "@11ty/eleventy-img";
 import { eventData, formatEventDate } from "./lib/events.js";
+import { weeklySchedule } from "./lib/gatherings.js";
 import { readEvents } from "./lib/content.js";
 import { readSermons, sermonData, formatSermonDate, previewAllowed, paginatePastSermons, sermonArchiveReturn } from "./lib/sermons.js";
 import { sermonPreviewPages } from "./lib/sermon-previews.js";
@@ -92,6 +93,7 @@ export default function (eleventyConfig) {
   eleventyConfig.addFilter("sermonArchiveReturn", sermonArchiveReturn);
   eleventyConfig.addFilter("eventDate", (s, lang) => formatEventDate(s, lang));
   eleventyConfig.addFilter("eventTime", (s, lang) => formatEventDate(s, lang, true));
+  eleventyConfig.addFilter("weeklySchedule", weeklySchedule);
   for (const [name, part] of [["eventMonth", "month"], ["eventDay", "day"]]) {
     eleventyConfig.addFilter(name, (s, lang) => new Intl.DateTimeFormat(lang, {
       timeZone, [part]: part === "month" ? "long" : "numeric",

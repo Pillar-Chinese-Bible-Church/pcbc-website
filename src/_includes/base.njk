@@ -79,7 +79,11 @@
     <div>
       <h4>{{ u.footerTimes }}</h4>
       <p>{{ u.sundayWorship }}{{ u.sep }}{{ site.sunday.time | t(L.code) }}
-      {%- for g in homepage.week.gatherings %}<br>{{ g.name | t(L.code) }}{{ u.sep }}{{ g.time | t(L.code) }}{% endfor %}</p>
+      {%- for day in homepage.week.gatherings | weeklySchedule(L.code) %}
+        {%- for slot in day.slots %}
+          {%- for g in slot.gatherings %}<br>{{ g.name | t(L.code) }}{{ u.sep }}{{ day.label }}{% if L.code == "en" %},{% endif %} {{ slot.label }}{% endfor %}
+        {%- endfor %}
+      {%- endfor %}</p>
     </div>
     <div>
       <h4><a href="{{ L.prefix }}/contact/">{{ u.footerContact }}</a></h4>

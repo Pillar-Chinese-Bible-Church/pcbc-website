@@ -45,23 +45,39 @@
 
   {% include "events.njk" %}
 
-  <section class="week" id="groups">
+  <section class="week" id="groups" aria-labelledby="week-heading">
     <div class="wrap">
-    <h2>{{ h.week.heading | t(c) }}</h2>
-    {%- if h.week.intro | t(c) %}
-    <p class="intro">{{ h.week.intro | t(c) }}</p>
-    {%- endif %}
-    <div class="boxes">
-      {%- for g in h.week.gatherings %}
-      <div class="box">
-        <h3>{{ g.name | t(c) }}</h3>
-        {%- if g.time | t(c) %}<p><b>{{ u.time }}</b>{{ g.time | t(c) }}</p>{% endif %}
-        {%- if g.place | t(c) %}<p><b>{{ u.place }}</b>{{ g.place | t(c) }}</p>{% endif %}
-        {%- if g.topic | t(c) %}<p><b>{{ u.topic }}</b>{{ g.topic | t(c) }}</p>{% endif %}
-      </div>
-      {%- endfor %}
-    </div>
-    <a class="week-more" href="{{ L.prefix }}/contact/?topic=gatherings">{{ u.more }}<span aria-hidden="true"> →</span></a>
+      <h2 id="week-heading">{{ h.week.heading | t(c) }}</h2>
+      {%- if h.week.intro | t(c) %}
+      <p class="week-intro">{{ h.week.intro | t(c) }}</p>
+      {%- endif %}
+      {%- set schedule = h.week.gatherings | weeklySchedule(c) %}
+      {%- if schedule.length %}
+      <ol class="week-timeline" role="list">
+        {%- for day in schedule %}
+        <li class="week-day">
+          <h3>{{ day.label }}</h3>
+          <div class="week-slots">
+            {%- for slot in day.slots %}
+            <div class="week-slot">
+              <time datetime="{{ slot.time }}">{{ slot.label }}</time>
+              <ul class="week-gatherings" role="list">
+                {%- for g in slot.gatherings %}
+                <li>
+                  <h4>{{ g.name | t(c) }}</h4>
+                  {%- if g.place | t(c) %}<p>{{ g.place | t(c) }}</p>{% endif %}
+                  {%- if g.topic | t(c) %}<p>{{ g.topic | t(c) }}</p>{% endif %}
+                </li>
+                {%- endfor %}
+              </ul>
+            </div>
+            {%- endfor %}
+          </div>
+        </li>
+        {%- endfor %}
+      </ol>
+      {%- endif %}
+      <a class="week-more" href="{{ L.prefix }}/contact/?topic=gatherings">{{ u.gatheringsContact }}<span aria-hidden="true"> →</span></a>
     </div>
   </section>
   <section class="together wrap" id="church-life">
