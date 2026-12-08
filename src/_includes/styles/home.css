@@ -57,56 +57,38 @@
   .hero-actions { gap: 12px; margin-top: 22px; }
 }
 
-/* Weekly timeline: one marker per weekday, with time shared by simultaneous gatherings. */
-.week { background: var(--soft); padding-block: 2rem; }
+/* Weekly schedule: matching weekday cards with a shared time for simultaneous gatherings. */
+.week { background: var(--white); padding-block: 2rem; }
 .week h2, .together h2, .values h2 { font-size: 1.75rem; font-weight: 500; text-align: left; margin-bottom: 24px; }
 .intro { color: var(--muted); text-align: center; max-width: 34em; margin: -16px auto 36px; }
 .week h2 { line-height: 1.3; margin-bottom: .75rem; }
 .week-intro { color: var(--muted); max-width: 34em; margin-bottom: .75rem; }
-.week-timeline, .week-gatherings { margin: 0; padding: 0; list-style: none; }
-.week-timeline {
-  --rail-offset: .375rem;
-  --rail-gutter: 1.5rem;
-  --day-width: 7.25rem;
-  --marker-center: 1.45rem;
-  position: relative;
-  max-inline-size: 51.5rem;
-  padding-inline-start: var(--rail-gutter);
+.week-schedule, .week-gatherings { margin: 0; padding: 0; list-style: none; }
+.week-schedule {
+  --week-divider: #C4CED8;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: .75rem;
   line-height: 1.45;
   overflow-wrap: anywhere;
 }
-.week-timeline:lang(zh) { --day-width: 5rem; }
-.week-timeline::before {
-  content: "";
-  position: absolute;
-  inset-block: var(--marker-center) .6rem;
-  inset-inline-start: var(--rail-offset);
-  border-inline-start: 1px solid #AAB6C3;
-}
 .week-day {
-  position: relative;
   display: grid;
-  grid-template-columns: var(--day-width) minmax(0, 1fr);
-  gap: .875rem;
-  padding-block: .625rem;
+  align-content: start;
+  gap: .6rem;
+  padding: 1rem;
+  border-radius: .625rem;
+  background: #E8EDF3;
 }
-.week-day + .week-day { border-block-start: 1px solid var(--line); }
-.week-day::before {
-  content: "";
-  position: absolute;
-  inset-block-start: var(--marker-center);
-  inset-inline-start: calc(var(--rail-offset) - var(--rail-gutter));
-  translate: -50% -50%;
-  inline-size: .575rem;
-  block-size: .575rem;
-  border: 1px solid var(--slate);
-  border-radius: 50%;
-  background: var(--slate);
+.week-day h3 {
+  padding-bottom: .5rem;
+  border-bottom: 1px solid var(--week-divider);
+  color: var(--slate);
 }
-.week-slot { display: grid; grid-template-columns: 7rem minmax(0, 1fr); gap: .875rem; }
-.week-slots, .week-gatherings { display: grid; gap: .55rem; }
-.week-day h3, .week-day h4, .week-slot time { margin: 0; font-size: 1.125rem; font-weight: 600; }
-.week-slot time { font-variant-numeric: tabular-nums; }
+.week-slots, .week-gatherings { display: grid; gap: .75rem; }
+.week-slot { display: grid; gap: .35rem; }
+.week-day h3, .week-day h4, .week-slot time { margin: 0; font-size: 1.2rem; font-weight: 600; }
+.week-slot time { font-variant-numeric: lining-nums tabular-nums; }
 .week-gathering-title { display: flex; align-items: baseline; flex-wrap: wrap; gap: .1rem .6rem; }
 .week-gathering-title h4 { min-width: 0; }
 .week-gatherings p, .week-place { color: var(--muted); font-size: 1rem; line-height: 1.5; }
@@ -121,11 +103,18 @@
   color: var(--slate);
 }
 .week-more:hover, .week-more:focus-visible { text-decoration: underline; }
-@media (max-width: 760px) {
-  .week-day { grid-template-columns: fit-content(52%) minmax(0, 1fr); gap: .2rem .65rem; }
+@media (max-width: 900px) {
+  .week-schedule { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 520px) {
+  .week-schedule { grid-template-columns: minmax(0, 1fr); }
+  .week-day { grid-template-columns: minmax(0, 1fr) auto; gap: .45rem .6rem; padding: .75rem; }
+  .week-day h3 { padding-bottom: 0; border-bottom: 0; }
   .week-slots, .week-slot { display: contents; }
+  .week-slot time { text-align: end; }
   .week-gatherings, .week-slot + .week-slot > time { grid-column: 1 / -1; }
-  .week-slot + .week-slot > time { margin-top: .75rem; }
+  .week-gatherings { border-top: 1px solid var(--week-divider); padding-top: .45rem; }
+  .week-slot + .week-slot > time { text-align: start; }
 }
 
 /* Verse band (City Light mission band, with our verse) */
