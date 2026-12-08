@@ -57,7 +57,7 @@
   .hero-actions { gap: 12px; margin-top: 22px; }
 }
 
-/* Weekly timeline: each connector stops at the next weekday's marker. */
+/* Weekly timeline: connectors join weekday markers and continue to the row edge on desktop. */
 .week { background: var(--soft); padding-block: 2rem; }
 .week h2, .together h2, .values h2 { font-size: 1.75rem; font-weight: 500; text-align: left; margin-bottom: 24px; }
 .intro { color: var(--muted); text-align: center; max-width: 34em; margin: -16px auto 36px; }
@@ -82,7 +82,7 @@
   gap: .35rem;
   padding-block-start: 1.15rem;
 }
-.week-day::before, .week-day:not(:last-child)::after {
+.week-day::before, .week-day::after {
   content: "";
   position: absolute;
 }
@@ -96,12 +96,13 @@
   border-radius: 50%;
   background: var(--slate);
 }
-.week-day:not(:last-child)::after {
+.week-day::after {
   inset-block-start: calc(var(--timeline-dot) / 2);
   inset-inline-start: calc(var(--timeline-dot) / 2);
   inline-size: calc(100% + var(--timeline-gap));
   border-block-start: 1px solid var(--timeline-rail);
 }
+.week-day:last-child::after { inset-inline-end: 0; inline-size: auto; }
 .week-day h3 { color: var(--slate); }
 .week-slots, .week-gatherings { display: grid; gap: .75rem; }
 .week-slot { display: grid; gap: .35rem; }
@@ -134,6 +135,7 @@
     border-block-start: 0;
     border-inline-start: 1px solid var(--timeline-rail);
   }
+  .week-day:last-child::after { content: none; }
   .week-slots, .week-slot { display: contents; }
   .week-slot time { text-align: end; }
   .week-gatherings, .week-slot + .week-slot > time { grid-column: 1 / -1; }
