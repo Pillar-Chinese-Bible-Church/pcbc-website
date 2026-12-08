@@ -59,13 +59,13 @@
 
 /* Weekly timeline: one marker per weekday, with time shared by simultaneous gatherings. */
 .week { background: var(--soft); padding-block: 44px; }
-.together h2, .values h2 { font-size: 1.75rem; font-weight: 500; text-align: left; margin-bottom: 24px; }
+.week h2, .together h2, .values h2 { font-size: 1.75rem; font-weight: 500; text-align: left; margin-bottom: 24px; }
 .intro { color: var(--muted); text-align: center; max-width: 34em; margin: -16px auto 36px; }
 .week .wrap {
   padding-inline-start: max(2.5rem, env(safe-area-inset-left, 0px));
   padding-inline-end: max(2.5rem, env(safe-area-inset-right, 0px));
 }
-.week h2 { font-size: clamp(1.875rem, 4.1vw, 2.6rem); line-height: 1.3; font-weight: 600; margin-bottom: 24px; }
+.week h2 { line-height: 1.3; }
 .week-intro { color: var(--muted); max-width: 34em; margin-bottom: 20px; }
 .week-timeline, .week-gatherings { margin: 0; padding: 0; list-style: none; }
 .week-timeline {
