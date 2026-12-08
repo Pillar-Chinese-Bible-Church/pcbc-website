@@ -64,8 +64,10 @@
               <ul class="week-gatherings" role="list">
                 {%- for g in slot.gatherings %}
                 <li>
-                  <h4>{{ g.name | t(c) }}</h4>
-                  {%- if g.place | t(c) %}<p>{{ g.place | t(c) }}</p>{% endif %}
+                  <div class="week-gathering-title">
+                    <h4>{{ g.name | t(c) }}</h4>
+                    {%- if g.place | t(c) %}<span class="week-place">{{ g.place | t(c) }}</span>{% endif %}
+                  </div>
                   {%- if g.topic | t(c) %}<p>{{ g.topic | t(c) }}</p>{% endif %}
                 </li>
                 {%- endfor %}
