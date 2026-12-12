@@ -18,10 +18,10 @@ hero:
   about_button:
     zh: 关于我们
     en: About Us
-  image: /images/hero.jpg
+  image: /images/hero-sanctuary.jpg
   image_alt:
-    zh: 全教会在十字架前的大合照
-    en: The whole church together in front of the cross
+    zh: 全教会在礼堂里的大合照
+    en: The whole church together in the sanctuary
 sunday:
   heading:
     zh: 欢迎参加主日崇拜
@@ -109,10 +109,10 @@ life:
       text:
         zh: 我们的敬拜团由教会里的弟兄姊妹组成，平时上班上学，周末抽时间练歌。我们的敬拜是由心发出，专业第二，用心第一。
         en: Everyone on our worship team is a regular church member with a job or classes during the week. We practice on weekends. We’re not pros, but we worship with all our hearts.
-      image: /images/worship.jpg
+      image: /images/worship-team.jpg
       image_alt:
-        zh: 穿红衣服的敬拜团在台上合影
-        en: The worship team in red shirts on stage
+        zh: 敬拜团带领大家唱诗，一位姊妹弹吉他伴奏
+        en: The worship team leading songs, with a sister on guitar
     - title:
         zh: 一起查经
         en: Study the Bible together
