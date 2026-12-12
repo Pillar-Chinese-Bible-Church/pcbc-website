@@ -5,14 +5,14 @@ label:
   zh: 教会生活照片
   en: Photos from church life
 strip:
-  - image: /images/hike.jpg
+  - image: /images/bbq.jpg
     alt:
-      zh: 一起爬山，在山顶合影
-      en: A group photo at the top of a hike
-  - image: /images/campfire.jpg
+      zh: 两位弟兄在户外烤鸡
+      en: Two brothers roasting chickens over the fire at a picnic
+  - image: /images/cake.jpg
     alt:
-      zh: 营会晚上围着篝火
-      en: Around the campfire at a retreat
+      zh: 聚会时切开一个大水果蛋糕
+      en: Cutting a big fruit cake at a church gathering
   - image: /images/serve.jpg
     alt:
       zh: 弟兄们在副堂给大家打饭
