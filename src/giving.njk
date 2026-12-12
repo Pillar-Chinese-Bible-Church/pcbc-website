@@ -36,6 +36,7 @@ eleventyComputed:
         </dl>
         <button class="btn dark giving-copy" type="button" data-copy-email="{{ g.zelle_email }}" data-copied="{{ g.zelle.copied | t(c) }}" data-copy-fallback="{{ g.zelle.copy_fallback | t(c) }}" aria-describedby="giving-email" hidden>{{ g.zelle.copy | t(c) }}</button>
         <p class="giving-copy-status" role="status" aria-live="polite"></p>
+        <p class="giving-method-note">{{ g.zelle.memo | t(c) }}</p>
       </div>
       <figure class="giving-qr">
         <a href="{{ g.qr_image }}" target="_blank" rel="noopener" aria-label="{{ g.zelle.open_qr | t(c) }}">
