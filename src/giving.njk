@@ -30,6 +30,16 @@ eleventyComputed:
       <div class="giving-zelle-content">
         <h3 id="zelle-heading">{{ g.zelle.title | t(c) }}</h3>
         <p>{{ g.zelle.text | t(c) }}</p>
+        <div class="giving-memo" role="note" aria-labelledby="memo-title">
+          <svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2" stroke-linecap="round">
+            <circle cx="12" cy="12" r="10"/>
+            <path d="M12 11v5M12 7.5v.1"/>
+          </svg>
+          <div>
+            <strong id="memo-title">{{ g.zelle.memo_title | t(c) }}</strong>
+            {{ g.zelle.memo | t(c) | safe }}
+          </div>
+        </div>
         <dl class="giving-recipient">
           <dt>{{ g.zelle.recipient | t(c) }}</dt><dd>{{ g.payee }}</dd>
           <dt>{{ g.zelle.email_label | t(c) }}</dt><dd><span class="giving-email" id="giving-email">{{ g.zelle_email }}</span></dd>
