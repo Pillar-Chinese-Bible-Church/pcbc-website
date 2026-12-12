@@ -25,10 +25,11 @@ zelle:
     zh: 打开您的银行 App，使用以下邮箱作为 Zelle 收款人，或扫描教会的二维码。
     hant: 打開您的銀行 App，使用以下信箱作為 Zelle 收款人，或掃描教會的二維碼。
     en: Open your banking app and use the email below as the Zelle recipient, or scan the church’s QR code.
+  memo_title: { zh: 温馨提示, hant: 溫馨提示, en: Important reminder }
   memo:
-    zh: 请在 Zelle 转账备注中填写您的电子邮箱，以便教会确认奉献人。
-    hant: 請在 Zelle 轉帳備註中填寫您的電子信箱，以便教會確認奉獻人。
-    en: Please include your email address in the Zelle memo so we know who made the gift.
+    zh: 请在 Zelle 转账备注中填写<strong>您的电子邮箱</strong>，以便教会确认奉献人。
+    hant: 請在 Zelle 轉帳備註中填寫<strong>您的電子信箱</strong>，以便教會確認奉獻人。
+    en: Please include <strong>your email address</strong> in the Zelle memo so we can identify your donation.
   recipient: { zh: 收款人, hant: 收款人, en: Recipient }
   email_label: { zh: Zelle 收款邮箱, hant: Zelle 收款信箱, en: Zelle recipient email }
   scan: { zh: 用银行 App 扫描二维码，即可通过 Zelle 奉献。, hant: 用銀行 App 掃描二維碼，即可透過 Zelle 奉獻。, en: Scan with your banking app to give via Zelle. }
