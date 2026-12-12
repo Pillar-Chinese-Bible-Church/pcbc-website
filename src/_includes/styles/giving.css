@@ -9,13 +9,32 @@
 .giving-zelle { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, .8fr); gap: 32px; align-items: center; background: #F5F2EB; border-radius: 12px; padding: 30px 36px; }
 .giving-zelle h3 { font-size: 1.75rem; font-weight: 500; margin: 0 0 14px; }
 .giving-zelle-content>p { max-width: 31em; }
+.giving-memo {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  margin-top: 20px;
+  padding: 16px 18px;
+  border-left: 4px solid #b58022;
+  border-radius: 5px 10px 10px 5px;
+  background: #fff0c9;
+  color: #493514;
+  font-size: 1.075rem;
+  line-height: 1.6;
+}
+.giving-memo svg { flex: none; margin-top: 3px; color: #906111; }
+.giving-memo strong { font-weight: 700; }
+.giving-memo #memo-title { display: block; margin-bottom: 4px; color: #69470d; font-size: 1.1rem; }
+@media (max-width: 600px) {
+  .giving-memo { padding: 14px 12px; gap: 8px; font-size: 1rem; }
+}
 .giving-recipient { margin: 24px 0 0; }
 .giving-recipient dt { color: var(--muted); font-size: 1rem; margin-top: 14px; }
 .giving-recipient dd { margin: 2px 0 0; font-size: 1.25rem; font-weight: 500; color: var(--ink); overflow-wrap: anywhere; }
 .giving-email { user-select: all; }
 .giving-copy { font: 500 .95rem/1.5 var(--font); border: 0; cursor: pointer; }
 .giving-copy:hover { background: var(--slate); }
-.giving-copy-status { min-height: 1.9em; margin-top: 8px; font-size: 1rem; }
+.giving-copy-status:not(:empty) { margin-top: 8px; font-size: 1rem; }
 .giving-qr { width: 100%; max-width: 340px; margin: 0; justify-self: center; text-align: center; }
 .giving-qr>a:first-child { display: block; }
 .giving-qr img { width: 100%; height: auto; border-radius: 8px; background: var(--white); }
