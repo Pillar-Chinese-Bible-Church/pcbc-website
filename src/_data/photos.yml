@@ -5,30 +5,30 @@ label:
   zh: 教会生活照片
   en: Photos from church life
 strip:
-  - image: /images/hike.jpg
+  - image: /images/bbq.jpg
     alt:
-      zh: 一起爬山，在山顶合影
-      en: A group photo at the top of a hike
-  - image: /images/campfire.jpg
+      zh: 两位弟兄在户外烤鸡
+      en: Two brothers roasting chickens over the fire at a picnic
+  - image: /images/cake.jpg
     alt:
-      zh: 营会晚上围着篝火
-      en: Around the campfire at a retreat
-  - image: /images/serve.jpg
+      zh: 聚会时切开一个大水果蛋糕
+      en: Cutting a big fruit cake at a church gathering
+  - image: /images/dinner.jpg
     alt:
-      zh: 弟兄们在副堂给大家打饭
-      en: Serving up lunch in the church hall
-  - image: /images/home.jpg
+      zh: 晚上聚餐后，大家在餐厅门口合影
+      en: A group photo outside a restaurant after dinner
+  - image: /images/home-worship.jpg
     alt:
-      zh: 在弟兄姊妹家里聚会
-      en: A gathering in a member’s home
-  - image: /images/talk.jpg
+      zh: 在弟兄姊妹家里聚会，大家一起唱诗敬拜
+      en: Worshiping together at a gathering in a member’s home
+  - image: /images/sisters.jpg
     alt:
-      zh: 大家坐成一圈听分享
-      en: Sitting in a circle, listening to someone share
-  - image: /images/retreat.jpg
+      zh: 姐妹会在家中聚会，大家围坐合影
+      en: Women’s Fellowship gathered together in a living room
+  - image: /images/retreat-games.jpg
     alt:
-      zh: 营会大合照
-      en: Group photo at a retreat
+      zh: 营会晚上，大家在凉亭下围着桌子玩游戏
+      en: Playing a game around a picnic table under a shelter on a retreat night
   - image: /images/smile.jpg
     alt:
       zh: 聚会中回头微笑的姊妹
@@ -45,15 +45,27 @@ strip:
     alt:
       zh: 大家站着一起唱诗
       en: Standing together to worship
-  - image: /images/game.jpg
+  - image: /images/pingpong.jpg
     alt:
-      zh: 营会中大家举着号码牌
-      en: Holding up number cards during a church retreat
+      zh: 弟兄们一起打乒乓球双打
+      en: Brothers playing a doubles game of ping-pong
   - image: /images/group.jpg
     alt:
       zh: 一大群人晚上在街边合影
       en: A big group photo on the street at night
-  - image: /images/pews.jpg
+  - image: /images/kids.jpg
     alt:
-      zh: 大家坐在营会礼堂长椅上聊天
-      en: Chatting in the pews at a retreat
+      zh: 儿童主日学，老师给孩子们讲圣经
+      en: Children’s Sunday school, with a teacher sharing a Bible lesson
+  - image: /images/witness.jpg
+    alt:
+      zh: 一位弟兄在讲台上分享见证
+      en: A brother sharing his testimony at the pulpit
+  - image: /images/board.jpg
+    alt:
+      zh: 一位弟兄在白板上写下“欢迎弟兄姐妹”和教会的名字
+      en: A brother writing a welcome and the church’s name on the whiteboard
+  - image: /images/serve.jpg
+    alt:
+      zh: 弟兄们在副堂给大家打饭
+      en: Serving up lunch in the church hall
