@@ -30,24 +30,34 @@ jobs:
     if: github.ref == 'refs/heads/main' && !inputs.dry_run
     environment: production-release
     concurrency:
-      # Keep maintenance from replacing a queued manual or portal release.
-      group: published-content-expiry
-      cancel-in-progress: false
+      # Queue with manual and portal releases, including during PR validation.
+      group: publish
+      queue: max
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
       contents: write
-      actions: write
+      actions: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci --ignore-scripts
+      - name: Start a session for opening cleanup PRs
+        if: vars.EXPIRY_APP_ID != ''
+        id: expiry-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3
+        with:
+          client-id: ${{ vars.EXPIRY_APP_ID }}
+          private-key: ${{ secrets.EXPIRY_APP_KEY }}
+          permission-pull-requests: write
       - name: Start a release App session
         if: vars.WEBSITE_RELEASE_APP_ID != ''
         id: release-token
@@ -56,7 +66,12 @@ jobs:
           client-id: ${{ vars.WEBSITE_RELEASE_APP_ID }}
           private-key: ${{ secrets.WEBSITE_RELEASE_APP_KEY }}
           permission-contents: write
-      - run: bash scripts/publish-content-expiry.sh
+      - name: Merge checked expiry PR and publish its verified merge
+        run: |
+          gh auth setup-git --hostname github.com
+          node scripts/publish-content-expiry.mjs
         env:
           GH_TOKEN: ${{ github.token }}
+          EXPIRY_PR_TOKEN: ${{ steps.expiry-token.outputs.token }}
+          EXPIRY_APP_SLUG: ${{ steps.expiry-token.outputs.app-slug }}
           WEBSITE_RELEASE_TOKEN: ${{ steps.release-token.outputs.token || github.token }}
