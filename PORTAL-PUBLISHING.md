@@ -2,7 +2,7 @@
 
 The portal's explicit approval actions may merge and release reviewed
 event or sermon content. Code, layout, schema and other changes still use the manual **Publish
-website** workflow. Both workflows share the `publish` concurrency group and use
+website** workflow. Both workflows and scheduled expiry share the `publish` concurrency group and use
 the existing non-forced `scripts/publish.sh` promotion.
 
 ## Production branch controls
@@ -21,8 +21,8 @@ In GitHub, restrict the website's `production-release` environment to `main`.
 Save the release App's client ID as the environment variable
 `WEBSITE_RELEASE_APP_ID` and its private key as the environment secret
 `WEBSITE_RELEASE_APP_KEY`. The three publishers then use short-lived App tokens
-for the promotion. Scheduled expiry keeps its job token for staging the candidate
-and dispatching the required check.
+for the promotion. Scheduled expiry uses its job token to stage the cleanup,
+read CI results and request the protected merge.
 
 Verify one reviewed promotion with the App before activating a second ruleset
 for `live` with **Restrict updates** and the release App as the sole always-bypass
@@ -31,6 +31,24 @@ Verify the repository identifies the App as the publisher and the production
 revision marker matches the approved SHA. Until those steps are complete, the
 workflows can use their existing job token and normal updates to `live` remain
 possible for users with repository write access.
+
+## Scheduled expiry
+
+Register a private **PCBC Website Expiry** GitHub App owned by the church, installed
+only on `pcbc-website`. Grant **Pull requests** read and write plus mandatory metadata
+read, with no webhook or protection bypass. In the main-only `production-release`
+environment store its client ID as variable `EXPIRY_APP_ID` and private key as secret
+`EXPIRY_APP_KEY`. Keep this identity separate from the portal editor and live publisher.
+Only PR creation uses this token, so the normal pull request checks start unattended.
+No Actions PR approval permission, human approval, or repository auto-merge setting
+is needed under the current branch rules. A blocked merge fails safely.
+
+The daily job queues with the other publishers. It verifies the served revision before
+opening and merging a cleanup PR. A failed run removes its unchanged temporary branch.
+If a merge succeeded but publication stopped, rerun on main with dry run off.
+Recovery requires the expiry App's merged PR, the original live parent, an identical
+checked tree and an exact reproduction of the cleanup. Unrelated website changes
+still require manual publication.
 
 ## Trust and release boundaries
 
