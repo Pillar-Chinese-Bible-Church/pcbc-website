@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
+import { checkPortalEvents } from "./check-portal-events.mjs";
 
 export const schemaDigest = schema => createHash("sha256")
   .update(JSON.stringify(schema)).digest("hex");
@@ -20,9 +21,10 @@ export function assertPortalContract(schema, lock) {
 export function checkEventContract() {
   const read = name => JSON.parse(readFileSync(new URL(`../schemas/${name}`, import.meta.url), "utf8"));
   assertPortalContract(read("event-v1.schema.json"), read("portal-event-contract.json"));
+  return checkPortalEvents();
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   checkEventContract();
-  console.log("Event schema matches the verified portal contract.");
+  console.log("Event schema, records and images passed portal compatibility checks.");
 }

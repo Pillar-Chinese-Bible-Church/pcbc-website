@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { checkEventContract } from "./check-event-contract.mjs";
 import { pathToFileURL } from "node:url";
-import { readYaml, readEvents, assertLocalizedContent, assertInterfaceTranslations, isHttpsUrl } from "../lib/content.js";
+import { readYaml, assertLocalizedContent, assertInterfaceTranslations, isHttpsUrl } from "../lib/content.js";
 import { eventData } from "../lib/events.js";
 import { gatheringTimePattern, gatheringWeekdays } from "../lib/gatherings.js";
 import { assertUpcomingSermonLimit, readSermons } from "../lib/sermons.js";
@@ -69,7 +69,8 @@ export function assertRequiredContent(value, name) {
   }
 }
 export function validateContent() {
-  checkEventContract();
+  const items = checkEventContract();
+  console.log(`Portal compatibility passed for ${items.length} event records.`);
   for (const name of new Set([...Object.keys(required), ...Object.keys(lists), ...fs.readdirSync("src/_data").filter(name => name.endsWith(".yml"))])) {
     const value = readYaml(path.join("src/_data", name));
     assertRequiredContent(value, name);
@@ -78,7 +79,6 @@ export function validateContent() {
   }
   assertUpcomingSermonLimit(readSermons());
   assertInterfaceTranslations(sermonUi, "sermonUi");
-  const items = readEvents();
   eventData({ items }, { CF_PAGES_BRANCH: "live" }); // Includes duplicates and interval checks, even for drafts.
   for (const event of items) inspect(event, `events.${event.slug}`);
   assertInterfaceTranslations(ui, "ui");
