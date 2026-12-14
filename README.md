@@ -519,9 +519,13 @@ their end time. **Expire published content** checks daily and removes eligible e
 are kept. Removed records remain in Git history.
 
 Cleanup requires the same passing website check as other changes. It runs only when
-`main`, `live`, and the served production revision agree. The checked cleanup commit
-advances both branches together and Cloudflare rebuilds the site. If another update
-is ahead of production, cleanup waits for a later run. Use the workflow's **Run workflow**
+`main`, `live`, and the served production revision agree. The expiry App opens a
+cleanup PR. The workflow waits for Website checks on the exact head and asks GitHub
+to merge under normal branch protection. It publishes only the resulting merge
+after verifying both parents, the full tree and the production base. If promotion
+is interrupted, the next run can resume that exact cleanup after verifying the PR
+and reproducing the removal. Other unpublished changes defer cleanup.
+See [expiry App setup](PORTAL-PUBLISHING.md#scheduled-expiry). Use the workflow's **Run workflow**
 button with **dry_run** enabled to list eligible records without updating any branches.
 
 Builds exclude ended public events from the homepage, detail pages, and sitemap at
