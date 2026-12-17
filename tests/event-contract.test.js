@@ -57,6 +57,8 @@ test("retaining required participation data preserves the revised public event l
     const code = language.code;
     const html = env.renderString(template, { eventPage: { event, language }, ui });
     assert.ok(html.includes(text(event.title, code)));
+    assert.ok(html.includes(ui[code].events.calendar));
+    assert.ok(html.includes(`href="/events/${event.slug}/calendar.ics" download="${event.slug}.ics"`));
     assert.ok(!html.includes(text(event.joining, code)));
     assert.ok(!html.includes(ui[code].events.joining));
   }

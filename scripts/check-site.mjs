@@ -9,7 +9,8 @@ import { documentHeaders } from "../lib/security-headers.js";
 
 export function checkSite(directory = "_site", production = false) {
   const root = path.resolve(directory);
-  const files = fs.readdirSync(root, { recursive: true }).filter(name => name.endsWith(".html"));
+  const output = fs.readdirSync(root, { recursive: true });
+  const files = output.filter(name => name.endsWith(".html"));
   const pages = new Map(files.map(file => [path.join(root, file), parseHTML(fs.readFileSync(path.join(root, file), "utf8")).document]));
   for (const locale of locales) {
     const file = path.join(root, locale.prefix, "404.html");
@@ -29,8 +30,20 @@ export function checkSite(directory = "_site", production = false) {
       assert.ok(headers.includes(`\n${route}\n${noStore}`), `${route}: dated bulletins must not be cached after deletion`);
     }
   }
+  assert.ok(headers.includes("/events/:slug/calendar.ics\n  Content-Type: text/calendar; charset=utf-8\n"), "Calendar download must use text/calendar");
+  // All translations share the email's canonical download. Reject stale or orphaned files.
+  const calendarPaths = new Set();
   for (const [file, document] of pages) {
     const relative = path.relative(root, file).replaceAll(path.sep, "/");
+    const event = document.querySelector("main.event-page");
+    if (event) {
+      const slug = path.basename(path.dirname(file));
+      const target = `/events/${slug}/calendar.ics`;
+      const link = event.querySelector(".event-info a[download]");
+      assert.equal(link?.getAttribute("href"), target, `${relative}: missing calendar link`);
+      assert.equal(link.getAttribute("data-event-end"), event.querySelector("[data-ended-notice]").getAttribute("data-ended-notice"));
+      calendarPaths.add(target.slice(1));
+    }
     assert.equal(!!document.querySelector("[data-sermon-preview-controls]"), !production, `${relative}: preview state controls must appear on feature pages only`);
     assert.equal(!!document.querySelector('script[src^="/assets/sermon-preview.js"]'), !production, `${relative}: preview state script must never run in production`);
     const pageUrl = new URL(relative.replace(/index\.html$/, ""), "https://local.invalid/");
@@ -79,6 +92,11 @@ export function checkSite(directory = "_site", production = false) {
         if (target.hash && pages.has(destination)) assert.ok(pages.get(destination).getElementById(decodeURIComponent(target.hash.slice(1))), `${relative}: missing anchor ${reference}`);
       }
     }
+  }
+  assert.deepEqual(new Set(output.filter(name => name.endsWith(".ics")).map(name => name.replaceAll(path.sep, "/"))), calendarPaths);
+  for (const file of calendarPaths) {
+    const calendar = fs.readFileSync(path.join(root, file), "utf8");
+    assert.ok(calendar.startsWith("BEGIN:VCALENDAR\r\n") && calendar.endsWith("END:VCALENDAR\r\n"), `Invalid calendar: ${file}`);
   }
   if (production) {
     assert.ok(!files.some(file => file.replaceAll(path.sep, "/").includes("_preview/sermons/")), "Sermon preview routes leaked into production");
