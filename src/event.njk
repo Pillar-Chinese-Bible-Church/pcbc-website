@@ -26,8 +26,26 @@ eleventyComputed:
     <aside class="event-info" aria-labelledby="event-info-heading">
       <h2 id="event-info-heading">{{ u.events.info }}</h2>
       <dl>
-        <dt>{{ u.events.when }}</dt><dd><time datetime="{{ e.start }}">{{ e.start | eventDate(c) }} · {{ e.start | eventTime(c) }}</time><br>{{ u.events.until }} <time datetime="{{ e.end }}">{{ e.end | eventDate(c) }} · {{ e.end | eventTime(c) }}</time><br><small>{{ u.events.timezone }}</small></dd>
-        <dt>{{ u.events.where }}</dt><dd>{{ e.location | t(c) | escape }}{% if e.address %}<br>{{ e.address }}{% endif %}</dd>
+        <dt>{{ u.events.when }}</dt>
+        <dd>
+          {% set startDate = e.start | eventDate(c) %}
+          {% set endDate = e.end | eventDate(c) %}
+          {% if startDate == endDate %}
+            {{ startDate }}<br>
+            <time datetime="{{ e.start }}">{{ e.start | eventTime(c) }}</time> – <time datetime="{{ e.end }}">{{ e.end | eventTime(c) }}</time>
+          {% else %}
+            <time datetime="{{ e.start }}">{{ startDate }} · {{ e.start | eventTime(c) }}</time><br>
+            {{ u.events.until }} <time datetime="{{ e.end }}">{{ endDate }} · {{ e.end | eventTime(c) }}</time>
+          {% endif %}
+          <br><small>{{ u.events.timezone }}</small>
+          <div><a class="btn event-calendar" data-event-end="{{ e.end }}" href="/events/{{ e.slug }}/calendar.ics" download="{{ e.slug }}.ics">
+            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
+              <rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18m-9 3v5m-2.5-2.5h5"/>
+            </svg>
+            {{ u.events.calendar }}
+          </a></div>
+        </dd>
+        <dt>{{ u.events.where }}</dt><dd>{{ e.location | t(c) | escape }}{% if e.address %}<br>{{ e.address | escape }}{% endif %}</dd>
       </dl>
       {% if e.map_url %}<p><a href="{{ e.map_url }}" target="_blank" rel="noopener">{{ u.events.directions }} ↗</a></p>{% endif %}
       {% if e.registration_url %}<a class="btn dark" data-event-end="{{ e.end }}" href="{{ e.registration_url }}" target="_blank" rel="noopener">{{ u.events.register }} ↗</a>{% endif %}

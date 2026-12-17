@@ -346,12 +346,18 @@ even if that override is accidentally set. For a real confirmed event, set
 `sample: false`, fill in its real information, and enable it. Never convert a
 sample into a real announcement without verifying its details.
 
-Builds omit ended events from the homepage, detail pages, and sitemap. Expired URLs are removed on the next deployment.
+Each build writes one bilingual file at `/events/<slug>/calendar.ics` for each
+event detail page. All three language versions and the portal email use that
+same URL. The download imports a snapshot of the event, not a subscription.
+Keep the slug stable when editing so existing links and calendar IDs keep working.
+Preview sample downloads are labeled and use separate IDs.
+
+Builds omit ended events from the homepage, detail pages, calendar files, and sitemap. Expired URLs are removed on the next deployment.
 All upcoming events are rendered, including those beyond the first three. The carousel
 shows three cards on desktop, overlays a month/day badge on every header (with or without
 a photo), and supports touch scrolling, keyboard navigation and
 previous/next buttons. It does not auto-rotate and respects reduced-motion preferences.
-Browser JavaScript also removes ended cards/registration links when an old
+Browser JavaScript also removes ended cards, registration links and calendar buttons when an old
 static deployment is visited or left open, and labels ended detail pages in older deployments.
 Without JavaScript, date visibility remains as of the last build; rebuild after
 events end if that fallback must be current. The scheduled cleanup removes old records

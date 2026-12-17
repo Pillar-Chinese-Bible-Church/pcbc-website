@@ -1,0 +1,9 @@
+---
+pagination:
+  data: eventData.items
+  size: 1
+  alias: calendarEvent
+permalink: "/events/{{ calendarEvent.slug }}/calendar.ics"
+eleventyExcludeFromCollections: true
+---
+{{- calendarEvent | eventCalendar(deployment.url) | safe -}}
