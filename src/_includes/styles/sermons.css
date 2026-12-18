@@ -113,3 +113,35 @@ body:has(> .sermons-page) > :is(.top, footer, .sermon-preview-bar) { flex-shrink
   .bulletin-section h2, .bulletin-announcement h3 { break-after: avoid; }
   .bulletin-program li { padding-block: 4pt; }
 }
+
+.bulletin-photo {
+  display: block; position: relative; width: fit-content; max-width: 100%;
+  margin: 12px auto; cursor: zoom-in; border-radius: 10px;
+}
+.bulletin-photo img { display: block; width: auto; max-width: 100%; height: auto; max-height: 48svh; border-radius: inherit; }
+.bulletin-photo svg { position: absolute; top: 8px; right: 8px; width: 32px; height: 32px; padding: 7px; border-radius: 50%; color: white; background: #13283fbb; }
+.bulletin-portrait .bulletin-photo { max-width: 62%; }
+.bulletin-announcement:has(.bulletin-photo) + article, article + .bulletin-announcement:has(.bulletin-photo) {
+  border-top: 1px solid var(--line); margin-top: 24px; padding-top: 20px;
+}
+@media (min-width: 761px) {
+  .bulletin-portrait { display: grid; grid-template-columns: minmax(0, 1fr) min(35%, 230px); column-gap: 24px; grid-template-rows: auto 1fr; }
+  .bulletin-portrait .bulletin-photo { grid-column: 2; grid-row: 1 / span 2; align-self: start; max-width: 100%; margin: 0 auto; }
+}
+html:has(.bulletin-viewer[open]) { overflow: hidden; }
+.bulletin-viewer[open] {
+  position: fixed; inset: 0; margin: auto; border: 0; background: transparent; color: white; padding: 12px;
+  width: 100%; height: 100dvh; max-width: 100%; max-height: 100dvh; display: grid; grid-template-rows: auto minmax(0, 1fr);
+}
+.bulletin-viewer::backdrop { background: rgba(7, 19, 33, .96); }
+.bulletin-viewer-tools { display: flex; justify-content: flex-end; gap: 12px; padding-bottom: 12px; }
+.bulletin-viewer-tools button { display: grid; place-items: center; width: 44px; height: 44px; color: white; background: #ffffff26; border: 0; border-radius: 50%; font: 30px/1 sans-serif; cursor: pointer; }
+.bulletin-viewer-tools svg { width: 22px; }
+.bulletin-viewer-tools [aria-pressed="true"] .plus { display: none; }
+.bulletin-viewer-stage { overflow: auto; overscroll-behavior: contain; display: flex; }
+.bulletin-viewer-stage img { margin: auto; flex: none; width: auto; height: auto; max-height: 100%; max-width: 100%; cursor: zoom-in; }
+.bulletin-viewer-stage.is-zoomed img { max-width: none; max-height: none; min-width: 150%; cursor: zoom-out; }
+@media print {
+  .bulletin-photo img { max-height: 160pt; }
+  .bulletin-photo svg, .bulletin-viewer[open] { display: none; }
+}

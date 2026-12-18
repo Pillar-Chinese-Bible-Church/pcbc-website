@@ -15,3 +15,35 @@ for (const container of document.querySelectorAll("[data-sermon-video]")) {
     frame.focus();
   }, { once: true });
 }
+
+// Without dialog support the link still opens the full uncropped JPEG.
+const viewer = document.querySelector(".bulletin-viewer");
+if (viewer?.showModal) {
+  const stage = viewer.querySelector(".bulletin-viewer-stage");
+  const zoom = viewer.querySelector("[data-zoom]");
+  function setZoom(active) {
+    zoom.setAttribute("aria-pressed", String(active));
+    stage.classList.toggle("is-zoomed", active);
+    stage.scrollTo((stage.scrollWidth - stage.clientWidth) / 2, 0);
+  }
+  for (const link of document.querySelectorAll(".bulletin-photo")) {
+    link.setAttribute("aria-haspopup", "dialog");
+    link.addEventListener("click", event => {
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      const image = link.querySelector("img").cloneNode();
+      image.loading = "eager";
+      viewer.setAttribute("aria-label", link.getAttribute("aria-label"));
+      stage.replaceChildren(image);
+      viewer.showModal();
+      setZoom(false);
+    });
+  }
+  zoom.addEventListener("click", () => setZoom(zoom.getAttribute("aria-pressed") !== "true"));
+  viewer.querySelector("[data-close]").addEventListener("click", () => viewer.close());
+  viewer.addEventListener("click", event => {
+    if (event.target === viewer || event.target === stage) viewer.close();
+    else if (event.target.tagName === "IMG") zoom.click();
+  });
+  viewer.addEventListener("close", () => stage.replaceChildren());
+}

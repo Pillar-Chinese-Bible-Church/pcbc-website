@@ -7,6 +7,7 @@ import { eventData, formatEventDate } from "./lib/events.js";
 import { weeklySchedule } from "./lib/gatherings.js";
 import { readEvents } from "./lib/content.js";
 import { readSermons, sermonData, formatSermonDate, previewAllowed, paginatePastSermons, sermonArchiveReturn } from "./lib/sermons.js";
+import { bulletinFiles, verifyBulletinFiles } from "./lib/bulletin-images.js";
 import { sermonPreviewPages } from "./lib/sermon-previews.js";
 import { locales, timeZone } from "./lib/locales.js";
 import { documentHeaders } from "./lib/security-headers.js";
@@ -46,7 +47,17 @@ export default function (eleventyConfig) {
   const getSermons = () => sermons ||= sermonData(readSermons());
   const getSermonPreviews = () => sermonPreviews ||= previewAllowed() ? sermonPreviewPages() : [];
   const getEvents = () => events ||= eventData({ items: readEvents() });
-  eleventyConfig.on("eleventy.before", () => { events = undefined; sermons = undefined; sermonPreviews = undefined; validateContent(); });
+  eleventyConfig.on("eleventy.before", async () => {
+    events = undefined;
+    sermons = undefined;
+    sermonPreviews = undefined;
+    validateContent();
+    await verifyBulletinFiles(bulletinFiles(getSermons().datedItems));
+  });
+  // Copy only images used in public dated bulletins, including the archive.
+  for (const file of bulletinFiles(getSermons().datedItems).keys()) {
+    eleventyConfig.addPassthroughCopy({ [file]: file.slice(4) });
+  }
   eleventyConfig.addWatchTarget("content/");
   eleventyConfig.addWatchTarget("schemas/");
   eleventyConfig.addWatchTarget("src/_includes/styles/");

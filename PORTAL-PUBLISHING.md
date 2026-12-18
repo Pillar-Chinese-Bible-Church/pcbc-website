@@ -66,8 +66,12 @@ The website independently verifies the real GitHub sender, enabled content kind,
 merged bot-owned PR, exact preview head and two-parent merge tree, passing GitHub
 and Cloudflare preview checks, and target ancestry on main. Its full diff from the
 approved base may contain only `content/events.yml` and at most one newly added
-content-addressed event JPEG for event updates, or `content/sermons.yml` alone for
-bulletins and recordings. Live must still equal that base. Already-included
+content-addressed event JPEG for event updates, or `content/sermons.yml` for
+bulletins and recordings. A bulletin can add up to 30 full SHA-256 named
+`src/images/bulletin-<hash>.jpg` files. Each new file must be referenced by
+published content. Builds verify the digest, size, dimensions and JPEG decoding.
+Only referenced images ship. Files in repository history are public from the
+preview stage and independent of private portal upload expiry. Live must still equal that base. Already-included
 targets are no-ops, never backward moves. The policy runs again before promotion.
 
 The portal checks main/live and the served production revision before merging.
