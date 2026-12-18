@@ -586,9 +586,12 @@ A weekly entry has localized title and speaker, `published`, and a
 optional; when supplied it has an ordered `program` and `announcements` list.
 The bulletin starts with the date, sermon title, speaker and optional localized
 `bulletin.scripture` reference, followed by the program and announcements.
-Announcement headings, paragraphs/line breaks and optional labeled HTTPS links
-are formatted by the templates. Arbitrary HTML is escaped. No PDF, image upload,
-video upload, new database or storage bucket is needed. A print stylesheet is included.
+The templates format announcement headings, paragraphs, line breaks, optional
+images and labeled HTTPS links. Arbitrary HTML is escaped. A print stylesheet
+is included. The optional `bulletin.email_cover` changes only the bulletin email.
+Omit it for the default church photo. Custom covers become public at preview
+time and published covers stay in Git indefinitely. See the
+[email cover publishing rules](PORTAL-PUBLISHING.md#email-covers).
 
 In the church portal, use **Sunday Worship Material** to preview and publish an
 entry with its Sunday date and bulletin before the service. Use **Sermon recording**
