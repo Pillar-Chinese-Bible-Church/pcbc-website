@@ -39,7 +39,7 @@ items:
       hant: ""
     image_position:
       x: 50
-      y: 90
+      y: 100
   - slug: christmas-songs
     published: true
     sample: true
