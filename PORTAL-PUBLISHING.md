@@ -140,3 +140,20 @@ references only. Never overwrite, rename, delete or expire an older JPEG.
 Delivered emails use the source file pinned to the reviewed Git revision, so
 the current site only needs to copy referenced files. Private portal uploads
 and shared drafts retain their separate expiry policies.
+
+## Subscriber notification
+
+After a successful manual promotion, approved portal publication, or actual
+expiry push, the publisher calls `subscriber-wake.yml` with the verified SHA.
+A dry run or a day with no expired events makes no call. The workflow waits
+for the exact production marker before requesting one Cloud Run execution.
+The release check and worker retain their own independent verification.
+The notification never includes recipients, campaign data or job overrides.
+
+The Google identity provider is restricted to the website repository and
+owner IDs, the main branch, this reusable workflow and the three publisher
+event types. Its principal has Cloud Run Invoker on the subscriber job only.
+No credential is stored in this repository. If a marker or notification
+fails, inspect the next 15-minute worker run. Do not republish or resend to
+retry a notification. Bypassing the publishers leaves the scheduled check
+as the fallback. Content changes outside portal history still require review.

@@ -1,0 +1,61 @@
+name: Notify subscriber worker
+on:
+  workflow_call:
+    inputs:
+      revision:
+        required: true
+        type: string
+permissions: {}
+jobs:
+  verify:
+    if: github.repository == 'Pillar-Chinese-Bible-Church/pcbc-website' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    outputs:
+      live: ${{ steps.marker.outputs.live }}
+    steps:
+      - name: Wait for the production site to serve the promoted SHA
+        id: marker
+        env:
+          REVISION: ${{ inputs.revision }}
+        shell: bash
+        run: |
+          [[ "$REVISION" =~ ^[0-9a-f]{40}$ ]] || exit 1
+          for attempt in {1..18}; do
+            if curl -fsS --max-time 6 --max-filesize 2048 -H 'Cache-Control: no-cache' \
+                 "https://pillarcbc.org/assets/release.json?check=$(date +%s)" |
+               jq -se --arg sha "$REVISION" 'length == 1 and (.[0] | .version == 1 and .branch == "live" and .revision == $sha)' >/dev/null; then
+              echo "live=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::warning::Production SHA not confirmed. The 15-minute subscriber schedule will retry."
+  wake:
+    needs: verify
+    if: needs.verify.outputs.live == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    # Promotion is complete. A missed wake must never cause a second promotion.
+    continue-on-error: true
+    permissions:
+      id-token: write
+    steps:
+      - id: auth
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3
+        with:
+          project_id: pcbc-dashboard-dev
+          workload_identity_provider: projects/963250673044/locations/global/workloadIdentityPools/pcbc-website-release/providers/github
+          create_credentials_file: false
+          export_environment_variables: false
+      - name: Start the subscriber job without overrides
+        shell: bash
+        env:
+          FEDERATED_TOKEN: ${{ steps.auth.outputs.auth_token }}
+        run: |
+          test -n "$FEDERATED_TOKEN"
+          curl -fsS --max-time 20 --output /dev/null \
+            -H "Authorization: Bearer $FEDERATED_TOKEN" -H 'Content-Type: application/json' --data '{}' \
+            'https://run.googleapis.com/v2/projects/pcbc-dashboard-dev/locations/us-west1/jobs/pcbc-subscriber-worker:run'
+      - if: failure()
+        run: echo "::warning::Subscriber notification failed. Check the next scheduled execution."
