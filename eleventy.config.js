@@ -119,6 +119,8 @@ export default function (eleventyConfig) {
   eleventyConfig.addPassthroughCopy({ "src/assets": "assets" });
   eleventyConfig.addPassthroughCopy({ "src/_routes.json": "_routes.json" });
   eleventyConfig.addPassthroughCopy({ "src/images/logo-pillar.svg": "images/logo-pillar.svg" });
+  // Keep this URL stable for delivered emails, including clients without SVG support.
+  eleventyConfig.addPassthroughCopy({ "src/images/church-logo-white.png": "img/church-logo-white.png" });
   eleventyConfig.addPassthroughCopy({ "src/images/favicon.svg": "images/favicon.svg" });
   // Preserve the church's original payment QR image without resizing or recompression.
   eleventyConfig.addPassthroughCopy({ "src/images/giving-zelle.webp": "images/giving-zelle.webp" });
