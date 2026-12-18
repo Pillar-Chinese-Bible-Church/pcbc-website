@@ -9,6 +9,8 @@ import { documentHeaders } from "../lib/security-headers.js";
 
 export function checkSite(directory = "_site", production = false) {
   const root = path.resolve(directory);
+  assert.ok(fs.readFileSync(path.join(root, "img/church-logo-white.png"))
+    .equals(fs.readFileSync("src/images/church-logo-white.png")), "Email logo must be served unchanged");
   const output = fs.readdirSync(root, { recursive: true });
   const files = output.filter(name => name.endsWith(".html"));
   const pages = new Map(files.map(file => [path.join(root, file), parseHTML(fs.readFileSync(path.join(root, file), "utf8")).document]));
