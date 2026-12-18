@@ -1,5 +1,45 @@
 version: 1
 items:
+  - slug: christmas-eve-2026
+    published: true
+    sample: false
+    title:
+      zh: 不安的世界，永恒的平安
+      en: A Troubled World, Everlasting Peace
+      hant: ""
+    summary:
+      zh: 你庆祝圣诞节吗？你知道平安夜背后的历史吗？“平安”到底来自哪里？在耶稣降生的日子，我们邀请你来参与读经、音乐、唱诗、短讲，了解平安夜的真正含义。
+      en: Do you celebrate Christmas? Do you know the history behind Christmas Eve?
+        Where does true peace come from? As we remember the birth of Jesus, we
+        invite you to join us for Scripture readings, music, hymns, and a short
+        message, and discover the true meaning of Christmas Eve.
+      hant: ""
+    location:
+      zh: 柱石华人圣经教会
+      en: Pillar Chinese Bible Church
+      hant: ""
+    joining:
+      zh: 欢迎参加。
+      en: All are welcome.
+      hant: ""
+    details:
+      zh: 你庆祝圣诞节吗？你知道平安夜背后的历史吗？“平安”到底来自哪里？在耶稣降生的日子，我们邀请你来参与读经、音乐、唱诗、短讲，了解平安夜的真正含义。
+      en: Do you celebrate Christmas? Do you know the history behind Christmas Eve?
+        Where does true peace come from? As we remember the birth of Jesus, we
+        invite you to join us for Scripture readings, music, hymns, and a short
+        message, and discover the true meaning of Christmas Eve.
+      hant: ""
+    start: 2026-12-24T18:30:00-08:00
+    end: 2026-12-24T21:30:00-08:00
+    address: 211 Church Street, Mountain View
+    image: /images/event-christmas-eve-2026-f7f8adf9b6099715.jpg
+    image_alt:
+      zh: poster
+      en: poster
+      hant: ""
+    image_position:
+      x: 50
+      y: 90
   - slug: christmas-songs
     published: true
     sample: true
@@ -17,11 +57,10 @@ items:
       en: No registration required. All are welcome.
     details:
       zh: 这是用于预览网站布局的示例活动，不是真实安排。活动安排将在确认后填写。
-      en: >-
-        This is a sample event for reviewing the website, not an actual plan. The schedule will be
-        added once confirmed.
-    start: '2026-12-20T16:00:00-08:00'
-    end: '2026-12-20T18:00:00-08:00'
+      en: This is a sample event for reviewing the website, not an actual plan. The
+        schedule will be added once confirmed.
+    start: 2026-12-20T16:00:00-08:00
+    end: 2026-12-20T18:00:00-08:00
     address: 211 Church Street, Mountain View
   - slug: community-lunch
     published: true
@@ -40,11 +79,11 @@ items:
       en: No registration required. All are welcome.
     details:
       zh: 这是用于预览网站布局的示例活动，不是真实安排。正式活动将在这里提供聚会安排、参加方式，以及新朋友需要知道的信息。
-      en: >-
-        This is a sample event for reviewing the website, not an actual plan. Real events will
-        include the schedule, how to participate, and information for newcomers.
-    start: '2026-12-06T12:30:00-08:00'
-    end: '2026-12-06T14:30:00-08:00'
+      en: This is a sample event for reviewing the website, not an actual plan. Real
+        events will include the schedule, how to participate, and information
+        for newcomers.
+    start: 2026-12-06T12:30:00-08:00
+    end: 2026-12-06T14:30:00-08:00
     address: 211 Church Street, Mountain View
     image: /images/festival.jpg
     image_alt:
@@ -58,9 +97,8 @@ items:
       en: Saturday Morning Walk
     summary:
       zh: 放慢脚步，一起走走聊聊。路线和报名方式将在正式活动中提供。
-      en: >-
-        Slow down and enjoy a walk together. Route and registration details will be provided for the
-        real event.
+      en: Slow down and enjoy a walk together. Route and registration details will be
+        provided for the real event.
     location:
       zh: Mountain View · 集合地点待定
       en: Mountain View · meeting point to be confirmed
@@ -69,8 +107,8 @@ items:
       en: Registration required; this sample does not accept registrations.
     details:
       zh: 这是用于预览网站布局的示例活动，不是真实安排。正式活动将说明路线、集合地点、适合人群和报名方式。
-      en: >-
-        This is a sample event for reviewing the website, not an actual plan. Real events will
-        specify the route, meeting point, suitability, and how to register.
-    start: '2027-01-16T09:00:00-08:00'
-    end: '2027-01-16T11:00:00-08:00'
+      en: This is a sample event for reviewing the website, not an actual plan. Real
+        events will specify the route, meeting point, suitability, and how to
+        register.
+    start: 2027-01-16T09:00:00-08:00
+    end: 2027-01-16T11:00:00-08:00
