@@ -1,2 +1,116 @@
 version: 1
-items: []
+items:
+  - date: 2026-12-20
+    published: true
+    title:
+      zh: 合神心意的建造
+      en: Shaping Things After God’s Heart
+    speaker:
+      zh: 杨东牧师
+      en: Bill Yang
+    recording: pending
+    bulletin:
+      scripture:
+        zh: 哥林多前书 3:1-17
+        en: 1 Corinthians 3:1–17
+      program:
+        - label:
+            zh: 欢迎
+            en: Welcome
+        - label:
+            zh: 家事分享
+            en: Announcements
+        - label:
+            zh: 敬拜诗歌 1
+            en: Worship song 1
+          detail:
+            zh: 从心合一
+            en: 从心合一
+        - label:
+            zh: 敬拜诗歌 2
+            en: Worship song 2
+          detail:
+            zh: 新的异象，新的方向
+            en: 新的异象，新的方向
+        - label:
+            zh: 敬拜诗歌 3
+            en: Worship song 3
+          detail:
+            zh: 教會唯一的根基
+            en: 教會唯一的根基
+        - label:
+            zh: 祷告
+            en: Prayer
+        - label:
+            zh: 讲道
+            en: Sermon
+        - label:
+            zh: 回应诗歌
+            en: Response song
+          detail:
+            zh: 教會唯一的根基
+            en: 教會唯一的根基
+        - label:
+            zh: 结束祷告与祝福
+            en: Closing prayer and blessing
+          detail:
+            zh: 回应 · 奉献 · 祝福
+            en: Response · Offering · Blessing
+        - label:
+            zh: 默祷
+            en: Silent prayer
+      announcements:
+        - heading:
+            zh: 主日时间安排
+            en: Sunday Schedule
+          text:
+            zh: 主日敬拜 10:00AM;     成人主日学 11:40AM
+            en: Worship begins at 10:00 AM, followed by adult Sunday school at 11:40 AM.
+        - heading:
+            zh: 成人主日学
+            en: Adult Sunday School
+          text:
+            zh: 基要真理
+            en: Foundations of the Christian Faith
+        - heading:
+            zh: 成人主日学
+            en: Adult Sunday School
+          text:
+            zh: 信仰探讨班
+            en: Exploring Christianity
+        - heading:
+            zh: 午餐
+            en: Sunday Lunch
+          text:
+            zh: 午餐 12:30PM
+            en: Lunch will be served at 12:30 PM.
+        - heading:
+            zh: 周五团契
+            en: Friday Fellowship
+          text:
+            zh: 周五团契（晚饭 6:30PM） (敬拜，团契查经 7:30PM)
+            en: Our usual Friday schedule begins with dinner at 6:30 PM. Worship and Bible
+              study follow at 7:30 PM.
+        - heading:
+            zh: 聚会
+            en: Christmas Eve Worship
+          text:
+            zh: 特别聚会：12/24 7:00PM 平安夜敬拜
+            en: Join us for a special Christmas Eve service on Thursday, December 24, at
+              7:00 PM.
+          link: https://pillarcbc.org/events/christmas-eve-2026/
+          link_label:
+            zh: 了解更多
+            en: Learn more
+        - heading:
+            zh: 假期
+            en: Holiday Break
+          text:
+            zh: 12/25和1/1团契暂停
+            en: Friday fellowship will not meet on December 25 or January 1.
+        - heading:
+            zh: 食物
+            en: Food and Drinks
+          text:
+            zh: 请不要把食物和饮料带进大堂
+            en: Please keep food and drinks out of the sanctuary.
