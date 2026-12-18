@@ -21,6 +21,11 @@
         }}},
         "announcements": {"type": "array", "maxItems": 30, "items": {"type": "object", "additionalProperties": false, "required": ["heading", "text"], "properties": {
           "heading": {"$ref": "#/definitions/text"}, "text": {"$ref": "#/definitions/text"},
+          "image": {"type": "object", "additionalProperties": false, "required": ["sha256", "width", "height"], "properties": {
+            "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+            "width": {"type": "integer", "minimum": 1, "maximum": 1920},
+            "height": {"type": "integer", "minimum": 1, "maximum": 1080}
+          }},
           "link": {"type": "string", "format": "https-url"}, "link_label": {"$ref": "#/definitions/text"}
         }, "dependencies": {"link": ["link_label"], "link_label": ["link"]}}}
       }

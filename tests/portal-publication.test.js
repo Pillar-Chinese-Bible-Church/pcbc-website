@@ -117,3 +117,19 @@ test("workflow outputs are separate newline-terminated records for dependent job
     assert.deepEqual(readFileSync(file, "utf8").trimEnd().split("\n"), [`sha=${p.target}`, "check_id=42", "already_live=false"]);
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
+
+test("a sermon change can add multiple bulletin JPEGs but cannot change old files or event assets", () => {
+  const sermon = { ...p, kind: "sermon" };
+  const collection = { filename: "content/sermons.yml", status: "modified" };
+  const asset = i => ({ filename: "src/images/bulletin-" + String(i).padStart(64, "0") + ".jpg", status: "added" });
+  const check = files => assertPublicationDiff(sermon, contract, { ...comparison, files });
+  const batch = Array.from({ length: 30 }, (_, i) => asset(i));
+  check([collection, ...batch]);
+  for (const files of [[...batch], [collection, ...batch, asset(31)],
+    [collection, { ...asset(0), previous_filename: "other.jpg" }],
+    [collection, { ...asset(0), status: "modified" }], [collection, { ...asset(0), status: "removed" }],
+    [collection, { ...asset(0), filename: "src/images/bulletin-123.jpg" }]]) {
+    assert.throws(() => check(files), /unreleasedWebsiteChanges/);
+  }
+  assert.throws(() => assertPublicationDiff(p, contract, { ...comparison, files: [...comparison.files, asset(0)] }));
+});
