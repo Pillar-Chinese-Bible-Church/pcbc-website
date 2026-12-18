@@ -27,6 +27,8 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: node scripts/prune-published-content.mjs
   expire:
+    outputs:
+      revision: ${{ steps.promote.outputs.revision }}
     if: github.ref == 'refs/heads/main' && !inputs.dry_run
     environment: production-release
     concurrency:
@@ -67,6 +69,7 @@ jobs:
           private-key: ${{ secrets.WEBSITE_RELEASE_APP_KEY }}
           permission-contents: write
       - name: Merge checked expiry PR and publish its verified merge
+        id: promote
         run: |
           gh auth setup-git --hostname github.com
           node scripts/publish-content-expiry.mjs
@@ -75,3 +78,11 @@ jobs:
           EXPIRY_PR_TOKEN: ${{ steps.expiry-token.outputs.token }}
           EXPIRY_APP_SLUG: ${{ steps.expiry-token.outputs.app-slug }}
           WEBSITE_RELEASE_TOKEN: ${{ steps.release-token.outputs.token || github.token }}
+  notify-subscriber:
+    needs: expire
+    if: needs.expire.outputs.revision != ''
+    permissions:
+      id-token: write
+    uses: ./.github/workflows/subscriber-wake.yml
+    with:
+      revision: ${{ needs.expire.outputs.revision }}

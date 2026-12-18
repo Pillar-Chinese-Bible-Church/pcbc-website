@@ -68,3 +68,10 @@ jobs:
           gh auth setup-git --hostname github.com
           bash scripts/publish.sh
           echo "Moved live to validated commit $REVISION. Cloudflare deployment status is available in the repository checks." >> "$GITHUB_STEP_SUMMARY"
+  notify-subscriber:
+    needs: [validate, publish]
+    permissions:
+      id-token: write
+    uses: ./.github/workflows/subscriber-wake.yml
+    with:
+      revision: ${{ needs.validate.outputs.sha }}
