@@ -67,11 +67,12 @@ merged bot-owned PR, exact preview head and two-parent merge tree, passing GitHu
 and Cloudflare preview checks, and target ancestry on main. Its full diff from the
 approved base may contain only `content/events.yml` and at most one newly added
 content-addressed event JPEG for event updates, or `content/sermons.yml` for
-bulletins and recordings. A bulletin can add up to 30 full SHA-256 named
-`src/images/bulletin-<hash>.jpg` files. Each new file must be referenced by
-published content. Builds verify the digest, size, dimensions and JPEG decoding.
-Only referenced images ship. Files in repository history are public from the
-preview stage and independent of private portal upload expiry. Live must still equal that base. Already-included
+bulletins and recordings. A sermon update can add up to 31 distinct
+`src/images/bulletin-<sha256>.jpg` files for up to 30 announcements and one
+email cover. Each new file must appear in a published, non-sample bulletin.
+Shared hashes count once and all references must agree on dimensions. Builds
+verify the digest, 250,000-byte limit, dimensions and JPEG decoding before
+copying referenced files. Live must still equal the approved base. Already-included
 targets are no-ops, never backward moves. The policy runs again before promotion.
 
 The portal checks main/live and the served production revision before merging.
@@ -118,6 +119,24 @@ hosting credential is introduced.
 
 The portal's **Sunday Worship Material** tool publishes bulletins and recordings as
 separate reviewed updates to the same dated sermon. Keep `schemas/sermon-v1.schema.json`
-in sync with the portal copy. Release this website contract to `live` and verify its
-production marker before enabling the matching portal build. During the transition,
-the old portal's exact contract check can pause event publishing until its update.
+in sync with the portal's `src/features/worship/sermon-v1.schema.json`. Coordinate
+both JSON changes with the portal owner. Pause sends and reconcile outstanding
+jobs before the manual website release. Verify the exact `live` production marker,
+then deploy the matching portal and subscriber worker before enabling new cover
+writes. The old portal's exact contract check can pause event publishing until
+its update. On rollback, disable new edits and writes and keep compatible readers.
+
+### Email covers
+
+Omit `bulletin.email_cover` for the default church photo. A custom cover contains
+only the lowercase SHA-256 of the finished JPEG in `sha256`, `width` of 1240
+and `height` of 530. The website bulletin never renders this field. Keep the
+original upload, filename, private storage reference and crop settings out of Git.
+
+Building a website preview makes the cropped JPEG public, even if the editor
+discards the preview or publishes without sending email. **Keep every published
+cover in Git indefinitely.** Replacement, reset and bulletin removal may change
+references only. Never overwrite, rename, delete or expire an older JPEG.
+Delivered emails use the source file pinned to the reviewed Git revision, so
+the current site only needs to copy referenced files. Private portal uploads
+and shared drafts retain their separate expiry policies.
