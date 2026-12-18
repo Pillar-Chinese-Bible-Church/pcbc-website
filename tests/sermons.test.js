@@ -199,6 +199,24 @@ test("detail return links preserve the containing archive page, including the cu
   }
   assert.equal(sermonArchiveReturn(data, "1900-01-07"), "/sermons/");
 });
+test("an email cover leaves the website bulletin HTML unchanged", () => {
+  const env = new nunjucks.Environment(new nunjucks.FileSystemLoader("src/_includes"));
+  env.addFilter("t", value => value.en);
+  env.addFilter("tt", value => value.en);
+  env.addFilter("sermonDate", formatSermonDate);
+  env.addFilter("sermonArchiveReturn", sermonArchiveReturn);
+  const email_cover = { sha256: "a".repeat(64), width: 1240, height: 530 };
+  const image = { sha256: "b".repeat(64), width: 80, height: 40 };
+  const render = content => {
+    const sd = sermonData(collection([{ ...entry, bulletin: content }]), now);
+    return env.render("sermons/bulletin.njk", { L: { code: "en" }, e: sd.current, sd, sermonUi, sermonBase: "/en" });
+  };
+  for (const announcements of [[], [{ heading: entry.title, text: entry.title, image }]]) {
+    const html = render({ ...bulletin, announcements });
+    assert.equal(html.includes(image.sha256), announcements.length > 0);
+    assert.equal(render({ ...bulletin, announcements, email_cover }), html);
+  }
+});
 test("weekly static fallback never renders an older bulletin", () => {
   const previous = { ...entry, date: "2026-11-15", bulletin };
   const data = sermonData(collection([entry, previous]), now);
