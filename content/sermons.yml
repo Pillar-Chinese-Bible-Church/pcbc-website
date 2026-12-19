@@ -8,7 +8,7 @@ items:
     speaker:
       zh: 杨东牧师
       en: Bill Yang
-    recording: pending
+    recording: ready
     bulletin:
       scripture:
         zh: 哥林多前书 3:1-17
@@ -132,3 +132,4 @@ items:
           text:
             zh: 请不要把食物和饮料带进大堂
             en: Please keep food and drinks out of the sanctuary.
+    youtube_id: R4ztE3jDMDQ
