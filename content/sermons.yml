@@ -68,14 +68,14 @@ items:
             zh: 主日时间安排
             en: Sunday Schedule
           text:
-            zh: 主日敬拜 10:00AM
+            zh: 主日敬拜 10:00AM; 成人主日学 11:40AM
             en: Worship begins at 10:00 AM, followed by adult Sunday school at 11:40 AM.
         - heading:
             zh: 成人主日学
             en: Adult Sunday School
           text:
             zh: |-
-              成人主日学 11:40AM
+              成人主日学
               - 基要真理
               - 信仰探讨班
             en: |-
