@@ -154,6 +154,6 @@ The Google identity provider is restricted to the website repository and
 owner IDs, the main branch, this reusable workflow and the three publisher
 event types. Its principal has Cloud Run Invoker on the subscriber job only.
 No credential is stored in this repository. If a marker or notification
-fails, inspect the next 15-minute worker run. Do not republish or resend to
+fails, inspect the next hourly worker run. Do not republish or resend to
 retry a notification. Bypassing the publishers leaves the scheduled check
 as the fallback. Content changes outside portal history still require review.
