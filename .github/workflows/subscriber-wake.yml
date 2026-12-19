@@ -30,7 +30,7 @@ jobs:
             fi
             sleep 10
           done
-          echo "::warning::Production SHA not confirmed. The 15-minute subscriber schedule will retry."
+          echo "::warning::Production SHA not confirmed. The hourly subscriber schedule will retry."
   wake:
     needs: verify
     if: needs.verify.outputs.live == 'true'
