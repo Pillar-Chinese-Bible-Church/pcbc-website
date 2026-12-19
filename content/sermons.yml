@@ -14,7 +14,7 @@ items:
         zh: 哥林多前书 3:1-17
         en: 1 Corinthians 3:1–17
       email_cover:
-        sha256: 35f5b0202d5e0c64910a4ba892c9d65f9860a30be15daa4e7c627612286e2efa
+        sha256: bf6b099826f03e08fcc848d44bea1d378d39c9316526c51ccab685c7bef5da0c
         width: 1240
         height: 530
       program:
