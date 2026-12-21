@@ -8,7 +8,6 @@ import { parseHTML } from "linkedom";
 import { weeklySermons } from "../lib/sermon-archive.js";
 import { weeklyBulletin } from "../lib/weekly-bulletin.js";
 import { dateString, dateNumber, sundayWindow } from "../lib/sermon-calendar.js";
-import { checkSite } from "../scripts/check-site.mjs";
 
 const origin = "https://pillarcbc.org";
 const request = (route, method = "GET") => new Request(origin + route, { method });
@@ -33,8 +32,13 @@ test("one production build rolls the archive, search, bulletin and return links 
   execFileSync(process.execPath, ["scripts/build.mjs"], {
     cwd: root, env: { ...process.env, CF_PAGES_BRANCH: "live" }, stdio: "pipe", timeout: 60000,
   });
+  // checkSite reads source content relative to cwd. Validate against this
+  // fixture's drafts, even if the real collection uses the same dates.
+  execFileSync(process.execPath, [
+    "--input-type=module", "-e",
+    'import { checkSite } from "./scripts/check-site.mjs"; checkSite("_site", true);',
+  ], { cwd: root, stdio: "pipe", timeout: 60000 });
   const output = path.join(root, "_site");
-  checkSite(output, true);
   const env = { ASSETS: { async fetch(url) {
     const file = path.join(output, url.pathname, url.pathname.endsWith("/") ? "index.html" : "");
     return new Response(fs.readFileSync(file), { headers: { ETag: "build" } });
