@@ -7,7 +7,22 @@
     "/en/bulletin",
     "/en/bulletin/*",
     "/zh-hant/bulletin",
-    "/zh-hant/bulletin/*"
+    "/zh-hant/bulletin/*",
+    "/sermons",
+    "/sermons/",
+    "/sermons/index.html",
+    "/sermons/page/*",
+    "/sermons/search.json",
+    "/en/sermons",
+    "/en/sermons/",
+    "/en/sermons/index.html",
+    "/en/sermons/page/*",
+    "/en/sermons/search.json",
+    "/zh-hant/sermons",
+    "/zh-hant/sermons/",
+    "/zh-hant/sermons/index.html",
+    "/zh-hant/sermons/page/*",
+    "/zh-hant/sermons/search.json"
   ],
   "exclude": []
 }

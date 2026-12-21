@@ -37,6 +37,7 @@ export function checkSite(directory = "_site", production = false) {
   const calendarPaths = new Set();
   for (const [file, document] of pages) {
     const relative = path.relative(root, file).replaceAll(path.sep, "/");
+    const weekRoot = relative.match(/^assets\/sermon-weeks\/\d{4}-\d{2}-\d{2}\//)?.[0];
     const event = document.querySelector("main.event-page");
     if (event) {
       const slug = path.basename(path.dirname(file));
@@ -87,7 +88,10 @@ export function checkSite(directory = "_site", production = false) {
       for (const reference of references) {
         const target = new URL(reference, pageUrl);
         if (target.origin !== pageUrl.origin) continue;
-        let destination = path.resolve(root, `.${decodeURIComponent(target.pathname)}`);
+        // A later week can introduce a new page. Resolve its public archive
+        // links against that same week's output, as the Pages Function does.
+        const archive = /^\/(?:en\/|zh-hant\/)?sermons\/(?:page\/\d+\/)?$/.test(target.pathname);
+        let destination = path.resolve(root, weekRoot && archive ? weekRoot : "", `.${decodeURIComponent(target.pathname)}`);
         assert.ok((destination === root || destination.startsWith(`${root}${path.sep}`)), `${relative}: link escapes output`);
         if (fs.existsSync(destination) && fs.statSync(destination).isDirectory()) destination = path.join(destination, "index.html");
         assert.ok(fs.existsSync(destination), `${relative}: broken link ${reference}`);

@@ -84,3 +84,20 @@ test("weekly bulletin and localized missing-page recovery render without JavaScr
     await context.close();
   }
 });
+
+test("short bulletins fill tall screens and the footer follows longer content", async ({ page }) => {
+  for (const prefix of ["", "/en", "/zh-hant"]) {
+    await page.goto(origin + prefix + "/bulletin/");
+    await expect(page.locator(".bulletin-page .sermon-empty")).toBeVisible();
+    for (const viewport of [{ width: 2442, height: 1288 }, { width: 390, height: 844 }]) {
+      await page.setViewportSize(viewport);
+      const footer = await page.locator("footer").boundingBox();
+      const main = await page.locator(".bulletin-page").boundingBox();
+      expect(footer.y).toBeCloseTo(main.y + main.height, 0);
+      expect(footer.y + footer.height).toBeCloseTo(Math.max(viewport.height, await page.evaluate(() => document.documentElement.scrollHeight)), 0);
+      if (viewport.width > 1000) expect(footer.y + footer.height).toBeCloseTo(viewport.height, 0);
+    }
+  }
+  await page.emulateMedia({ media: "print" });
+  await expect(page.locator("footer")).toBeHidden();
+});

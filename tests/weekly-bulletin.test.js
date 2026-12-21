@@ -52,25 +52,20 @@ test("Pacific Monday–Sunday target handles winter, summer, DST and year bounda
   ]) assert.equal(sundayWindow(Date.parse(instant)).bulletinSunday, target, instant);
 });
 
-test("the same deployment stops serving Sunday's bulletin at Pacific Monday midnight", async t => {
-  const original = globalThis.HTMLRewriter;
-  globalThis.HTMLRewriter = Rewriter;
-  t.after(() => { if (original === undefined) delete globalThis.HTMLRewriter; else globalThis.HTMLRewriter = original; });
-  const ctx = context("/en/bulletin/", { dates: ["2026-11-22", "2026-12-06"] });
-  const sunday = await weeklyBulletin(ctx, monday - 1);
-  assert.equal(sunday.status, 302);
-  assert.equal(sunday.headers.get("Location"), "/en/sermons/2026-11-22/bulletin/");
-  const next = await weeklyBulletin(ctx, monday);
-  assert.equal(next.status, 200);
-  assert.equal(next.headers.get("Location"), null);
-  assert.equal(next.headers.get("X-Bulletin-Sunday"), "2026-11-29");
-  const html = await next.text();
-  assert.match(html, /November 29, 2026/);
-  assert.doesNotMatch(html, /Old build date|2026-11-22|2026-12-06/);
-  assert.equal(next.headers.get("ETag"), null);
-  assert.equal(next.headers.get("Last-Modified"), null);
-  assert.equal(next.headers.get("Content-Length"), null);
-  uncached(sunday); uncached(next);
+test("the latest eligible bulletin persists until the next published service enters its Pacific week", async () => {
+  const ctx = context("/en/bulletin/", { dates: ["2026-12-06", "2026-11-15", "2026-11-22"] });
+  for (const [instant, expected] of [
+    [monday - 1, "2026-11-22"], [monday, "2026-11-22"],
+    [Date.parse("2026-11-30T07:59:59Z"), "2026-11-22"],
+    [Date.parse("2026-11-30T08:00:00Z"), "2026-12-06"],
+    [Date.parse("2027-01-12T08:00:00Z"), "2026-12-06"],
+  ]) {
+    const response = await weeklyBulletin(ctx, instant);
+    assert.equal(response.status, 302);
+    assert.equal(response.headers.get("Location"), `/en/sermons/${expected}/bulletin/`);
+    assert.equal(response.headers.get("X-Bulletin-Sunday"), expected);
+    uncached(response);
+  }
 });
 
 test("exact-week bulletin redirects in each language and for slash/index aliases", async () => {
@@ -84,15 +79,18 @@ test("exact-week bulletin redirects in each language and for slash/index aliases
   }
 });
 
-test("missing bulletin renders a localized date and never redirects to past or future", async t => {
+test("only future bulletins available renders the localized empty state", async t => {
   const original = globalThis.HTMLRewriter;
   globalThis.HTMLRewriter = Rewriter;
   t.after(() => { if (original === undefined) delete globalThis.HTMLRewriter; else globalThis.HTMLRewriter = original; });
   for (const [prefix, language] of [["", "zh-Hans"], ["/en", "en"], ["/zh-hant", "zh-Hant"]]) {
-    const ctx = context(`${prefix}/bulletin/`, { dates: ["2026-11-22", "2026-12-06"] });
+    const ctx = context(`${prefix}/bulletin/`, { dates: ["2026-12-06"] });
     const response = await weeklyBulletin(ctx, monday);
     const { document } = parseHTML(await response.text());
     assert.equal(response.status, 200);
+    assert.equal(response.headers.get("X-Bulletin-Sunday"), "2026-11-29");
+    assert.equal(response.headers.get("Location"), null);
+    for (const key of ["ETag", "Last-Modified", "Content-Length"]) assert.equal(response.headers.get(key), null);
     assert.equal(document.querySelector("time").textContent, new Intl.DateTimeFormat(language, { timeZone: "UTC", year: "numeric", month: "long", day: "numeric" }).format(new Date("2026-11-29T00:00:00Z")));
     assert.deepEqual(ctx.visits, ["/assets/bulletins.json", `${prefix}/bulletin/`]);
     uncached(response);
@@ -129,7 +127,7 @@ test("fixed-state preview overrides work only on fixture-enabled deployments", a
 });
 
 test("HEAD has matching status/headers and no body; invalid routes and methods are rejected", async () => {
-  for (const dates of [[], ["2026-11-29"]]) {
+  for (const dates of [[], ["2026-11-22"], ["2026-11-29"]]) {
     const response = await weeklyBulletin(context("/en/bulletin/", { dates, method: "HEAD" }), monday);
     assert.equal(response.status, dates.length ? 302 : 200);
     assert.equal(await response.text(), "");
