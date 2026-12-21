@@ -6,7 +6,7 @@ import { eventCalendar } from "./lib/event-calendar.js";
 import { eventData, formatEventDate } from "./lib/events.js";
 import { weeklySchedule } from "./lib/gatherings.js";
 import { readEvents } from "./lib/content.js";
-import { readSermons, sermonData, formatSermonDate, previewAllowed, paginatePastSermons, sermonArchiveReturn } from "./lib/sermons.js";
+import { readSermons, sermonData, sermonArchiveWeeks, formatSermonDate, previewAllowed, paginatePastSermons, sermonArchiveReturn } from "./lib/sermons.js";
 import { bulletinFiles, verifyBulletinFiles } from "./lib/bulletin-images.js";
 import { sermonPreviewPages } from "./lib/sermon-previews.js";
 import { locales, timeZone } from "./lib/locales.js";
@@ -44,12 +44,15 @@ export default function (eleventyConfig) {
   let events;
   let sermons;
   let sermonPreviews;
+  let archiveWeeks;
   const getSermons = () => sermons ||= sermonData(readSermons());
+  const getArchiveWeeks = () => archiveWeeks ||= sermonArchiveWeeks(getSermons());
   const getSermonPreviews = () => sermonPreviews ||= previewAllowed() ? sermonPreviewPages() : [];
   const getEvents = () => events ||= eventData({ items: readEvents() });
   eleventyConfig.on("eleventy.before", async () => {
     events = undefined;
     sermons = undefined;
+    archiveWeeks = undefined;
     sermonPreviews = undefined;
     validateContent();
     await verifyBulletinFiles(bulletinFiles(getSermons().datedItems));
@@ -64,12 +67,19 @@ export default function (eleventyConfig) {
   eleventyConfig.addGlobalData("eventData", getEvents);
   eleventyConfig.addGlobalData("documentHeaders", documentHeaders);
   eleventyConfig.addGlobalData("sermonData", getSermons);
-  eleventyConfig.addGlobalData("sermonArchivePages", () => paginatePastSermons(getSermons().recent).flatMap(page => locales.map(language => ({ ...page, language }))));
+  eleventyConfig.addGlobalData("sermonArchiveManifest", () => ({
+    version: 1, weeks: getArchiveWeeks().map(({ week }) => week),
+    dates: getSermons().datedItems.map(item => item.date),
+  }));
+  eleventyConfig.addGlobalData("sermonArchivePages", () => getArchiveWeeks().flatMap(({ prefix, data }) =>
+    paginatePastSermons(data.recent).flatMap(page => locales.map(language => ({
+      ...page, language, prefix, current: data.current, hasContent: data.hasContent,
+    })))));
   eleventyConfig.addGlobalData("sermonPreviewEnabled", () => previewAllowed());
   eleventyConfig.addGlobalData("sermonPreviewPages", getSermonPreviews);
   eleventyConfig.addGlobalData("sermonSearchPages", () => {
-    const indexPage = (language, prefix, items) => ({
-      path: `${language.prefix}${prefix}/sermons/search.json`,
+    const indexPage = (language, base, items) => ({
+      path: `${base}/sermons/search.json`,
       items: items.map(item => ({
         date: item.date,
         title: pick(item.title, language.code),
@@ -78,11 +88,11 @@ export default function (eleventyConfig) {
         bulletin: !!item.bulletin,
       })),
     });
-    const { recent } = getSermons();
-    const pages = recent.length ? locales.map(language => indexPage(language, "", recent)) : [];
+    const pages = getArchiveWeeks().flatMap(({ prefix, data }) =>
+      locales.map(language => indexPage(language, prefix + language.prefix, data.recent)));
     for (const page of getSermonPreviews()) {
       if (page.archivePage?.number === 1 && page.data.recent.length) {
-        pages.push(indexPage(page.language, page.prefix, page.data.recent));
+        pages.push(indexPage(page.language, page.language.prefix + page.prefix, page.data.recent));
       }
     }
     return pages;

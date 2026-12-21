@@ -38,7 +38,7 @@
       <h2>{{ s.emptyTitle }}</h2>
       <a class="sermon-text-link" href="{{ sermonHome }}#sunday">{{ ui[L.code].nav.sunday }}<span aria-hidden="true"> →</span></a>
     </div>
-    {% elif not sd.recent.length %}
+    {% elif not archivePage.items.length %}
     <div class="sermon-empty sermon-history-empty">
       <h2>{{ s.noPastTitle }}</h2>
       <p>{{ s.noPastText }}</p>

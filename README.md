@@ -561,13 +561,13 @@ The real collection starts empty in `content/sermons.yml`. Each Sunday has one s
   without JavaScript and jump to the past-sermons section. Small/empty archives
   have no pagination controls. Language switches retain the page number.
 - `/sermons/YYYY-MM-DD/bulletin/` is the dated bulletin.
-- `/bulletin/` always works, including before the first bulletin is published.
-  A small Cloudflare Pages Function checks the date on each request using
-  `America/Los_Angeles`. Monday–Saturday targets the coming Sunday; Sunday
-  targets that day through 11:59 p.m. It redirects to that exact published
-  bulletin, or shows “not published yet.” It never falls back to a past Sunday.
-  Point the reusable QR at the final production domain's `/bulletin/` URL.
-  Responses use `no-store`; weekly rollover needs no rebuild.
+- `/bulletin/` redirects to the newest published bulletin by service date
+  through this Sunday. The church week runs Monday through Sunday in
+  `America/Los_Angeles`. Last Sunday’s bulletin stays available while the
+  next one is being prepared. A bulletin published several weeks ahead
+  becomes eligible at midnight on the Monday of its week. When no bulletin
+  qualifies, the page shows “not published yet.” Use `/bulletin/` for the
+  reusable QR code and the dated link for a specific service.
 - All routes have `/zh-hant/` and `/en/` equivalents. Traditional Chinese uses the
   existing OpenCC fallback. Website language does not change the recorded audio.
 - The always-visible Sermons navigation replaces the previous Sunday anchor
@@ -576,9 +576,8 @@ The real collection starts empty in `content/sermons.yml`. Each Sunday has one s
   link and entrance photo visible without expanding anything. Its secondary
   resources row sits below the text and photo. It always links to the sermon
   archive and links to the YouTube
-  channel when configured. The weekly bulletin link appears only when the
-  current bulletin is published. Dated bulletins and unpublished-week notices
-  remain available in the sermon archive.
+  channel when configured. The archive labels only the current week's service
+  “This Sunday” and links past services directly to their dated bulletins.
 
 A weekly entry has localized title and speaker, `published`, and a
 `recording` status of `pending`, `ready`, or `unavailable`. `ready` requires an
@@ -600,12 +599,13 @@ Recording availability is independent of bulletin publication. Published future
 bulletin pages are prebuilt so the weekly route can reach them when their week
 arrives. Pages CMS also provides direct editing fields for the reviewed website workflow.
 
-The weekly function reads a generated date-only `/assets/bulletins.json` manifest;
-it contains no drafts, samples, or bulletin text. Only the three localized weekly
-bulletin routes invoke the new function. Archives, dated pages and other assets
-remain static. Missing/invalid manifests return an unavailable response with the
-safe empty page. The static weekly page is also always empty, preventing stale
-bulletin content if function execution is unavailable. See Cloudflare's
+The bulletin function reads `/assets/bulletins.json`. The archive function
+reads `/assets/sermon-weeks.json`. These manifests contain dates for public
+entries only. Eleventy generates another archive and search index for each
+week when a service becomes current or moves into history. Cloudflare chooses
+the matching version on each request, including numbered pages and links
+back from dated pages. The localized routes use `no-store`. Dated sermons
+and bulletins remain static. Missing manifests return a 503. See Cloudflare's
 [Pages routing](https://developers.cloudflare.com/pages/functions/routing/) and
 [static asset binding](https://developers.cloudflare.com/pages/functions/api-reference/#envassetsfetch).
 
@@ -621,8 +621,9 @@ in advance. Their dated pages are public when approved and stay out of the archi
 until their week. Drafts and samples are excluded from production. The daily
 **Expire published content** workflow removes expired events only.
 
-Archive ordering and visibility are evaluated on rebuild/publication. The weekly
-QR route evaluates the current week at request time. Sermon text and YouTube links
+The archive and bulletin link roll over without a new build. Local Eleventy
+serves the build-time archive. Run `node --test tests/weekly-sermons.test.js`
+to exercise multiple weeks against one build. Sermon text and YouTube links
 are stored in Git, and the videos are hosted on YouTube.
 
 ### Preview scenarios
