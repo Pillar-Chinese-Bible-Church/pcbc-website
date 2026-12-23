@@ -1,0 +1,11 @@
+<span class="lesson-art" aria-hidden="true">
+  <span class="lesson-card">
+    {% if e.series %}<small>{{ e.series | t(L.code) }}</small>{% endif %}
+    <strong>{{ e.title | t(L.code) }}</strong>
+    {% logo "lesson-mark", 28, 34 %}
+  </span>
+  {% if e.youtube_id and not lessonPreview %}
+  <img eleventy:ignore src="https://i.ytimg.com/vi/{{ e.youtube_id }}/hqdefault.jpg" alt="" width="480" height="360" loading="lazy" decoding="async">
+  {% endif %}
+  {% if e.youtube_id %}<span class="sermon-play">▶</span>{% endif %}
+</span>

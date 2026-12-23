@@ -5,6 +5,7 @@ import { parseHTML } from "linkedom";
 import { locales } from "../lib/locales.js";
 import { readEvents } from "../lib/content.js";
 import { readSermons, sermonData } from "../lib/sermons.js";
+import { lessonData, readLessons } from "../lib/sunday-school.js";
 import { documentHeaders } from "../lib/security-headers.js";
 
 export function checkSite(directory = "_site", production = false) {
@@ -65,9 +66,9 @@ export function checkSite(directory = "_site", production = false) {
     if (relative.endsWith("sermons/index.html") || /sermons\/page\/\d+\/index.html$/.test(relative) || relative.endsWith("bulletin/index.html")) assert.equal(sermonNavigation.getAttribute("aria-current"), "page", `${relative}: sermon navigation should be active`);
     const archivePagination = document.querySelector(".sermon-pagination");
     if (archivePagination) {
-      assert.ok(document.getElementById("past-sermons"), `${relative}: pagination needs a history anchor`);
+      assert.ok(document.getElementById(relative.includes("sunday-school/") ? "past-lessons" : "past-sermons"), `${relative}: pagination needs a history anchor`);
       assert.equal(archivePagination.querySelectorAll('[aria-current="page"]').length, 1, `${relative}: pagination must mark exactly one current page`);
-      assert.ok(document.querySelectorAll(".sermon-row").length <= 6, `${relative}: too many past sermons on one page`);
+      assert.ok(document.querySelectorAll(".sermon-row").length <= 6, `${relative}: too many archive entries on one page`);
     }
     for (const link of document.querySelectorAll('a[href^="mailto:"]')) {
       assert.match(link.getAttribute("href"), /^mailto:[^\s@?]+@[^\s@?]+\.[^\s@?]+(?:\?|$)/, `${relative}: invalid email link`);
@@ -113,6 +114,15 @@ export function checkSite(directory = "_site", production = false) {
     assert.ok(calendar.startsWith("BEGIN:VCALENDAR\r\n") && calendar.endsWith("END:VCALENDAR\r\n"), `Invalid calendar: ${file}`);
   }
   if (production) {
+    const lessons = lessonData(readLessons());
+    for (const { prefix } of locales) {
+      const folder = path.join(root, prefix, "sunday-school");
+      const actual = [...pages.keys()].filter(file => file.startsWith(folder + path.sep));
+      const expected = lessons.pages.map(page => path.join(root, prefix, page.path, "index.html"));
+      assert.deepEqual(actual.sort(), expected.sort(), "Unexpected or missing lesson pages");
+      const index = JSON.parse(fs.readFileSync(path.join(folder, "search.json"), "utf8"));
+      assert.deepEqual(index.map(item => item.id), lessons.past.map(item => item.id), "Unexpected lesson search results");
+    }
     assert.ok(!files.some(file => file.replaceAll(path.sep, "/").includes("_preview/sermons/")), "Sermon preview routes leaked into production");
     const retained = new Set(sermonData(readSermons()).datedItems.map(entry => entry.date));
     for (const entry of readSermons().items.filter(entry => !retained.has(entry.date))) {

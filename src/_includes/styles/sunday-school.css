@@ -1,0 +1,70 @@
+.school { overflow-wrap: anywhere; }
+.school .sample-label { padding-block: 6px; margin-bottom: 0; text-align: center; }
+.school h2, .school h3 { line-height: 1.45; font-weight: 500; }
+.school h2 { font-size: 1.7rem; }
+.school h3 { font-size: 1.5rem; }
+.school .sermon-meta, .school .sermon-date, .school .sermon-status { color: #48586a; }
+.lesson-feature { display: grid; align-items: center; grid-template-columns: minmax(0, 1fr) 38%; gap: 32px; }
+.lesson-kicker { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 18px; color: var(--slate); margin-bottom: 10px; }
+.lesson-kicker h2 { font-size: 1.15rem; font-weight: 600; }
+.lesson-kicker time { font-size: .94rem; border-left: 1px solid #b7b5b0; padding-left: 18px; line-height: 1.25; }
+.lesson-feature h3 { font-size: clamp(1.6rem, 3vw, 2.15rem); line-height: 1.3; }
+.lesson-status, .lesson-feature .btn { display: flex; align-items: center; gap: 9px; }
+.lesson-status { color: #48586a; margin-top: 12px; font-size: .93rem; }
+.lesson-status svg { flex-shrink: 0; }
+.school .sermon-search-form :is(input, select) { border-color: #aebac7; }
+.school .sermon-search-field { max-width: 100%; }
+.school .sermon-search-field:first-child { max-width: 32rem; }
+.school .sermon-search-field:nth-child(2) { width: 11.75rem; }
+.school .sermon-row .sermon-actions { margin-top: 12px; }
+.school .sermon-row a:hover, .school .sermon-text-link:hover { text-decoration-thickness: 2px; text-decoration-line: underline; }
+.lesson-art {
+  display: block; position: relative; width: 100%; aspect-ratio: 16 / 9; overflow: hidden;
+  container-type: inline-size; background: var(--night); color: white; border-radius: 10px;
+  text-align: left; font-family: var(--font);
+}
+.lesson-card {
+  position: absolute; inset: 0; padding: 6% 7%;
+  background: linear-gradient(100deg, #0a1e3555, transparent 85%), url("/assets/lesson-hills.webp") center / cover;
+}
+.lesson-card strong, .lesson-card small {
+  display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; width: 76%;
+  font-weight: 600; line-height: 1.3; text-wrap: balance; -webkit-line-clamp: 3;
+}
+.lesson-card small { font-size: 4cqw; color: #f8d995; margin-bottom: 1.6cqw; -webkit-line-clamp: 1; }
+.lesson-card strong { font-size: 6.4cqw; }
+:lang(en) .lesson-card strong { font-size: 5.7cqw; line-height: 1.2; }
+.lesson-mark { position: absolute; left: 7%; bottom: 10%; width: 6cqw; height: auto; }
+.lesson-art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.lesson-art .sermon-play { border: 1px solid #ffffff99; padding-left: 3px; width: clamp(36px, 12cqw, 56px); height: auto; aspect-ratio: 1; font-size: clamp(14px, 4cqw, 22px); }
+.lesson-art:has(.sermon-play) strong { width: 64%; -webkit-line-clamp: 2; }
+.lesson-art:has(.sermon-play) .lesson-card { padding-top: 4%; }
+.lesson-detail { padding-block: 26px 36px; }
+.lesson-detail .lesson-status { margin: 0 0 22px; padding: 12px 16px; border-radius: 8px; background: #f5f2eb; }
+.lesson-media { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 36px; }
+.lesson-media > section { min-width: 0; container-type: inline-size; }
+.lesson-media > :only-child { grid-column: 1 / -1; width: min(100%, 860px); margin-inline: auto; }
+.lesson-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; margin-bottom: 14px; }
+.lesson-tools h2 { font-size: 1.48rem; }
+.lesson-media .sermon-video { margin-bottom: 0; }
+.lesson-media .sermon-video:has(iframe) + .sermon-status, .lesson-media .sermon-video:has(button[hidden]) + .sermon-status { display: none; }
+/* Keep the Slides control strip below a widescreen deck. */
+.school #slides iframe { display: block; width: 100%; height: calc(56.25cqw + 36px); border: 0; border-radius: 10px; background: var(--soft); }
+.school .sermon-neighbors { border-top: 1px solid var(--line); padding-top: 18px; }
+.school .sermon-neighbors [rel="next"] { margin-left: auto; }
+@media (max-width: 760px) {
+  .lesson-feature, .lesson-media, .school .sermon-row { grid-template-columns: minmax(0, 1fr); gap: 18px; }
+  .school h3, .lesson-tools h2 { font-size: 1.3rem; }
+  .lesson-feature h3 { font-size: 1.6rem; }
+  .lesson-detail { padding-block: 16px 24px; }
+  .lesson-detail .sermon-back { margin-bottom: 18px; }
+  .lesson-tools { margin-bottom: 10px; }
+  .lesson-tools .sermon-text-link { font-size: .9rem; }
+  .school .sermon-search-field, .school .sermon-search-field:first-child { flex: 1 1 100%; max-width: 100%; }
+  .school .sermon-search-field:nth-child(2) { grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 16px; }
+  .school .sermon-search-field select { min-width: 0; }
+}
+@media screen {
+  body:has(> .school) { display: flex; flex-direction: column; min-height: 100dvh; }
+  .school { flex: 1 0 auto; }
+}

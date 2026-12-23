@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { assertLessons, lessonData, lessonPreviewAllowed } from "../lib/sunday-school.js";
+import nunjucks from "nunjucks";
+import lessonUi from "../src/_data/lessonUi.js";
 import fixture from "./fixtures/sunday-school.js";
 
 const [pending, both, , video, unavailable] = fixture.items;
@@ -83,4 +85,18 @@ test("preview is opt-in and excluded from every Cloudflare branch and production
   for (const CF_PAGES_BRANCH of ["main", "live", "codex/preview"]) {
     assert.equal(lessonPreviewAllowed({ ...local, CF_PAGES_BRANCH }), false);
   }
+});
+
+test("empty and first-lesson views omit controls with no destinations", () => {
+  const env = new nunjucks.Environment(new nunjucks.FileSystemLoader("src/_includes"));
+  env.addFilter("t", field => field.en);
+  env.addFilter("sermonDate", date => date);
+  const context = { L: { code: "en", prefix: "/en" }, s: lessonUi.en };
+  const empty = env.render("sunday-school/archive.njk", { ...context, lessonPage: lessonData(collection()).pages[0] });
+  assert.ok(empty.includes(lessonUi.en.empty));
+  assert.doesNotMatch(empty, /<form|<nav|lesson-feature/);
+  const lessonPage = lessonData(collection(pending)).pages[1];
+  const first = env.render("sunday-school/detail.njk", { ...context, lessonPage, e: lessonPage.lesson });
+  assert.match(first, /id="slides"/);
+  assert.doesNotMatch(first, /<nav|id="recording"/);
 });

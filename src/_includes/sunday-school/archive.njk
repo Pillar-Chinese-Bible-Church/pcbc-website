@@ -1,0 +1,40 @@
+{% set archivePage = lessonPage %}
+{% set sermonBase = L.prefix %}
+{% set e = archivePage.latest %}
+{% if e %}
+<section class="sermon-current"><div class="wrap lesson-feature">
+  <div>
+    <div class="lesson-kicker"><h2>{{ s.latest }}</h2><time datetime="{{ e.date }}">{{ e.date | sermonDate(L.code) }}</time></div>
+    <h3>{{ e.title | t(L.code) }}</h3>
+    <p class="sermon-meta">{% include "sunday-school/byline.njk" %}</p>
+    {% include "sunday-school/actions.njk" %}
+    {% include "sunday-school/status.njk" %}
+  </div>
+  <a href="{{ L.prefix }}{{ e.path }}" aria-label="{{ e.title | t(L.code) }}">{% include "sunday-school/thumbnail.njk" %}</a>
+</div></section>
+<section class="wrap sermon-history" id="past-lessons">
+  <h2>{{ s.past }}</h2>
+  {% if archivePage.items.length %}
+    {% include "sermons/archive-search.njk" %}
+    <div data-sermon-browse>
+    {% for e in archivePage.items %}
+      <article class="sermon-row" id="lesson-{{ e.id }}">
+        <a href="{{ L.prefix }}{{ e.path }}" aria-label="{{ e.title | t(L.code) }}">{% include "sunday-school/thumbnail.njk" %}</a>
+        <div>
+          <time class="sermon-date" datetime="{{ e.date }}">{{ e.date | sermonDate(L.code) }}</time>
+          <h3><a href="{{ L.prefix }}{{ e.path }}">{{ e.title | t(L.code) }}</a></h3>
+          <p class="sermon-meta">{% include "sunday-school/byline.njk" %}</p>
+          {% include "sunday-school/actions.njk" %}
+          {% include "sunday-school/status.njk" %}
+        </div>
+      </article>
+    {% endfor %}
+    {% if archivePage.totalPages > 1 %}{% include "sermons/archive-pagination.njk" %}{% endif %}
+    </div>
+  {% else %}
+    <p class="sermon-status">{{ s.noPast }}</p>
+  {% endif %}
+</section>
+{% else %}
+<div class="wrap sermon-history"><p>{{ s.empty }}</p></div>
+{% endif %}

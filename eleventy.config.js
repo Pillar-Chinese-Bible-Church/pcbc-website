@@ -5,6 +5,7 @@ import { eleventyImageTransformPlugin } from "@11ty/eleventy-img";
 import { eventCalendar } from "./lib/event-calendar.js";
 import { eventData, formatEventDate } from "./lib/events.js";
 import { weeklySchedule } from "./lib/gatherings.js";
+import { readLessons, lessonData, lessonPreviewAllowed } from "./lib/sunday-school.js";
 import { readEvents } from "./lib/content.js";
 import { readSermons, sermonData, sermonArchiveWeeks, formatSermonDate, previewAllowed, paginatePastSermons, sermonArchiveReturn } from "./lib/sermons.js";
 import { bulletinFiles, verifyBulletinFiles } from "./lib/bulletin-images.js";
@@ -42,6 +43,8 @@ function pick(field, lang) {
 export default function (eleventyConfig) {
   // One event snapshot per build, shared by cards, navigation, detail pages and sitemap.
   let events;
+  let lessons;
+  const lessonPreview = lessonPreviewAllowed();
   let sermons;
   let sermonPreviews;
   let archiveWeeks;
@@ -55,6 +58,7 @@ export default function (eleventyConfig) {
     archiveWeeks = undefined;
     sermonPreviews = undefined;
     validateContent();
+    lessons = lessonData(lessonPreview ? (await import("./tests/fixtures/sunday-school.js")).default : readLessons());
     await verifyBulletinFiles(bulletinFiles(getSermons().datedItems));
   });
   // Copy only images used in public dated bulletins, including the archive.
@@ -66,6 +70,17 @@ export default function (eleventyConfig) {
   eleventyConfig.addWatchTarget("src/_includes/styles/");
   eleventyConfig.addGlobalData("eventData", getEvents);
   eleventyConfig.addGlobalData("documentHeaders", documentHeaders);
+  eleventyConfig.addGlobalData("lessonPreview", lessonPreview);
+  eleventyConfig.addGlobalData("lessonPages", () => lessons.pages.flatMap(page =>
+    locales.map(language => ({ ...page, language }))));
+  eleventyConfig.addGlobalData("lessonSearchPages", () => locales.map(language => ({
+    path: language.prefix + "/sunday-school/search.json",
+    items: lessons.past.map(item => ({
+      id: item.id, date: item.date, title: pick(item.title, language.code),
+      speaker: pick(item.speaker, language.code), series: pick(item.series, language.code),
+      video: !!item.youtube_id, slides: !!item.slides, youtube_id: lessonPreview ? undefined : item.youtube_id,
+    })),
+  })));
   eleventyConfig.addGlobalData("sermonData", getSermons);
   eleventyConfig.addGlobalData("sermonArchiveManifest", () => ({
     version: 1, weeks: getArchiveWeeks().map(({ week }) => week),

@@ -1,5 +1,7 @@
 {#- Shared page frame: header, language switch, footer. Pages set `L` (language) and `pagePath` ("/" or "/teach/"). -#}
 {%- set L = sermonPreviewPage.language if sermonPreviewPage else (sermonArchivePage.language if sermonArchivePage else (sermonPage.language if sermonPage else (eventPage.language if eventPage else L))) -%}
+{%- if lessonPage %}{% set L = lessonPage.language %}{% endif -%}
+{%- set school = lessonUi[L.code] -%}
 {%- set sd = sermonPreviewPage.data if sermonPreviewPage else sermonData -%}
 {%- set sermonBase = L.prefix + sermonPreviewPage.prefix if sermonPreviewPage else L.prefix -%}
 {%- set u = ui[L.code] -%}
@@ -19,7 +21,7 @@
 <meta property="og:url" content="{{ (L.prefix + pagePath) | absoluteUrl(deployment.url) }}">
 <meta property="og:site_name" content="{{ site.name | t(L.code) }}">
 <meta name="twitter:card" content="summary">
-{% if notFound or sermonPreviewPage or (eventPage and eventPage.event.sample) %}<meta name="robots" content="noindex, nofollow">{% endif %}
+{% if notFound or sermonPreviewPage or (lessonPage and lessonPreview) or (eventPage and eventPage.event.sample) %}<meta name="robots" content="noindex, nofollow">{% endif %}
 {%- for l in langs %}
 <link rel="alternate" hreflang="{{ l.code }}" href="{{ (l.prefix + pagePath) | absoluteUrl(deployment.url) }}">
 {%- endfor %}
@@ -102,7 +104,7 @@
 </footer>
 <script src="/assets/site.js?v={{ assets.version }}"></script>
 {% if sermonPreviewEnabled %}<script src="/assets/sermon-preview.js?v={{ assets.version }}" defer></script>{% endif %}
-{% if sermonPage or sermonPreviewPage %}<script src="/assets/sermons.js?v={{ assets.version }}" defer></script>{% endif %}
-{% if sermonArchivePage.items.length or (sermonPreviewPage.view == 'archive' and sd.recent.length) %}<script src="/assets/sermon-search.js?v={{ assets.version }}" defer></script>{% endif %}
+{% if sermonPage or sermonPreviewPage or (lessonPage.lesson.youtube_id and not lessonPreview) %}<script src="/assets/sermons.js?v={{ assets.version }}" defer></script>{% endif %}
+{% if lessonPage.items.length or sermonArchivePage.items.length or (sermonPreviewPage.view == 'archive' and sd.recent.length) %}<script src="/assets/sermon-search.js?v={{ assets.version }}" defer></script>{% endif %}
 </body>
 </html>
