@@ -136,23 +136,26 @@ test("a sermon change can add 31 bulletin JPEGs but cannot change old files or e
   assert.throws(() => assertPublicationDiff(p, contract, { ...comparison, files: [...comparison.files, asset(0)] }));
 });
 
-test("lesson rehearsal uses the reviewed branch and only the lesson collection, with live dispatch denied", () => {
+test("lesson dispatch requires the trusted portal, lesson branch and only the lesson collection", () => {
   const lesson = { ...p, kind: "lesson" };
   assert.equal(Object.hasOwn(contract.kinds, "lesson"), false);
   assert.throws(() => publicationInput({ ...event, client_payload: lesson }, contract, repository));
-  const rehearsal = { ...contract, kinds: { lesson: lessonScope } };
+  const scoped = { ...contract, kinds: { ...contract.kinds, lesson: lessonScope } };
+  assert.equal(publicationInput({ ...event, client_payload: lesson }, scoped, repository), lesson);
+  assert.throws(() => publicationInput({ ...event, sender: {}, client_payload: lesson }, scoped, repository));
+  assert.throws(() => publicationInput({ ...event, client_payload: { ...lesson, kind: ["lesson"] } }, scoped, repository));
   const files = [{ filename: "content/sunday-school.yml", status: "modified" }];
-  assertPublicationDiff(lesson, rehearsal, { ...comparison, files });
-  assert.throws(() => assertPublicationDiff(lesson, rehearsal, comparison));
-  assert.throws(() => assertPublicationDiff(lesson, rehearsal, { ...comparison, files: [...files, ...comparison.files] }));
-  assert.throws(() => assertPublicationProvenance(lesson, rehearsal, repository, pull, commit, preview, checks));
+  assertPublicationDiff(lesson, scoped, { ...comparison, files });
+  assert.throws(() => assertPublicationDiff(lesson, scoped, comparison));
+  assert.throws(() => assertPublicationDiff(lesson, scoped, { ...comparison, files: [...files, ...comparison.files] }));
+  assert.throws(() => assertPublicationProvenance(lesson, scoped, repository, pull, commit, preview, checks));
   const lessonPull = { ...pull, head: { ...pull.head, ref: `content/lesson-${id}-r12` } };
-  assertPublicationProvenance(lesson, rehearsal, repository, lessonPull, commit, preview, checks);
-  assert.throws(() => assertPublicationProvenance(lesson, rehearsal, repository, lessonPull, commit, preview,
+  assertPublicationProvenance(lesson, scoped, repository, lessonPull, commit, preview, checks);
+  assert.throws(() => assertPublicationProvenance(lesson, scoped, repository, lessonPull, commit, preview,
     { total_count: 0, check_runs: [] }), /previewChecksFailed/);
 });
 
-test("lesson rehearsal allows one published append or in-place edit, preserving every other row", () => {
+test("lesson publication allows one published append or in-place edit, preserving every other row", () => {
   const first = { id: "l-123", title: { zh: "诗篇", en: "Psalms" }, speaker: { zh: "林", en: "Lin" },
     date: "2026-12-15", recording: "pending", slides_url: "https://docs.google.com/presentation/d/e/DEMO123/pub", published: true };
   const ready = { ...first, recording: "ready", youtube_id: "DEMO_L123xx" };
@@ -166,4 +169,18 @@ test("lesson rehearsal allows one published append or in-place edit, preserving 
     file(ready, second), file({ ...ready, unknown: true }), file({ ...first, published: false })]) {
     assert.throws(() => assertLessonUpdate(file(first), next));
   }
+});
+
+import { checkLessonTrees } from "../scripts/check-lesson-trees.mjs";
+test("lesson validation reads regular files at the approved revisions only", () => {
+  const item = { id: "l-a", title: { zh: "诗篇", en: "Psalms" }, speaker: { zh: "林", en: "Lin" },
+    date: "2026-12-15", recording: "ready", youtube_id: "DEMO_L184xx", published: true };
+  const git = ([command, ref]) => {
+    if (command === "ls-tree") return "100644 blob abc";
+    assert.ok([p.base, p.target].some(sha => ref === sha + ":content/sunday-school.yml"));
+    return JSON.stringify({ version: 1, items: ref.startsWith(p.base) ? [] : [item] });
+  };
+  assert.equal(checkLessonTrees(p, git), "l-a");
+  assert.throws(() => checkLessonTrees(p, () => "120000 blob abc"), /invalidLessonFile/);
+  assert.throws(() => checkLessonTrees({ ...p, base: "main" }, git), /invalidRevision/);
 });

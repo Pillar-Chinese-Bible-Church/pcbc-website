@@ -1,7 +1,7 @@
 # Publishing portal content
 
 The portal's explicit approval actions may merge and release reviewed
-event or sermon content. Code, layout, schema and other changes still use the manual **Publish
+event, lesson or sermon content. Code, layout, schema and other changes still use the manual **Publish
 website** workflow. Both workflows and scheduled expiry share the `publish` concurrency group and use
 the existing non-forced `scripts/publish.sh` promotion.
 
@@ -157,3 +157,15 @@ No credential is stored in this repository. If a marker or notification
 fails, inspect the next hourly worker run. Do not republish or resend to
 retry a notification. Bypassing the publishers leaves the scheduled check
 as the fallback. Content changes outside portal history still require review.
+
+## Adult Sunday School
+
+The portal and website share a separate [lesson scope](schemas/lesson-publishing.json)
+so an update does not invalidate the event or sermon contract. The same bot,
+preview checks, two-parent merge, ancestry, full diff, live and production marker
+requirements apply. Only a modification to `content/sunday-school.yml` is allowed.
+The validation job reads the two immutable Git trees and checks both collections.
+Exactly one published row may be appended or edited in place. Renames, private
+row edits, deletions and image changes fail. The promotion job rechecks provenance
+and the full diff for the same target. Release this infrastructure once through
+**Publish website** before deploying portal support.

@@ -39,6 +39,9 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - run: npm ci
+      - name: Require exactly one published lesson change in the approved trees
+        if: github.event.client_payload.kind == 'lesson'
+        run: node scripts/portal-publish.mjs lesson
       - name: Require all added bulletin images to appear in published content
         if: github.event.client_payload.kind == 'sermon'
         run: node scripts/check-bulletin-images.mjs

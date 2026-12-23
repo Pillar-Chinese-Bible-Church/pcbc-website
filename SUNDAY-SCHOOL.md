@@ -1,8 +1,7 @@
 # Adult Sunday School
 
 The website reads `content/sunday-school.yml` independently of sermons, bulletins
-and events. The local portal rehearsal models updates to this file by lesson ID. The current event publisher has no
-permission to publish lessons.
+and events. The portal publishes one reviewed lesson by immutable ID through its own branch scope.
 
 ## Version 1 contract
 
@@ -58,14 +57,13 @@ Browser tests build an isolated copy with synthetic content and mock external
 players. The public repository can expose draft source text even though drafts
 are absent from the built website. Keep private material out of the file.
 
-## Local portal rehearsal
+## Portal publication
 
-The portal and website rehearse lesson updates against fictional data. The
-[lesson policy](lib/lesson-publication.js) accepts a single published row
-replacement in place or one append. It validates the entire file on each side
-and rejects deletions, renames, edits to private rows and unrelated changes.
+IT editors save private drafts in Firestore. Creating a website preview puts
+the proposed lesson in a public GitHub branch. Review all three languages and
+approve the exact preview in the portal. The guarded publisher checks the
+website revision, merges, promotes and verifies the served revision automatically.
+See [publication and recovery](PORTAL-PUBLISHING.md). No manual website release
+is needed for normal lessons or recording updates.
 
-Run `node --test tests/portal-publication.test.js` to check the isolated
-scope against the same preview and full diff rules as the other publishers.
-The deployed contract excludes lessons. The rehearsal never sends a dispatch,
-writes content or changes how events and sermons are published.
+Run `node --test tests/portal-publication.test.js` to check the scoped policy.
