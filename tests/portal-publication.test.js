@@ -1,3 +1,4 @@
+import { assertLessonUpdate, lessonScope } from "../lib/lesson-publication.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, mkdtempSync, rmSync } from "node:fs";
@@ -133,4 +134,36 @@ test("a sermon change can add 31 bulletin JPEGs but cannot change old files or e
     assert.throws(() => check(files), /unreleasedWebsiteChanges/);
   }
   assert.throws(() => assertPublicationDiff(p, contract, { ...comparison, files: [...comparison.files, asset(0)] }));
+});
+
+test("lesson rehearsal uses the reviewed branch and only the lesson collection, with live dispatch denied", () => {
+  const lesson = { ...p, kind: "lesson" };
+  assert.equal(Object.hasOwn(contract.kinds, "lesson"), false);
+  assert.throws(() => publicationInput({ ...event, client_payload: lesson }, contract, repository));
+  const rehearsal = { ...contract, kinds: { lesson: lessonScope } };
+  const files = [{ filename: "content/sunday-school.yml", status: "modified" }];
+  assertPublicationDiff(lesson, rehearsal, { ...comparison, files });
+  assert.throws(() => assertPublicationDiff(lesson, rehearsal, comparison));
+  assert.throws(() => assertPublicationDiff(lesson, rehearsal, { ...comparison, files: [...files, ...comparison.files] }));
+  assert.throws(() => assertPublicationProvenance(lesson, rehearsal, repository, pull, commit, preview, checks));
+  const lessonPull = { ...pull, head: { ...pull.head, ref: `content/lesson-${id}-r12` } };
+  assertPublicationProvenance(lesson, rehearsal, repository, lessonPull, commit, preview, checks);
+  assert.throws(() => assertPublicationProvenance(lesson, rehearsal, repository, lessonPull, commit, preview,
+    { total_count: 0, check_runs: [] }), /previewChecksFailed/);
+});
+
+test("lesson rehearsal allows one published append or in-place edit, preserving every other row", () => {
+  const first = { id: "l-123", title: { zh: "诗篇", en: "Psalms" }, speaker: { zh: "林", en: "Lin" },
+    date: "2026-12-15", recording: "pending", slides_url: "https://docs.google.com/presentation/d/e/DEMO123/pub", published: true };
+  const ready = { ...first, recording: "ready", youtube_id: "DEMO_L123xx" };
+  const second = { ...first, id: "l-124" };
+  const draft = { ...second, published: false };
+  const file = (...items) => JSON.stringify({ version: 1, items });
+  assert.equal(assertLessonUpdate(file(first), file(first, second)), second.id);
+  assert.equal(assertLessonUpdate(file(first, second), file(ready, second)), first.id);
+  assert.throws(() => assertLessonUpdate(file(draft), file(second)));
+  for (const next of [file(), file(first), file(second), file(first, first), file(first, draft),
+    file(ready, second), file({ ...ready, unknown: true }), file({ ...first, published: false })]) {
+    assert.throws(() => assertLessonUpdate(file(first), next));
+  }
 });
