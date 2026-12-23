@@ -6,6 +6,8 @@ import { readYaml, assertLocalizedContent, assertInterfaceTranslations, isHttpsU
 import { eventData } from "../lib/events.js";
 import { gatheringTimePattern, gatheringWeekdays } from "../lib/gatherings.js";
 import { assertUpcomingSermonLimit, readSermons } from "../lib/sermons.js";
+import { readLessons } from "../lib/sunday-school.js";
+import lessonUi from "../src/_data/lessonUi.js";
 import sermonUi from "../src/_data/sermonUi.js";
 import ui from "../src/_data/ui.js";
 import contact from "../src/_data/contact.js";
@@ -77,6 +79,8 @@ export function validateContent() {
     assertLocalizedContent(value, name);
     inspect(value, name);
   }
+  readLessons();
+  assertInterfaceTranslations(lessonUi, "lessonUi");
   assertUpcomingSermonLimit(readSermons());
   assertInterfaceTranslations(sermonUi, "sermonUi");
   eventData({ items }, { CF_PAGES_BRANCH: "live" }); // Includes duplicates and interval checks, even for drafts.

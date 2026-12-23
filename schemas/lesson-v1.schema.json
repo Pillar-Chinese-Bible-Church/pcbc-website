@@ -1,0 +1,42 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "urn:pcbc:content:lesson:v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "date", "published", "title", "speaker", "recording"],
+  "properties": {
+    "id": {"type": "string", "maxLength": 80, "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"},
+    "date": {"type": "string", "format": "date"},
+    "published": {"type": "boolean"},
+    "title": {"$ref": "#/definitions/text"},
+    "speaker": {"$ref": "#/definitions/text"},
+    "series": {"$ref": "#/definitions/text"},
+    "recording": {"enum": ["pending", "ready", "unavailable"]},
+    "youtube_id": {"type": "string", "pattern": "^[A-Za-z0-9_-]{11}$"},
+    "slides_url": {
+      "type": "string", "maxLength": 2000,
+      "pattern": "^https://docs[.]google[.]com/presentation/d/e/[A-Za-z0-9_-]+/(?:pub|embed)(?:[?][A-Za-z0-9_.%=&-]+)?(?:#[A-Za-z0-9_.=-]+)?$"
+    }
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"recording": {"const": "ready"}}},
+      "then": {"required": ["youtube_id"]},
+      "else": {"not": {"required": ["youtube_id"]}}
+    },
+    {
+      "if": {"properties": {"published": {"const": true}}},
+      "then": {"anyOf": [{"required": ["slides_url"]}, {"required": ["youtube_id"]}]}
+    }
+  ],
+  "definitions": {
+    "text": {
+      "type": "object", "additionalProperties": false, "required": ["zh", "en"],
+      "properties": {
+        "zh": {"type": "string", "pattern": "\\S", "maxLength": 12000},
+        "en": {"type": "string", "pattern": "\\S", "maxLength": 12000},
+        "hant": {"type": "string", "pattern": "\\S", "maxLength": 12000}
+      }
+    }
+  }
+}
