@@ -1,4 +1,4 @@
-<div class="sermon-search" data-sermon-search="{{ sermonBase }}/sermons/" hidden>
+<div class="sermon-search" data-sermon-search="{{ sermonBase }}/{{ 'sunday-school' if lessonPage else 'sermons' }}/" hidden>
   <form role="search" aria-label="{{ s.search.label }}" class="sermon-search-form">
     <div class="sermon-search-field">
       <label for="sermon-query">{{ s.search.label }}</label>
@@ -16,11 +16,15 @@
   <div data-search-results></div>
   <button type="button" class="sermon-search-button" data-search-more hidden>{{ s.search.more }}</button>
   <template>
+    {% if lessonPage %}
+    {% include "sunday-school/search-result.njk" %}
+    {% else %}
     <article class="sermon-search-result">
       <p class="sermon-date"><time></time></p>
       <h3><a data-result-title></a></h3>
-      <p class="sermon-meta"><span data-result-speaker></span><span data-result-scripture> · <span></span></span></p>
+      <p class="sermon-meta"><span data-result-speaker></span><span data-result-topic> · <span></span></span></p>
       <a class="sermon-text-link" data-result-bulletin>{{ s.readBulletin }}</a>
     </article>
+    {% endif %}
   </template>
 </div>

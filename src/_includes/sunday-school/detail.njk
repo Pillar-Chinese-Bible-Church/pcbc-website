@@ -1,0 +1,37 @@
+<div class="wrap lesson-detail">
+  <a class="sermon-text-link sermon-back" href="{{ L.prefix }}{{ e.back }}"><span aria-hidden="true">← &nbsp;</span>{{ s.back }}</a>
+  <div class="lesson-media">
+    {% if e.youtube_id %}
+    <section id="recording">
+      <div class="lesson-tools">
+        <h2>{{ s.recording }}</h2>
+        {% if not lessonPreview %}<a class="sermon-text-link" href="https://www.youtube.com/watch?v={{ e.youtube_id }}" target="_blank" rel="noopener"><span aria-hidden="true">↗ </span>{{ s.youtube }}</a>{% endif %}
+      </div>
+      {% if lessonPreview %}
+        {% include "sunday-school/thumbnail.njk" %}
+      {% else %}
+      <div class="sermon-video" data-sermon-video data-video-id="{{ e.youtube_id }}" data-video-title="{{ e.title | t(L.code) }}">
+        <button type="button" data-video-load aria-label="{{ s.play }}: {{ e.title | t(L.code) }}" hidden>{% include "sunday-school/thumbnail.njk" %}</button>
+      </div>
+      <p class="sermon-status">{{ s.playNote }}</p>
+      {% endif %}
+    </section>
+    {% endif %}
+    {% if e.slides %}
+    <section id="slides">
+      {% include "sunday-school/status.njk" %}
+      <div class="lesson-tools">
+        <h2>{{ s.slides }}</h2>
+        <a class="sermon-text-link" href="{{ e.slides.open }}" target="_blank" rel="noopener noreferrer"><span aria-hidden="true">↗ </span>{{ s.open }}</a>
+      </div>
+      <iframe title="{{ s.slides }} · {{ e.title | t(L.code) }}" src="{{ e.slides.embed }}" allowfullscreen></iframe>
+    </section>
+    {% endif %}
+  </div>
+  {% if lessonPage.newer or lessonPage.older %}
+  <nav class="sermon-neighbors" aria-label="{{ s.title }}">
+    {% if lessonPage.newer %}<a class="sermon-text-link" rel="prev" href="{{ L.prefix }}{{ lessonPage.newer.path }}"><span aria-hidden="true">‹ &nbsp;</span>{{ s.newer }}</a>{% endif %}
+    {% if lessonPage.older %}<a class="sermon-text-link" rel="next" href="{{ L.prefix }}{{ lessonPage.older.path }}">{{ s.older }}<span aria-hidden="true"> &nbsp;›</span></a>{% endif %}
+  </nav>
+  {% endif %}
+</div>

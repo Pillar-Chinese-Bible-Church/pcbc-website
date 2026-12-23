@@ -8,6 +8,11 @@ eleventyExcludeFromCollections: true
   {%- for path in ["/", "/about/", "/teach/", "/contact/", "/giving/", "/sermons/", "/bulletin/"] %}
   <url><loc>{{ (locale.prefix + path) | absoluteUrl(deployment.url) }}</loc></url>
   {%- endfor %}
+  {%- if not lessonPreview %}
+  {%- for entry in lessonPages %}{% if entry.language.code == locale.code %}
+  <url><loc>{{ (locale.prefix + entry.path) | absoluteUrl(deployment.url) }}</loc></url>
+  {% endif %}{%- endfor %}
+  {%- endif %}
   {%- for archive in sermonArchivePages %}{% if not archive.prefix and archive.language.code == locale.code and archive.number > 1 %}
   <url><loc>{{ (locale.prefix + archive.path) | absoluteUrl(deployment.url) }}</loc></url>
   {% endif %}{%- endfor %}

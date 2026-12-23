@@ -124,3 +124,17 @@ test("short bulletins fill tall screens and the footer follows longer content", 
   await page.emulateMedia({ media: "print" });
   await expect(page.locator("footer")).toBeHidden();
 });
+
+test("expanding Sunday Resources keeps the other mobile links tappable", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(origin + "/en/sunday-school/");
+  await page.locator("#menuBtn").tap();
+  await page.locator(".resources summary").tap();
+  await expect(page.locator(".resources a").first()).toBeVisible();
+  await page.locator('#nav a[href="/en/about/"]').tap();
+  await expect(page).toHaveURL(origin + "/en/about/");
+  await page.locator("#menuBtn").click();
+  await page.locator(".resources summary").click();
+  await page.locator('#nav [data-lang="zh-Hant"]').click();
+  await expect(page).toHaveURL(origin + "/zh-hant/about/");
+});

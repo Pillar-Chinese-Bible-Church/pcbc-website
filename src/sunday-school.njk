@@ -1,0 +1,31 @@
+---
+pagination:
+  data: lessonPages
+  size: 1
+  alias: lessonPage
+permalink: "{{ lessonPage.language.prefix }}{{ lessonPage.path }}index.html"
+layout: base.njk
+eleventyComputed:
+  pagePath: "{{ lessonPage.path }}"
+  pageTitle: "{% if lessonPage.lesson %}{{ lessonPage.lesson.title | t(lessonPage.language.code) | safe }} · {% endif %}{{ lessonUi[lessonPage.language.code].title }} · {{ site.name | t(lessonPage.language.code) | safe }}"
+  pageDescription: "{% if lessonPage.lesson %}{{ lessonPage.lesson.date }} · {{ lessonPage.lesson.speaker | t(lessonPage.language.code) | safe }} · {{ lessonPage.lesson.title | t(lessonPage.language.code) | safe }}{% else %}{{ lessonUi[lessonPage.language.code].intro }}{% endif %}"
+---
+{% set L = lessonPage.language %}
+{% set s = lessonUi[L.code] %}
+{% set e = lessonPage.lesson %}
+<main class="school" id="main">
+  {% if lessonPreview %}<p class="wrap sample-label">{{ s.preview }}</p>{% endif %}
+  <section class="page-heading"><div class="wrap">
+    {% if e %}
+    <h1>{{ e.title | t(L.code) }}</h1>
+    <p><time datetime="{{ e.date }}">{{ e.date | sermonDate(L.code) }}</time><br>{% include "sunday-school/byline.njk" %}</p>
+    {% else %}
+    <h1>{{ s.title }}</h1>
+    {% endif %}
+  </div></section>
+  {% if e %}
+    {% include "sunday-school/detail.njk" %}
+  {% else %}
+    {% include "sunday-school/archive.njk" %}
+  {% endif %}
+</main>

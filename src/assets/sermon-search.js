@@ -20,7 +20,8 @@ async function initializeSearch(search) {
   const speakers = new Map();
   for (const entry of entries) {
     entry.speakerKey = normalize(entry.speaker);
-    entry.keywords = normalize(`${entry.title} ${entry.speaker} ${entry.scripture}`);
+    entry.topic = entry.series ?? entry.scripture ?? "";
+    entry.keywords = normalize(`${entry.title} ${entry.speaker} ${entry.topic}`);
     if (!speakers.has(entry.speakerKey)) speakers.set(entry.speakerKey, entry.speaker.trim());
   }
 
@@ -43,11 +44,35 @@ async function initializeSearch(search) {
     speaker.append(option);
   }
 
+  function renderLesson(row, entry, url) {
+    const art = row.querySelector("[data-result-art]");
+    art.href = url;
+    art.setAttribute("aria-label", entry.title);
+    art.querySelector("strong").textContent = entry.title;
+    if (entry.series) art.querySelector("small").textContent = entry.series;
+    else art.querySelector("small").remove();
+    const play = art.querySelector(".sermon-play");
+    if (!entry.video) play.remove();
+    else if (/^[A-Za-z0-9_-]{11}$/.test(entry.youtube_id || "")) {
+      const thumbnail = new Image();
+      thumbnail.alt = "";
+      thumbnail.loading = "lazy";
+      thumbnail.src = `https://i.ytimg.com/vi/${entry.youtube_id}/hqdefault.jpg`;
+      play.before(thumbnail);
+    }
+    const video = row.querySelector("[data-result-video]");
+    const slides = row.querySelector("[data-result-slides]");
+    video.hidden = !entry.video;
+    slides.hidden = !entry.slides;
+    if (entry.video) video.href = url + "#recording";
+    if (entry.slides) slides.href = url + "#slides";
+  }
+
   function appendResults() {
     const offset = results.childElementCount;
     for (const entry of matches.slice(offset, offset + pageSize)) {
       const row = template.content.cloneNode(true);
-      const url = `${base}${entry.date}/`;
+      const url = `${base}${entry.id ?? entry.date}/`;
       const date = row.querySelector("time");
       date.dateTime = entry.date;
       date.textContent = dateFormat.format(new Date(`${entry.date}T00:00:00Z`));
@@ -55,12 +80,16 @@ async function initializeSearch(search) {
       title.href = url;
       title.textContent = entry.title;
       row.querySelector("[data-result-speaker]").textContent = entry.speaker;
-      const scripture = row.querySelector("[data-result-scripture]");
-      scripture.hidden = !entry.scripture;
-      scripture.firstElementChild.textContent = entry.scripture;
+      const topic = row.querySelector("[data-result-topic]");
+      topic.hidden = !entry.topic;
+      topic.firstElementChild.textContent = entry.topic;
       const bulletin = row.querySelector("[data-result-bulletin]");
-      bulletin.hidden = !entry.bulletin;
-      if (entry.bulletin) bulletin.href = `${url}bulletin/`;
+      if (bulletin) {
+        bulletin.hidden = !entry.bulletin;
+        if (entry.bulletin) bulletin.href = `${url}bulletin/`;
+      } else {
+        renderLesson(row, entry, url);
+      }
       results.append(row);
     }
     more.hidden = results.childElementCount >= matches.length;

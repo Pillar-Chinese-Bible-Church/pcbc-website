@@ -1,0 +1,9 @@
+---
+pagination:
+  data: lessonSearchPages
+  size: 1
+  alias: lessonSearchPage
+permalink: "{{ lessonSearchPage.path }}"
+eleventyExcludeFromCollections: true
+---
+{{ lessonSearchPage.items | json | safe }}
