@@ -14,6 +14,7 @@ const languageScript = env.renderString(languageTemplate, { langs: locales });
 function redirect({ pathname = "/", languages = ["en-US"], saved, blocked = false, search = "", hash = "", userAgent = "Browser" } = {}) {
   let result;
   vm.runInNewContext(languageScript, {
+    URLSearchParams,
     navigator: { languages, userAgent },
     localStorage: { getItem: () => { if (blocked) throw new Error("blocked"); return saved; } },
     history: { replaceState: (_, __, value) => { result = "clean:" + value; } },
@@ -21,8 +22,8 @@ function redirect({ pathname = "/", languages = ["en-US"], saved, blocked = fals
   });
   return result;
 }
-test("explicit language and deep links survive first visits, saved preferences and blocked storage", () => {
-  for (const pathname of ["/en/giving/", "/zh-hant/contact/", "/giving/", "/events/shared-event/"]) {
+test("explicit language links and non-page URLs keep their destinations", () => {
+  for (const pathname of ["/en/giving/", "/zh-hant/contact/", "/api/contact", "/assets/test/", "/_preview/sermons/", "//example.org/"]) {
     for (const blocked of [true, false]) assert.equal(redirect({ pathname, languages: ["zh-TW"], saved: "en", blocked }), undefined);
   }
   assert.equal(redirect({ languages: ["zh-TW"], search: "?topic=visit", hash: "#sunday" }), "/zh-hant/?topic=visit#sunday");
@@ -33,6 +34,19 @@ test("explicit language and deep links survive first visits, saved preferences a
   assert.equal(redirect({ languages: ["en"], userAgent: "Googlebot" }), undefined);
 });
 
+test("unprefixed QR links keep the path, service date, query and anchor in the preferred language", () => {
+  for (const pathname of ["/giving/", "/contact/", "/about/", "/teach/", "/events/shared-event/",
+    "/sermons/page/2/", "/sermons/2026-12-20/", "/sermons/2026-12-20/bulletin/"]) {
+    const link = { pathname, search: "?topic=visit", hash: "#main" };
+    assert.equal(redirect(link), "/en" + pathname + "?topic=visit#main");
+    assert.equal(redirect({ ...link, languages: ["fr", "zh-TW"] }), "/zh-hant" + pathname + "?topic=visit#main");
+    assert.equal(redirect({ ...link, saved: "zh-Hans" }), undefined);
+    assert.equal(redirect({ ...link, saved: "zh-Hant" }), "/zh-hant" + pathname + "?topic=visit#main");
+    assert.equal(redirect({ ...link, blocked: true, search: "?topic=visit&lang=zh-Hans" }), undefined);
+    assert.equal(redirect({ ...link, userAgent: "Googlebot" }), undefined);
+  }
+});
+
 test("weekly scans honor saved choices and leave a shareable dated URL", () => {
   const dated = "/sermons/2026-12-20/bulletin/";
   const scan = { pathname: "/en" + dated, search: "?lang=auto", hash: "#main" };
@@ -40,7 +54,7 @@ test("weekly scans honor saved choices and leave a shareable dated URL", () => {
   assert.equal(redirect({ ...scan, saved: "zh-Hans" }), dated + "#main");
   assert.equal(redirect({ ...scan, blocked: true, languages: ["zh-MO"] }), "/zh-hant" + dated + "#main");
   assert.equal(redirect(scan), "clean:/en" + dated + "#main");
-  for (const prefix of ["", "/en", "/zh-hant"]) {
+  for (const prefix of ["/en", "/zh-hant"]) {
     assert.equal(redirect({ pathname: prefix + dated, saved: "zh-Hant" }), undefined);
   }
   assert.equal(redirect({ pathname: "/bulletin/", saved: "zh-Hant" }), "/zh-hant/bulletin/");

@@ -144,7 +144,15 @@
 
   document.querySelectorAll("[data-lang]").forEach(function (a) {
     a.addEventListener("click", function () {
-      try { localStorage.setItem("pcbc-lang", a.dataset.lang); } catch (e) {}
+      try { localStorage.setItem("pcbc-lang", a.dataset.lang); } catch (e) {
+        // Simplified Chinese shares its path with automatic selection. Let the
+        // manual choice win on this visit even when the browser blocks storage.
+        if (a.dataset.lang === "zh-Hans") {
+          var url = new URL(a.href);
+          url.searchParams.set("lang", "zh-Hans");
+          a.href = url.href;
+        }
+      }
     });
   });
 })();

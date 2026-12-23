@@ -103,6 +103,14 @@ test("the printed link negotiates language without overriding explicit editions 
   }
 });
 
+test("an explicit Simplified Chinese selection works even with storage blocked", async () => {
+  const ctx = context("/bulletin/?lang=zh-Hans", { dates: ["2026-11-29"] });
+  ctx.request.headers.set("Accept-Language", "en-US");
+  ctx.request.headers.set("Accept", "text/html");
+  const response = await weeklyBulletin(ctx, monday);
+  assert.equal(response.headers.get("Location"), "/sermons/2026-11-29/bulletin/?lang=zh-Hans");
+});
+
 test("only future bulletins available renders the localized empty state", async t => {
   const original = globalThis.HTMLRewriter;
   globalThis.HTMLRewriter = Rewriter;

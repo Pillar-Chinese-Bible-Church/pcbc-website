@@ -9,6 +9,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+{% if not notFound and not sermonPreviewPage and (L.prefix == "" or sermonPage.view == "bulletin") %}<script src="/assets/lang.js?v={{ assets.version }}"></script>{% endif %}
 <title>{{ pageTitle }}</title>
 <meta name="description" content="{{ pageDescription }}">
 <link rel="canonical" href="{{ (L.prefix + pagePath) | absoluteUrl(deployment.url) }}">
@@ -29,7 +30,6 @@
 {% set fontWeights = '300;400;500;600' if L.code == 'en' else '300..600' %}
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family={{ L.font }}:wght@{{ fontWeights }}&amp;display=swap">
 <link rel="stylesheet" href="/assets/site.css?v={{ assets.version }}">
-{% if not sermonPreviewPage and ((L.prefix == "" and (pagePath == "/" or pagePath == "/bulletin/")) or sermonPage.view == "bulletin") %}<script src="/assets/lang.js?v={{ assets.version }}"></script>{% endif %}
 </head>
 <body>
 {% if sermonPreviewEnabled %}

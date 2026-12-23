@@ -40,6 +40,29 @@ test("mobile navigation, photo dialog, focus, and language switching", async ({ 
   await expect(page).toHaveURL(origin + "/zh-hant/");
 });
 
+test("a shared link follows the phone language and remembers a manual switch", async ({ page }) => {
+  await page.goto(origin + "/about/?from=qr#main", { waitUntil: "commit" });
+  await expect(page).toHaveURL(origin + "/en/about/?from=qr#main");
+  await page.locator("#menuBtn").click();
+  await page.locator('#nav [data-lang="zh-Hans"]').click();
+  await expect(page).toHaveURL(origin + "/about/");
+  await page.goto(origin + "/teach/");
+  await expect(page.locator("html")).toHaveAttribute("lang", "zh-Hans");
+  await page.goto(origin + "/en/teach/");
+  await expect(page.locator("html")).toHaveAttribute("lang", "en");
+});
+
+test("the Simplified Chinese menu link works without local storage", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, "localStorage", { get() { throw new Error("blocked"); } });
+  });
+  await page.goto(origin + "/en/about/");
+  await page.locator("#menuBtn").click();
+  await page.locator('#nav [data-lang="zh-Hans"]').click();
+  await expect(page).toHaveURL(origin + "/about/?lang=zh-Hans");
+  await expect(page.locator("html")).toHaveAttribute("lang", "zh-Hans");
+});
+
 test("contact renders an accepted submission using mocked Turnstile and delivery", async ({ page }) => {
   await page.route("https://challenges.cloudflare.com/turnstile/v0/api.js**", route =>
     route.fulfill({

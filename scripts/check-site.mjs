@@ -78,8 +78,8 @@ export function checkSite(directory = "_site", production = false) {
       const target = new URL(element.getAttribute("src") || element.getAttribute("href"), pageUrl);
       assert.match(target.searchParams.get("v") || "", /^[a-f0-9]{16}$/, `${relative}: unversioned asset ${target.pathname}`);
     }
-    const languageEntry = relative === "index.html" || relative === "bulletin/index.html" ||
-      /^(?:en\/|zh-hant\/)?sermons\/\d{4}-\d{2}-\d{2}\/bulletin\/index\.html$/.test(relative);
+    const languageEntry = !relative.includes("_preview/") && !relative.endsWith("404.html") &&
+      (document.documentElement.lang === "zh-Hans" || /sermons\/\d{4}-\d{2}-\d{2}\/bulletin\/index\.html$/.test(relative));
     assert.equal(!!languageScript, languageEntry, `${relative}: unexpected language script configuration`);
     const ids = [...document.querySelectorAll("[id]")].map(element => element.id);
     assert.equal(new Set(ids).size, ids.length, `${relative}: duplicate IDs`);

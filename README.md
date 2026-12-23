@@ -175,13 +175,16 @@ too, or editors won't see it.
 
 ## Languages
 
-**Homepage and weekly bulletin.** The bare homepage and `/bulletin` use the same language preference.
-`src/lang.njk` generates `/assets/lang.js`. On a first visit it uses the browser's preferred language.
-zh-TW / zh-HK / zh-MO / zh-Hant → 繁體, any other Chinese → 简体, everything else → English.
-User agents matching the script's bot/crawler pattern are not redirected; explicit language URLs are never redirected.
+**Shared links and QR codes.** Use the address without a language prefix for a mixed audience.
+The shared layout loads `/assets/lang.js` on unprefixed public pages, including event details,
+sermons and dated bulletins. It keeps the path, query and anchor while choosing the language.
+The visitor's saved 简 / 繁 / EN selection takes priority. Otherwise the first supported browser
+language wins. Chinese tagged Hant, TW, HK or MO opens 繁體, other Chinese opens 简体,
+and English is the fallback. Public pages need JavaScript for this automatic selection.
 
-**After that.** The 简 / 繁 / EN links in the menu save the visitor's choice in their browser. Someone who
-chose 繁 or EN and types the bare address is taken to that language. A link to a specific page always opens as shared.
+**Share a specific language.** Use `/en/` or `/zh-hant/` before the page path, or append
+`?lang=zh-Hans` to the unprefixed URL for Simplified Chinese. Crawlers keep the original URL.
+This applies to the church website. External forms and other services handle their own languages.
 
 **Traditional Chinese.** When a `hant` box is empty, the build converts the `zh` text with
 [OpenCC](https://github.com/nk2028/opencc-js) using Taiwan characters (`cn` → `tw`). The phrase-level mode isn't used,
@@ -571,7 +574,7 @@ The real collection starts empty in `content/sermons.yml`. Each Sunday has one s
   on reusable QR signs. The server uses Accept-Language for the first dated
   response. For browser visits from this link it adds a temporary `?lang=auto`
   marker so the homepage script can apply the saved choice and clear the marker.
-  Share the resulting dated URL to keep a specific service and language.
+  Share a dated URL to keep a specific service. Unprefixed dated links also adapt to the reader.
   The `/en/bulletin/` and `/zh-hant/bulletin/` shortcuts always keep their language.
 - All routes have `/zh-hant/` and `/en/` equivalents. Traditional Chinese uses the
   existing OpenCC fallback. Website language does not change the recorded audio.
