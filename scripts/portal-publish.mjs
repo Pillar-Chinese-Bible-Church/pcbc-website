@@ -3,6 +3,9 @@ import { pathToFileURL } from "node:url";
 import { publicationInput, assertPublicationProvenance, assertPublicationDiff } from "../lib/portal-publication.js";
 
 const contract = JSON.parse(readFileSync(new URL("../schemas/portal-publishing.json", import.meta.url), "utf8"));
+// Add the lesson scope separately so older portals can still verify the
+// unchanged event and sermon contract while the two services roll out.
+contract.kinds.lesson = JSON.parse(readFileSync(new URL("../schemas/lesson-publishing.json", import.meta.url), "utf8"));
 export const writeOutput = (file, key, value) => appendFileSync(file, `${key}=${value}\n`);
 const output = (key, value) => writeOutput(process.env.GITHUB_OUTPUT, key, value);
 async function api(method, path, body) {
@@ -42,9 +45,15 @@ async function main() {
     });
     return;
   }
-  if (!["plan", "verify"].includes(mode)) throw new Error("Invalid publication command");
+  if (!["plan", "verify", "lesson"].includes(mode)) throw new Error("Invalid publication command");
   const event = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, "utf8"));
   const p = publicationInput(event, contract, process.env.GITHUB_REPOSITORY);
+  if (mode === "lesson") {
+    if (p.kind !== "lesson") throw new Error("invalidPublication");
+    const { checkLessonTrees } = await import("./check-lesson-trees.mjs");
+    checkLessonTrees(p);
+    return;
+  }
   if (mode === "plan") {
     const check = await api("POST", "check-runs", { name: contract.checkName, head_sha: p.target,
       external_id: p.id, status: "in_progress",

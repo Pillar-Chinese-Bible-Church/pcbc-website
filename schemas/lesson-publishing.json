@@ -1,0 +1,6 @@
+{
+  "enabled": true,
+  "collection": "content/sunday-school.yml",
+  "branchPrefix": "content/lesson-",
+  "images": false
+}
