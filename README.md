@@ -175,7 +175,8 @@ too, or editors won't see it.
 
 ## Languages
 
-**First visit to `/`.** `src/lang.njk` generates `/assets/lang.js`, loaded only on the default homepage. It sends visitors to the language their browser prefers:
+**Homepage and weekly bulletin.** The bare homepage and `/bulletin` use the same language preference.
+`src/lang.njk` generates `/assets/lang.js`. On a first visit it uses the browser's preferred language.
 zh-TW / zh-HK / zh-MO / zh-Hant → 繁體, any other Chinese → 简体, everything else → English.
 User agents matching the script's bot/crawler pattern are not redirected; explicit language URLs are never redirected.
 
@@ -566,8 +567,12 @@ The real collection starts empty in `content/sermons.yml`. Each Sunday has one s
   `America/Los_Angeles`. Last Sunday’s bulletin stays available while the
   next one is being prepared. A bulletin published several weeks ahead
   becomes eligible at midnight on the Monday of its week. When no bulletin
-  qualifies, the page shows “not published yet.” Use `/bulletin/` for the
-  reusable QR code and the dated link for a specific service.
+  qualifies, the page shows “not published yet.” Print `https://pillarcbc.org/bulletin`
+  on reusable QR signs. The server uses Accept-Language for the first dated
+  response. For browser visits from this link it adds a temporary `?lang=auto`
+  marker so the homepage script can apply the saved choice and clear the marker.
+  Share the resulting dated URL to keep a specific service and language.
+  The `/en/bulletin/` and `/zh-hant/bulletin/` shortcuts always keep their language.
 - All routes have `/zh-hant/` and `/en/` equivalents. Traditional Chinese uses the
   existing OpenCC fallback. Website language does not change the recorded audio.
 - The always-visible Sermons navigation replaces the previous Sunday anchor

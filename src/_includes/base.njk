@@ -29,7 +29,7 @@
 {% set fontWeights = '300;400;500;600' if L.code == 'en' else '300..600' %}
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family={{ L.font }}:wght@{{ fontWeights }}&amp;display=swap">
 <link rel="stylesheet" href="/assets/site.css?v={{ assets.version }}">
-{% if L.prefix == "" and pagePath == "/" and not sermonPreviewPage %}<script src="/assets/lang.js?v={{ assets.version }}"></script>{% endif %}
+{% if not sermonPreviewPage and ((L.prefix == "" and (pagePath == "/" or pagePath == "/bulletin/")) or sermonPage.view == "bulletin") %}<script src="/assets/lang.js?v={{ assets.version }}"></script>{% endif %}
 </head>
 <body>
 {% if sermonPreviewEnabled %}

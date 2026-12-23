@@ -4,7 +4,11 @@ eleventyExcludeFromCollections: true
 ---
 // Generated from the shared locale configuration. Explicit page URLs always win.
 (function () {
-  if (location.pathname !== "/" || /bot|crawl|spider|slurp/i.test(navigator.userAgent)) return;
+  var path = location.pathname;
+  var weekly = /^\/bulletin(?:\/|\/index\.html)?$/.test(path);
+  var dated = location.search === "?lang=auto" &&
+    /^(?:\/en|\/zh-hant)?(\/sermons\/\d{4}-\d{2}-\d{2}\/bulletin\/)$/.exec(path);
+  if ((path !== "/" && !weekly && !dated) || /bot|crawl|spider|slurp/i.test(navigator.userAgent)) return;
   var locales = {{ langs | json | safe }};
   var saved;
   try { saved = localStorage.getItem("pcbc-lang"); } catch (e) {}
@@ -19,5 +23,13 @@ eleventyExcludeFromCollections: true
     }
     want = locales.find(function (locale) { return locale.code === code; });
   }
-  if (want && want.prefix) location.replace(want.prefix + "/" + location.search + location.hash);
+  if (!want) return;
+  if (dated) {
+    // Drop the entry marker so copying the address shares this exact edition.
+    var target = want.prefix + dated[1];
+    if (target !== path) location.replace(target + location.hash);
+    else history.replaceState(history.state, "", path + location.hash);
+  } else if (want.prefix) {
+    location.replace(want.prefix + (weekly ? "/bulletin/" : "/") + location.search + location.hash);
+  }
 })();
