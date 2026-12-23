@@ -553,6 +553,11 @@ honeypot is also hidden in HTML, and a stalled Turnstile load shows the direct-e
 fallback after 15 seconds instead of leaving the form on Preparing indefinitely.
 
 
+## Adult Sunday School
+
+See [the lesson contract and local preview](SUNDAY-SCHOOL.md) for
+`content/sunday-school.yml`, slides, recordings and portal handoff.
+
 ## Sunday sermons and text bulletins
 
 The real collection starts empty in `content/sermons.yml`. Each Sunday has one stable
