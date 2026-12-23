@@ -79,6 +79,30 @@ test("exact-week bulletin redirects in each language and for slash/index aliases
   }
 });
 
+test("the printed link negotiates language without overriding explicit editions or changing the week", async () => {
+  for (const [path, languages, target, agent = "Phone"] of [
+    ["/bulletin", "en-US", "/en"],
+    ["/bulletin/", "zh-CN,en;q=0.7", ""],
+    ["/bulletin/index.html", "en;q=0.5, zh-HK;q=0.9", "/zh-hant"],
+    ["/bulletin", "zh-TW;q=0,fr", "/en"],
+    ["/bulletin", "zh-Hant", "/zh-hant"],
+    ["/en/bulletin/", "zh-TW", "/en"],
+    ["/zh-hant/bulletin", "en-US", "/zh-hant"],
+    ["/bulletin", "en-US", "", "Googlebot"],
+  ]) {
+    const ctx = context(path, { dates: ["2026-11-29", "2026-12-06"] });
+    ctx.request.headers.set("Accept-Language", languages);
+    ctx.request.headers.set("User-Agent", agent);
+    for (const accept of ["*/*", "text/html,application/xhtml+xml"]) {
+      ctx.request.headers.set("Accept", accept);
+      const response = await weeklyBulletin(ctx, monday);
+      const auto = accept !== "*/*" && path.startsWith("/bulletin") && agent === "Phone";
+      assert.equal(response.headers.get("Location"), target + "/sermons/2026-11-29/bulletin/" + (auto ? "?lang=auto" : ""));
+      uncached(response);
+    }
+  }
+});
+
 test("only future bulletins available renders the localized empty state", async t => {
   const original = globalThis.HTMLRewriter;
   globalThis.HTMLRewriter = Rewriter;
