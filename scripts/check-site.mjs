@@ -20,6 +20,12 @@ export function checkSite(directory = "_site", production = false) {
     assert.equal(document?.documentElement.lang, locale.code, `${file}: localized 404 is missing`);
     assert.equal(document.querySelector('meta[name="robots"]')?.content, "noindex, nofollow", `${file}: 404 should be excluded from indexing`);
   }
+  const redirects = fs.readFileSync(path.join(root, "_redirects"), "utf8").trim().split(/\r?\n/);
+  for (const route of ["/captions", "/captions/"]) {
+    const rule = redirects.map(line => line.trim().split(/\s+/)).find(([from]) => from === route);
+    assert.deepEqual(rule, [route, "https://pcbc-translation-963250673044.us-west1.run.app/", "302"],
+      `${route} must open the guest caption page`);
+  }
   const headers = fs.readFileSync(path.join(root, "_headers"), "utf8");
   for (const [name, value] of Object.entries(documentHeaders)) {
     assert.ok(headers.includes(`  ${name}: ${value}\n`), `Missing generated header ${name}`);
