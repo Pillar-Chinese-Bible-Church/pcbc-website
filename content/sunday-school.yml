@@ -1,2 +1,17 @@
 version: 1
-items: []
+items:
+  - id: l-022098c1ed5580637e33
+    published: true
+    date: 2026-12-20
+    title:
+      zh: 教会论1
+      en: The Doctrine of the Church, Part 1
+    speaker:
+      zh: 杨东牧师
+      en: Bill Yang
+    series:
+      zh: 教会论
+      en: The Doctrine of the Church
+    recording: ready
+    slides_url: https://docs.google.com/presentation/d/e/2PACX-1vRcKHo2teOEzHidSOYibRvcGkc5Nlc1T83NWh4Mc5RHJcj8vsjVng2Ki8VM95MQ5fIl40VQ8FtLeUvk/pub?start=false&loop=false&delayms=3000
+    youtube_id: 3hAxmgJm9Vg
