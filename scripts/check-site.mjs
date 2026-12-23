@@ -64,6 +64,9 @@ export function checkSite(directory = "_site", production = false) {
     assert.ok(sermonNavigation, `${relative}: sermon navigation must remain visible even without content`);
     assert.equal(document.querySelector('#nav a[data-nav-section="sunday"]'), null, `${relative}: sermon navigation replaces the Sunday anchor tab`);
     if (relative.endsWith("sermons/index.html") || /sermons\/page\/\d+\/index.html$/.test(relative) || relative.endsWith("bulletin/index.html")) assert.equal(sermonNavigation.getAttribute("aria-current"), "page", `${relative}: sermon navigation should be active`);
+    const resources = document.querySelectorAll("#nav .resources a");
+    assert.equal(resources[0], sermonNavigation, `${relative}: worship must be first`);
+    assert.ok(resources[1]?.getAttribute("href").endsWith("/sunday-school/"), `${relative}: school navigation missing`);
     const archivePagination = document.querySelector(".sermon-pagination");
     if (archivePagination) {
       assert.ok(document.getElementById(relative.includes("sunday-school/") ? "past-lessons" : "past-sermons"), `${relative}: pagination needs a history anchor`);

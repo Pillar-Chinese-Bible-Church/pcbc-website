@@ -2,8 +2,19 @@
   var nav = document.getElementById("nav");
   var btn = document.getElementById("menuBtn");
   if (nav && btn) {
+    var resources = nav.querySelector(".resources");
+    function dismissResources(event) {
+      if (resources && !resources.contains(event.target)) resources.open = false;
+    }
+    document.addEventListener("click", dismissResources);
+    document.addEventListener("focusin", function (event) {
+      // Collapsing an in-flow mobile submenu on focus moves the tapped link before click.
+      if (nav.classList.contains("open") && nav.contains(event.target)) return;
+      dismissResources(event);
+    });
     // Enhance only after the handler exists: navigation remains usable without JavaScript.
     function setOpen(open) {
+      if (!open && resources) resources.open = false;
       nav.classList.toggle("open", open);
       btn.setAttribute("aria-expanded", String(open));
       btn.setAttribute("aria-label", open ? btn.dataset.open : btn.dataset.closed);
@@ -11,7 +22,14 @@
     btn.addEventListener("click", function () { setOpen(!nav.classList.contains("open")); });
     nav.addEventListener("click", function (e) { if (e.target.closest("a")) setOpen(false); });
     document.addEventListener("keydown", function (e) {
-      if (e.key === "Escape" && nav.classList.contains("open")) { setOpen(false); btn.focus(); }
+      if (e.key !== "Escape") return;
+      if (resources && resources.open) {
+        resources.open = false;
+        resources.querySelector("summary").focus();
+      } else if (nav.classList.contains("open")) {
+        setOpen(false);
+        btn.focus();
+      }
     });
     var sectionLinks = nav.querySelectorAll("[data-nav-section]");
     if (sectionLinks.length) {
