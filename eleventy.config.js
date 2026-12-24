@@ -2,6 +2,7 @@ import fs from "node:fs";
 import * as yaml from "js-yaml";
 import * as OpenCC from "opencc-js";
 import { eleventyImageTransformPlugin } from "@11ty/eleventy-img";
+import { eventDetails } from "./lib/event-details.js";
 import { eventCalendar } from "./lib/event-calendar.js";
 import { eventData, formatEventDate } from "./lib/events.js";
 import { weeklySchedule } from "./lib/gatherings.js";
@@ -128,6 +129,8 @@ export default function (eleventyConfig) {
   eleventyConfig.addFilter("hant", (s) => toHant(s || ""));
   eleventyConfig.addFilter("sermonDate", formatSermonDate);
   eleventyConfig.addFilter("sermonArchiveReturn", sermonArchiveReturn);
+  eleventyConfig.addFilter("eventDetails", (field, lang) =>
+    lang === "zh-Hant" && !field.hant ? eventDetails(field.zh, toHant) : eventDetails(pick(field, lang)));
   eleventyConfig.addFilter("eventCalendar", eventCalendar);
   eleventyConfig.addFilter("eventDate", (s, lang) => formatEventDate(s, lang));
   eleventyConfig.addFilter("eventTime", (s, lang) => formatEventDate(s, lang, true));
