@@ -39,6 +39,7 @@
 .event-about h2 { font-weight: 500; font-size: 1.3rem; margin-bottom: 14px; }
 .event-about > * + * { margin-block-start: .75em; }
 .event-about :is(h3,h4,h5,h6) { margin-block-end: 0; line-height: 1.5; font-weight: 600; }
+.event-about strong { font-weight: 600; }
 .event-about :is(ul,ol) { padding-inline-start: 1.5em; }
 .event-about blockquote { margin-inline: 0; padding-inline-start: 1em; border-inline-start: 3px solid var(--line); }
 .event-about pre { overflow-x: auto; }
