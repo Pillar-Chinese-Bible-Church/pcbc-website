@@ -8,7 +8,8 @@ items:
       en: A Troubled World, Everlasting Peace
       hant: ""
     summary:
-      zh: 你庆祝圣诞节吗？你知道平安夜背后的历史吗？“平安”到底来自哪里？在耶稣降生的日子，我们邀请你来参与读经、音乐、唱诗、短讲，了解平安夜的真正含义。
+      zh: |
+        你庆祝圣诞节吗？你知道平安夜背后的历史吗？“平安”到底来自哪里？在耶稣降生的日子，我们邀请你来参与读经、音乐、唱诗、短讲，了解平安夜的真正含义。
       en: Do you celebrate Christmas? Do you know the history behind Christmas Eve?
         Where does true peace come from? As we remember the birth of Jesus, we
         invite you to join us for Scripture readings, music, hymns, and a short
@@ -23,11 +24,68 @@ items:
       en: All are welcome.
       hant: ""
     details:
-      zh: 你庆祝圣诞节吗？你知道平安夜背后的历史吗？“平安”到底来自哪里？在耶稣降生的日子，我们邀请你来参与读经、音乐、唱诗、短讲，了解平安夜的真正含义。
-      en: Do you celebrate Christmas? Do you know the history behind Christmas Eve?
-        Where does true peace come from? As we remember the birth of Jesus, we
-        invite you to join us for Scripture readings, music, hymns, and a short
-        message, and discover the true meaning of Christmas Eve.
+      zh: |-
+        <!-- markdown -->
+        # 平安夜崇拜程序
+
+        **《平安夜》**
+        欢迎、宣召（诗篇 46:1–3、10–11）与祷告
+
+        读经一：创世记 3:8–19
+        **《以马内利来临》**
+
+        读经二：以赛亚书 9:2–7
+        **《伯利恒小城》**
+
+        读经三：路加福音 2:1–7
+        **《齐来崇拜》**
+
+        读经四：路加福音 2:8–20
+        **《天使歌唱在高天》**
+
+        读经五：以赛亚书 53:4–6；歌罗西书 1:19–22
+        **《圣善夜》**
+
+        读经六：约翰福音 16:25–33
+        **福音短讲**：不安的世界，永恒的平安
+
+        读经七：约翰福音 1:1–5、9–14
+        **《平安夜》**
+
+        读经八：启示录 21:1–5
+        **《普世欢腾》**
+        祝福
+      en: |-
+        <!-- markdown -->
+        # Christmas Eve Order of Service
+
+        **《Silent Night》**
+        Welcome, Call to Worship (Psalm 46:1–3, 10–11), and Prayer
+
+        Reading 1 — Genesis 3:8–19
+        **《O Come, O Come, Emmanuel》**
+
+        Reading 2 — Isaiah 9:2–7
+        **《O Little Town of Bethlehem》**
+
+        Reading 3 — Luke 2:1–7
+        **《O Come, All Ye Faithful》**
+
+        Reading 4 — Luke 2:8–20
+        **《Angels We Have Heard on High》**
+
+        Reading 5 — Isaiah 53:4–6; Colossians 1:19–22
+        **《O Holy Night》**
+
+        Reading 6 — John 16:25–33
+        **Gospel Message** — A Troubled World, Everlasting Peace
+
+        Reading 7 — John 1:1–5, 9–14
+        **《Silent Night》**
+
+        Reading 8 — Revelation 21:1–5
+        **《Joy to the World》**
+        Benediction
       hant: ""
     start: 2026-12-24T19:00:00-08:00
     end: 2026-12-24T21:30:00-08:00
@@ -39,7 +97,7 @@ items:
       hant: ""
     image_position:
       x: 50
-      y: 90
+      y: 100
   - slug: christmas-songs
     published: true
     sample: true
