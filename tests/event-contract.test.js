@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import nunjucks from "nunjucks";
 import ui from "../src/_data/ui.js";
+import { eventDetails } from "../lib/event-details.js";
 import { locales } from "../lib/locales.js";
 import { assertPortalContract, checkEventContract } from "../scripts/check-event-contract.mjs";
 import { assertEvent, readEvents } from "../lib/content.js";
@@ -50,13 +51,15 @@ test("retaining required participation data preserves the revised public event l
   const env = new nunjucks.Environment(null, { autoescape: true });
   const text = (value, code) => value?.[code === "en" ? "en" : "zh"] || "";
   env.addFilter("t", text);
-  env.addFilter("tt", text);
+  env.addFilter("eventDetails", (field, lang) => eventDetails(text(field, lang)));
   for (const filter of ["eventDate", "eventTime"]) env.addFilter(filter, () => "Date");
-  const event = example;
+  const event = { ...example, details: { zh: "**活动详情**", en: "<!-- markdown -->\n**Event details**" } };
   for (const language of locales) {
     const code = language.code;
     const html = env.renderString(template, { eventPage: { event, language }, ui });
     assert.ok(html.includes(text(event.title, code)));
+    assert.ok(html.includes(code === "en" ? "<p><strong>Event details</strong></p>" : "<p>**活动详情**</p>"));
+    assert.ok(!html.includes("<!-- markdown -->"));
     assert.ok(html.includes(ui[code].events.calendar));
     assert.ok(html.includes(`href="/events/${event.slug}/calendar.ics" download="${event.slug}.ics"`));
     assert.ok(!html.includes(text(event.joining, code)));

@@ -89,3 +89,20 @@ test("event cards render saved framing including zero coordinates, with a center
   assert.match(render({ x: 0, y: 100 }), /style="object-position: 0% 100%"/);
   assert.doesNotMatch(render(undefined), /object-position:/);
 });
+
+test("plain details preserve line breaks and opt-in Markdown only renders safe content", async () => {
+  const { eventDetails } = await import("../lib/event-details.js");
+  const prefix = "<!-- markdown -->\n";
+  assert.equal(eventDetails("**Title**\n《诗歌》 & <b>"), "<p>**Title**<br>《诗歌》 &amp; &lt;b&gt;</p>");
+  const html = eventDetails(prefix + "# Program\n\n**《诗歌》**\nReading\n\n- [More](https://example.org)\n- *Music*");
+  assert.match(html, /<h3>Program<\/h3>/);
+  assert.match(html, /<strong>《诗歌》<\/strong><br>\nReading/);
+  assert.match(html, /<ul>\n<li><a href="https:\/\/example.org">More<\/a>/);
+  assert.match(html, /<li><em>Music<\/em>/);
+  assert.throws(() => eventDetails(prefix + "  "));
+  assert.throws(() => eventData({ items: [{ ...event, details: { ...event.details, hant: prefix } }] }, {}, now));
+  const translated = eventDetails(prefix + "[活动](https://example.org/活动)", s => s.replaceAll("活动", "活動"));
+  assert.ok(translated.includes(`href="https://example.org/${encodeURIComponent("活动")}">活動</a>`));
+  const unsafe = eventDetails(prefix + '<script>alert(1)</script>\n![image](https://example.org/photo)\n[bad](javascript:alert)\n[bad](http://example.org)\n[bad](https://user@example.org)');
+  assert.doesNotMatch(unsafe, /<script|<img|href="(?!https:\/\/example.org\/photo")/);
+});

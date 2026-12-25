@@ -52,7 +52,7 @@ eleventyComputed:
     </aside>
     <section class="event-about" aria-labelledby="event-about-heading">
       <h2 id="event-about-heading">{{ u.events.about }}</h2>
-      <p>{{ e.details | tt(c) | safe }}</p>
+      {{ e.details | eventDetails(c) | safe }}
     </section>
     </div>
     {% if e.image %}<article class="event-description">
