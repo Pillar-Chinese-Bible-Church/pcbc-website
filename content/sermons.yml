@@ -13,6 +13,10 @@ items:
       scripture:
         zh: 歌罗西书 2:6-8
         en: Colossians 2:6–8
+      email_cover:
+        sha256: 5d03aec5beaf6b0d405941cdc74a03d98e9cf4615dfec2a63eb524d0be64523d
+        width: 1240
+        height: 530
       program:
         - label:
             zh: 欢迎
