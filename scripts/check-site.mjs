@@ -28,6 +28,16 @@ export function checkSite(directory = "_site", production = false) {
       `${route} must open the guest caption page`);
   }
   const headers = fs.readFileSync(path.join(root, "_headers"), "utf8");
+  assert.ok(headers.includes("/images/bulletins/*\n  Cache-Control: no-store\n  CDN-Cache-Control: no-store\n  Cloudflare-CDN-Cache-Control: no-store\n"));
+  const covers = new Set(["images/bulletins/default.jpg"]);
+  for (const { date, sample, published, bulletin } of sermonData(readSermons()).datedItems) {
+    if (sample || !published || !bulletin) continue;
+    const alias = `images/bulletins/${date}/cover.jpg`;
+    const source = bulletin.email_cover ? `src/images/bulletin-${bulletin.email_cover.sha256}.jpg` : path.join(root, "images/bulletins/default.jpg");
+    assert.ok(fs.readFileSync(path.join(root, alias)).equals(fs.readFileSync(source)), alias);
+    covers.add(alias);
+  }
+  assert.deepEqual(new Set(output.filter(name => name.startsWith("images/bulletins/") && name.endsWith(".jpg"))), covers);
   for (const [name, value] of Object.entries(documentHeaders)) {
     assert.ok(headers.includes(`  ${name}: ${value}\n`), `Missing generated header ${name}`);
   }
