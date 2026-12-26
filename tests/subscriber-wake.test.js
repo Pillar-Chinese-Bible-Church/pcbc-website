@@ -51,12 +51,14 @@ test("the wake job has no checkout, stored key, payload override or POST retry",
   const actions = wake.steps.filter(s => s.uses);
   assert.equal(actions.length, 1);
   assert.match(actions[0].uses, /^google-github-actions\/auth@[a-f0-9]{40}$/);
+  assert.equal(actions[0].with.project_id, "pcbc-production");
+  assert.equal(actions[0].with.workload_identity_provider, "projects/562809889891/locations/global/workloadIdentityPools/pcbc-website-release/providers/github");
   assert.equal(actions[0].with.create_credentials_file, false);
   assert.equal(actions[0].with.service_account, undefined);
   const command = wake.steps.find(s => s.env?.FEDERATED_TOKEN).run;
   const args = execFileSync("bash", ["-e", "-c", 'function curl() { printf "%s\\n" "$@"; }\n' + command],
     { env: { FEDERATED_TOKEN: "test" }, encoding: "utf8" }).trim().split("\n");
-  assert.equal(args.at(-1), "https://run.googleapis.com/v2/projects/pcbc-dashboard-dev/locations/us-west1/jobs/pcbc-subscriber-worker:run");
+  assert.equal(args.at(-1), "https://run.googleapis.com/v2/projects/pcbc-production/locations/us-west1/jobs/pcbc-subscriber-worker:run");
   assert.equal(args[args.indexOf("--data") + 1], "{}");
   assert.ok(!args.some(a => a.startsWith("--retry")));
 });

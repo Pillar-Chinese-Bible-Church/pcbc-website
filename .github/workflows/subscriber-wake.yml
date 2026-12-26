@@ -44,8 +44,8 @@ jobs:
       - id: auth
         uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3
         with:
-          project_id: pcbc-dashboard-dev
-          workload_identity_provider: projects/963250673044/locations/global/workloadIdentityPools/pcbc-website-release/providers/github
+          project_id: pcbc-production
+          workload_identity_provider: projects/562809889891/locations/global/workloadIdentityPools/pcbc-website-release/providers/github
           create_credentials_file: false
           export_environment_variables: false
       - name: Start the subscriber job without overrides
@@ -56,6 +56,6 @@ jobs:
           test -n "$FEDERATED_TOKEN"
           curl -fsS --max-time 20 --output /dev/null \
             -H "Authorization: Bearer $FEDERATED_TOKEN" -H 'Content-Type: application/json' --data '{}' \
-            'https://run.googleapis.com/v2/projects/pcbc-dashboard-dev/locations/us-west1/jobs/pcbc-subscriber-worker:run'
+            'https://run.googleapis.com/v2/projects/pcbc-production/locations/us-west1/jobs/pcbc-subscriber-worker:run'
       - if: failure()
         run: echo "::warning::Subscriber notification failed. Check the next scheduled execution."
