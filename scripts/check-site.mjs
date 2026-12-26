@@ -24,7 +24,7 @@ export function checkSite(directory = "_site", production = false) {
   const redirects = fs.readFileSync(path.join(root, "_redirects"), "utf8").trim().split(/\r?\n/);
   for (const route of ["/captions", "/captions/"]) {
     const rule = redirects.map(line => line.trim().split(/\s+/)).find(([from]) => from === route);
-    assert.deepEqual(rule, [route, "https://pcbc-translation-963250673044.us-west1.run.app/", "302"],
+    assert.deepEqual(rule, [route, "https://pcbc-translation-562809889891.us-west1.run.app/", "302"],
       `${route} must open the guest caption page`);
   }
   const headers = fs.readFileSync(path.join(root, "_headers"), "utf8");
