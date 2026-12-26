@@ -65,9 +65,12 @@ items:
             en: Sunday Schedule
           text:
             zh: |-
-              主日敬拜 10:00AM
-              成人主日學 11:40AM
-            en: Worship begins at 10:00 AM, followed by adult Sunday school at 11:40 AM.
+              主日時間安排
+              - 主日敬拜 10:00AM
+              - 成人主日學 11:40AM
+              - 午餐 12:30PM
+            en: Worship begins at 10:00 AM, followed by adult Sunday school at 11:40 AM and
+              lunch at 12:30 PM.
         - heading:
             zh: 成人主日學
             en: Adult Sunday School
@@ -76,12 +79,9 @@ items:
               成人主日學
               - 基要真理
               - 信仰探討班
-              午餐 12:30PM
             en: |-
               - Foundations of the Christian Faith
               - Faith Discussion
-
-              Lunch will be served at 12:30 PM.
         - image:
             sha256: f20b26d5527ed44604225ce0bf4123ea07fc8fd70fdb26b119bf0c473499bdbe
             width: 834
@@ -118,7 +118,6 @@ items:
           text:
             zh: |-
               教會大堂注意事項
-
               - 為了保持大堂的清潔，請大家不要把食物帶進大堂
               - 請家長提醒孩童，未經許可，不要使用大堂的樂器
             en: Please help keep the sanctuary clean by leaving food outside. Parents,
@@ -138,6 +137,14 @@ items:
               can send your giving receipt in early January. If you have any
               questions, please contact Xiansong Sun on the finance team at
               (408) 644-6314.
+        - heading:
+            zh: 12/31 跨年活动
+            en: New Year’s Eve Gathering on December 31
+          text:
+            zh: 12/31在教会有跨年活动，一起观看"重审耶稣"电影，一起敬拜，分享和团契。详情与孙然姐妹联系 (205) 563-1950。
+            en: Join us at church on December 31 to watch The Case for Christ and spend time
+              together in worship, sharing, and fellowship. For details, please
+              contact Ran Sun at (205) 563-1950.
   - date: 2026-12-20
     published: true
     title:
