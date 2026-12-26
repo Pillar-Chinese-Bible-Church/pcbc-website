@@ -1,5 +1,143 @@
 version: 1
 items:
+  - date: 2026-12-27
+    published: true
+    title:
+      zh: 从信靠到扎根
+      en: From Trusting Christ to Taking Root in Him
+    speaker:
+      zh: 杨东牧师
+      en: Bill Yang
+    recording: pending
+    bulletin:
+      scripture:
+        zh: 歌罗西书 2:6-8
+        en: Colossians 2:6–8
+      program:
+        - label:
+            zh: 欢迎
+            en: Welcome
+        - label:
+            zh: 家事分享
+            en: Announcements
+        - label:
+            zh: 敬拜诗歌 1
+            en: Worship song 1
+          detail:
+            zh: 教会唯一的根基
+            en: 教会唯一的根基
+        - label:
+            zh: 敬拜诗歌 2
+            en: Worship song 2
+          detail:
+            zh: 从心合一
+            en: 从心合一
+        - label:
+            zh: 敬拜诗歌 3
+            en: Worship song 3
+          detail:
+            zh: 祢的话
+            en: 祢的话
+        - label:
+            zh: 祷告
+            en: Prayer
+        - label:
+            zh: 讲道
+            en: Sermon
+        - label:
+            zh: 回应诗歌
+            en: Response song
+          detail:
+            zh: 祢的话
+            en: 祢的话
+        - label:
+            zh: 结束祷告与祝福
+            en: Closing prayer and blessing
+          detail:
+            zh: 回应 · 奉献 · 祝福
+            en: Response · Offering · Blessing
+        - label:
+            zh: 默祷
+            en: Silent prayer
+      announcements:
+        - heading:
+            zh: 主日時間安排
+            en: Sunday Schedule
+          text:
+            zh: |-
+              主日敬拜 10:00AM
+              成人主日學 11:40AM
+            en: Worship begins at 10:00 AM, followed by adult Sunday school at 11:40 AM.
+        - heading:
+            zh: 成人主日學
+            en: Adult Sunday School
+          text:
+            zh: |-
+              成人主日學
+              - 基要真理
+              - 信仰探討班
+              午餐 12:30PM
+            en: |-
+              - Foundations of the Christian Faith
+              - Faith Discussion
+
+              Lunch will be served at 12:30 PM.
+        - image:
+            sha256: f20b26d5527ed44604225ce0bf4123ea07fc8fd70fdb26b119bf0c473499bdbe
+            width: 834
+            height: 1080
+          heading:
+            zh: 2027年的每日讀經計劃
+            en: 2027 Daily Bible Reading Plan
+          text:
+            zh: 从2027年1月1日起，欢迎弟兄姊妹一起每日读经、默想和祷告。您可以用一年读完全本圣经，也可以选择每天读一小段经文，用一年读完新约。请扫描海报上所选计划的二维码了解更多。
+            en: Starting January 1, 2027, join us as we read Scripture, reflect, and pray
+              together each day. You can read through the whole Bible in a year
+              or follow a shorter daily plan to read through the New Testament
+              in a year. To learn more, scan the QR code on the poster for the
+              plan you choose.
+        - heading:
+            zh: 週五團契
+            en: Friday Fellowship
+          text:
+            zh: |-
+              週五團契
+              - 晚餐 6:30PM
+              - 敬拜，報告 7:30PM
+              - 團契查經 8:00 PM
+              - 01/01/27 教會週五團契暫停一次
+            en: >-
+              Friday Fellowship will not meet on January 1, 2027.
+
+
+              On other Fridays, we gather for dinner at 6:30 PM, followed by
+              worship and announcements at 7:30 PM and Bible study at 8:00 PM.
+        - heading:
+            zh: 教會大堂注意事項
+            en: Sanctuary Reminders
+          text:
+            zh: |-
+              教會大堂注意事項
+
+              - 為了保持大堂的清潔，請大家不要把食物帶進大堂
+              - 請家長提醒孩童，未經許可，不要使用大堂的樂器
+            en: Please help keep the sanctuary clean by leaving food outside. Parents,
+              please remind your children to ask permission before playing any
+              of the instruments in the sanctuary.
+        - heading:
+            zh: 2026年度奉獻
+            en: 2026 Giving Receipts
+          text:
+            zh: >-
+              2026年度奉獻
+
+              感謝弟兄姐妹甘心樂意的奉獻。為便於教會在一月初寄發奉獻收據，請透過 Zelle
+              或現金奉獻時，註明您的姓名與電子郵箱。如有任何問題，請聯繫財務同工孫先松弟兄 (408) 644-6314。
+            en: Thank you for giving so generously and cheerfully. If you give by Zelle or
+              in cash, please include your name and email address so the church
+              can send your giving receipt in early January. If you have any
+              questions, please contact Xiansong Sun on the finance team at
+              (408) 644-6314.
   - date: 2026-12-20
     published: true
     title:
