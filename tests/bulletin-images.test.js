@@ -3,9 +3,9 @@ import { test } from "node:test";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { writeFile, mkdtemp, rm } from "node:fs/promises";
+import { readFile, writeFile, mkdtemp, rm } from "node:fs/promises";
 import sharp from "sharp";
-import { assertAddedBulletinFiles, bulletinFiles, verifyBulletinFiles } from "../lib/bulletin-images.js";
+import { assertAddedBulletinFiles, bulletinFiles, verifyBulletinFiles, writeBulletinCovers } from "../lib/bulletin-images.js";
 import { assertSermon } from "../lib/sermons.js";
 
 const text = { zh: "讲道", en: "Sermon" };
@@ -84,4 +84,32 @@ test("only verified published images are served, with accurate dimensions and no
   await assert.rejects(verify(image), /Invalid bulletin attachment/);
   image.url = "/apps/slides/images?id=private";
   assert.throws(() => assertSermon(sermon), /Invalid sermon/);
+});
+
+test("a recrop and a reset change only the selected published Sunday's cover", async t => {
+  const root = await mkdtemp(join(tmpdir(), "sunday-covers-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  // A panoramic replacement must crop horizontally without exceeding its height.
+  await sharp({ create: { width: 1800, height: 400, channels: 3, background: "gray" } })
+    .jpeg().toFile(join(root, "building.jpg"));
+  const read = name => readFile(join(root, "images/bulletins", name));
+  const second = { ...service({}), date: "2026-12-27" };
+  const build = email_cover => writeBulletinCovers([service({ email_cover }), second,
+    { ...second, date: "2026-12-13", sample: true }, { ...second, date: "2026-12-06", published: false },
+    { ...second, date: "2026-11-29", bulletin: undefined }], root, root);
+  for (const background of ["navy", "white"]) {
+    const bytes = await sharp({ create: { width: 1240, height: 530, channels: 3, background } }).jpeg().toBuffer();
+    const sha256 = createHash("sha256").update(bytes).digest("hex");
+    await writeFile(join(root, `bulletin-${sha256}.jpg`), bytes);
+    await build({ ...cover, sha256 });
+    assert.deepEqual(await read("2026-12-20/cover.jpg"), bytes);
+    assert.deepEqual(await read("2026-12-27/cover.jpg"), await read("default.jpg"));
+  }
+  await build();
+  const fallback = await read("default.jpg");
+  assert.deepEqual(await read("2026-12-20/cover.jpg"), fallback);
+  const { width, height, format } = await sharp(fallback).metadata();
+  assert.deepEqual([width, height, format], [1240, 530, "jpeg"]);
+  for (const date of ["2026-12-13", "2026-12-06", "2026-11-29"])
+    await assert.rejects(read(date + "/cover.jpg"), { code: "ENOENT" });
 });

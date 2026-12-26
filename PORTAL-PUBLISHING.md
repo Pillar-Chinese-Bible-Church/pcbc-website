@@ -137,9 +137,18 @@ Building a website preview makes the cropped JPEG public, even if the editor
 discards the preview or publishes without sending email. **Keep every published
 cover in Git indefinitely.** Replacement, reset and bulletin removal may change
 references only. Never overwrite, rename, delete or expire an older JPEG.
-Delivered emails use the source file pinned to the reviewed Git revision, so
-the current site only needs to copy referenced files. Private portal uploads
-and shared drafts retain their separate expiry policies.
+
+Each published bulletin also generates `/images/bulletins/YYYY-MM-DD/cover.jpg`.
+This URL serves the exact approved JPEG or a copy of `/images/bulletins/default.jpg`,
+the shaded 1240 × 530 church photo. The subscriber worker compares these
+bytes before delivery. Keep this path free of redirects, image transforms
+and CDN caching. Removing a bulletin also removes its dated cover on a clean build.
+
+New subscriber emails use the dated URL. Publishing a different crop or
+restoring the church photo updates this Sunday's image without sending mail.
+Inbox proxies may retain older copies. Earlier messages and custom self-tests
+that reference a Git revision keep that image. Private portal uploads and
+shared drafts retain their separate expiry policies.
 
 ## Subscriber notification
 

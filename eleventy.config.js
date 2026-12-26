@@ -9,7 +9,7 @@ import { weeklySchedule } from "./lib/gatherings.js";
 import { readLessons, lessonData, lessonPreviewAllowed } from "./lib/sunday-school.js";
 import { readEvents } from "./lib/content.js";
 import { readSermons, sermonData, sermonArchiveWeeks, formatSermonDate, previewAllowed, paginatePastSermons, sermonArchiveReturn } from "./lib/sermons.js";
-import { bulletinFiles, verifyBulletinFiles } from "./lib/bulletin-images.js";
+import { bulletinFiles, verifyBulletinFiles, writeBulletinCovers } from "./lib/bulletin-images.js";
 import { sermonPreviewPages } from "./lib/sermon-previews.js";
 import { locales, timeZone } from "./lib/locales.js";
 import { documentHeaders } from "./lib/security-headers.js";
@@ -61,6 +61,9 @@ export default function (eleventyConfig) {
     validateContent();
     lessons = lessonData(lessonPreview ? (await import("./tests/fixtures/sunday-school.js")).default : readLessons());
     await verifyBulletinFiles(bulletinFiles(getSermons().datedItems));
+  });
+  eleventyConfig.on("eleventy.after", async ({ dir }) => {
+    await writeBulletinCovers(getSermons().datedItems, dir.output);
   });
   // Copy only images used in public dated bulletins, including the archive.
   for (const file of bulletinFiles(getSermons().datedItems).keys()) {

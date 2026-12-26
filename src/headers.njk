@@ -12,6 +12,12 @@ eleventyExcludeFromCollections: true
   Cache-Control: no-cache
   X-Robots-Tag: noindex
 
+/images/bulletins/*
+  Cache-Control: no-store
+  CDN-Cache-Control: no-store
+  Cloudflare-CDN-Cache-Control: no-store
+  X-Robots-Tag: noindex
+
 /assets/release.json
   Cache-Control: no-store
   Content-Type: application/json; charset=utf-8

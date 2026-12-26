@@ -602,7 +602,9 @@ The templates format announcement headings, paragraphs, line breaks, optional
 images and labeled HTTPS links. Arbitrary HTML is escaped. A print stylesheet
 is included. The optional `bulletin.email_cover` changes only the bulletin email.
 Omit it for the default church photo. Custom covers become public at preview
-time and published covers stay in Git indefinitely. See the
+time and published covers stay in Git indefinitely. New subscriber mail uses
+`/images/bulletins/YYYY-MM-DD/cover.jpg` so a website update can replace
+one Sunday's crop without resending. Some inboxes may cache the image. See the
 [email cover publishing rules](PORTAL-PUBLISHING.md#email-covers).
 
 In the church portal, use **Sunday Worship Material** to preview and publish an
