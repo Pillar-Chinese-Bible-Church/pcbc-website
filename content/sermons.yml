@@ -8,7 +8,7 @@ items:
     speaker:
       zh: 杨东牧师
       en: Bill Yang
-    recording: pending
+    recording: ready
     bulletin:
       scripture:
         zh: 歌罗西书 2:6-8
@@ -141,6 +141,7 @@ items:
             en: Join us at church to watch The Case for Christ, get to know one another, and
               ring in the new year together. For details, please contact Ran Sun
               at (205) 563-1950.
+    youtube_id: peSCVXNfoPo
   - date: 2026-12-20
     published: true
     title:
