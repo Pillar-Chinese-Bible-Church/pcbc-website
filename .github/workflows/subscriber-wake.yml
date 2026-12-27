@@ -23,9 +23,9 @@ jobs:
         run: |
           [[ "$REVISION" =~ ^[0-9a-f]{40}$ ]] || exit 1
           for attempt in {1..18}; do
-            if curl -fsS --location --max-redirs 0 --max-time 6 --max-filesize 2048 -H 'Cache-Control: no-cache' \
+            if curl -fsS --write-out '\n%{http_code}' --max-time 6 --max-filesize 2048 -H 'Cache-Control: no-cache' \
                  "https://pillarcbc.pages.dev/assets/release.json?check=$(date +%s)" |
-               jq -se --arg sha "$REVISION" 'length == 1 and (.[0] | .version == 1 and .branch == "live" and .revision == $sha)' >/dev/null; then
+               jq -se --arg sha "$REVISION" 'length == 2 and .[1] == 200 and (.[0] | .version == 1 and .branch == "live" and .revision == $sha)' >/dev/null; then
               exit 0
             fi
             sleep 10
@@ -68,12 +68,19 @@ jobs:
         run: |
           [[ "$REVISION" =~ ^[0-9a-f]{40}$ ]] || exit 1
           matches() {
-            curl -fsS --location --max-redirs 0 --max-time 6 --max-filesize 2048 -H 'Cache-Control: no-cache' \
+            curl -fsS --write-out '\n%{http_code}' --max-time 6 --max-filesize 2048 -H 'Cache-Control: no-cache' \
               "https://$1/assets/release.json?check=$(date +%s)" |
-              jq -se --arg sha "$REVISION" 'length == 1 and (.[0] | .version == 1 and .branch == "live" and .revision == $sha)' >/dev/null
+              jq -se --arg sha "$REVISION" 'length == 2 and .[1] == 200 and (.[0] | .version == 1 and .branch == "live" and .revision == $sha)' >/dev/null
           }
-          for attempt in {1..22}; do
-            if matches pillarcbc.org && matches pillarcbc.pages.dev; then
+          # The apex may still resolve to Pages while DNS caches expire.
+          # Check the independent Google v2 reader even during that window.
+          google_active() {
+            curl -fsS --write-out '\n%{http_code}' --max-time 6 --max-filesize 2048 -H 'Cache-Control: no-cache' \
+              "https://pcbc-web-review-562809889891.web.app/assets/release.json?check=$(date +%s)" |
+              jq -se --arg sha "$REVISION" 'length == 2 and .[1] == 200 and (.[0] | .version == 2 and .sourceSha == $sha and (.releaseId | test("^[0-9a-f]{64}$")))' >/dev/null
+          }
+          for attempt in {1..18}; do
+            if google_active && matches pillarcbc.org && matches pillarcbc.pages.dev; then
               exit 0
             fi
             sleep 10

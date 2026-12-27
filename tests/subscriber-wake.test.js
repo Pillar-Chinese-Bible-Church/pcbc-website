@@ -33,26 +33,29 @@ test("only successful promotions signal the worker, without passing release cred
 
 const staged = { branch: "live", version: 1, revision: sha };
 const stale = { ...staged, revision: "b".repeat(40) };
-function probe(job, pages, publicMarker, revision=sha) {
+function probe(job, pages, publicMarker, revision=sha, google=revision, http=200) {
   const script = job.steps[0].run;
   const stub = [
     'function curl() {',
     '  case "${!#}" in',
     '    https://pillarcbc.pages.dev/assets/release.json?check=*) printf "%s" "$PAGES" ;;',
     '    https://pillarcbc.org/assets/release.json?check=*) printf "%s" "$PUBLIC" ;;',
+    '    https://pcbc-web-review-562809889891.web.app/assets/release.json?check=*) printf "%s" "$GOOGLE" ;;',
     '    *) return 99 ;;',
     '  esac',
+    '  printf "\\n%s" "$HTTP"',
     '}',
     'function sleep() { :; }',
   ].join("\n");
   return spawnSync("bash", ["-eo","pipefail","-c", stub+"\n"+script], {encoding:"utf8",env:{
-    PATH:process.env.PATH, PAGES:JSON.stringify(pages), PUBLIC:JSON.stringify(publicMarker), REVISION:revision
+    PATH:process.env.PATH, GOOGLE:JSON.stringify({version:2,sourceSha:google,releaseId:"e".repeat(64)}),HTTP:String(http), PAGES:JSON.stringify(pages), PUBLIC:JSON.stringify(publicMarker), REVISION:revision
   }}).status;
 }
 
 test("only Pages gates the copy, then both sites gate the wake", () => {
   assert.equal(probe(verify,staged,stale),0);
   assert.equal(probe(wake,staged,staged),0);
+  assert.equal(probe(wake,staged,staged,sha,stale.revision),1);
   for (const bad of [stale,{...staged,version:2},{...staged,branch:"main"},{}]) {
     assert.equal(probe(verify,bad,staged),1);
     assert.equal(probe(wake,bad,staged),1);
@@ -60,7 +63,7 @@ test("only Pages gates the copy, then both sites gate the wake", () => {
   }
   for (const job of [verify,wake]) {
     assert.equal(probe(job,staged,staged,"invalid"),1);
-    assert.match(job.steps[0].run,/--max-redirs 0/);
+    assert.equal(probe(job,staged,staged,sha,sha,302),1);
     assert.equal(job.steps[0].env.REVISION,"${{ inputs.revision }}");
     assert.equal(job.steps[0]["continue-on-error"],undefined);
   }

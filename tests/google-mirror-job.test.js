@@ -14,17 +14,21 @@ const live=async url=>url.startsWith("https://api.github.com/") ?
   Response.json({ref:"refs/heads/live",object:{sha:source,type:"commit"}}):
   Response.json({version:1,branch:"live",revision:source},{headers:{"Cache-Control":"no-store"}});
 
-test("only the verified release starts the fixed no-argument mirror after the subscriber request",()=>{
-  const workflow=parse(readFileSync(".github/workflows/subscriber-wake.yml","utf8"));
-  const {wake}=workflow.jobs;
+test("the verified Pages revision starts the fixed mirror before the public subscriber check",()=>{
+  const {jobs:{verify,wake}}=parse(readFileSync(".github/workflows/subscriber-wake.yml","utf8"));
   assert.equal(wake.needs,"verify");
-  assert.equal(wake.if,"needs.verify.outputs.live == 'true'");
-  const step=wake.steps.at(-1);
-  assert.equal(step.if,"always() && steps.auth.outcome == 'success'");
-  assert.match(wake.steps.at(-3).run,/pcbc-subscriber-worker:run/);
-  const args=execFileSync("bash",["-e","-c",'function curl() { printf "%s\\n" "$@"; }\n'+step.run],
+  assert.equal(wake.if,"needs.verify.outputs.requested == 'true'");
+  const step=verify.steps.find(s=>s.id==="copy");
+  assert.equal(step.if,undefined);
+  assert.match(verify.steps[0].run,/pillarcbc\.pages\.dev/);
+  assert.doesNotMatch(verify.steps[0].run,/pillarcbc\.org/);
+  assert.match(wake.steps[0].run,/matches pillarcbc\.org && matches pillarcbc\.pages\.dev/);
+  assert.match(wake.steps.find(s=>s.id==="notify").run,/pcbc-subscriber-worker:run/);
+  const command=step.run.replace(' >> "$GITHUB_OUTPUT"', '');
+  const args=execFileSync("bash",["-e","-c",'function curl() { printf "%s\\n" "$@"; }\n'+command],
     {env:{FEDERATED_TOKEN:"test"},encoding:"utf8"}).trim().split("\n");
-  assert.equal(args.at(-1),"https://run.googleapis.com/v2/projects/pcbc-production/locations/us-west1/jobs/website-mirror:run");
+  assert.equal(args.at(-2),"https://run.googleapis.com/v2/projects/pcbc-production/locations/us-west1/jobs/website-mirror:run");
+  assert.equal(args.at(-1),"requested=true");
   assert.equal(args[args.indexOf("--data")+1],"{}");
   assert.doesNotMatch(step.run,/--retry|subscriber-worker/);
 });

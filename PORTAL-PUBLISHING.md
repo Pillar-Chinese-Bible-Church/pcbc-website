@@ -156,7 +156,7 @@ Manual promotion, approved Portal publication and actual expiry promotion
 call the same subscriber-wake workflow. The workflow first checks the exact
 live revision on pillarcbc.pages.dev. It requests one website-mirror execution
 without overrides. This copy must be able to start while pillarcbc.org still
-serves the previous revision. After both sites serve the target, the workflow
+serves the previous revision. After the independent Google review marker, the public domain and Pages all confirm the revision, the workflow
 requests the existing subscriber worker once. The worker still verifies the public
 marker, approvals and receipts. A request to start the job does not prove delivery.
 
