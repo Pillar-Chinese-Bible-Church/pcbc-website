@@ -14,7 +14,7 @@ items:
         zh: 歌罗西书 2:6-8
         en: Colossians 2:6–8
       email_cover:
-        sha256: 5d03aec5beaf6b0d405941cdc74a03d98e9cf4615dfec2a63eb524d0be64523d
+        sha256: b032fdf029fa9886b139d99afe86e0df4893668f8871496baecff67ed52a35dc
         width: 1240
         height: 530
       program:
@@ -24,6 +24,12 @@ items:
         - label:
             zh: 家事分享
             en: Announcements
+        - label:
+            zh: 宣召
+            en: Call to worship
+          detail:
+            zh: "以赛亚书 9: 2-7"
+            en: "以赛亚书 9: 2-7"
         - label:
             zh: 敬拜诗歌 1
             en: Worship song 1
