@@ -30,7 +30,7 @@ jobs:
             fi
             sleep 10
           done
-          echo "::warning::Production SHA not confirmed. The hourly subscriber schedule will retry."
+          echo "::warning::Production SHA not confirmed. The hourly subscriber schedule will retry. Check Google review separately and retry only website-mirror once the live marker matches."
   wake:
     needs: verify
     if: needs.verify.outputs.live == 'true'
@@ -58,4 +58,18 @@ jobs:
             -H "Authorization: Bearer $FEDERATED_TOKEN" -H 'Content-Type: application/json' --data '{}' \
             'https://run.googleapis.com/v2/projects/pcbc-production/locations/us-west1/jobs/pcbc-subscriber-worker:run'
       - if: failure()
-        run: echo "::warning::Subscriber notification failed. Check the next scheduled execution."
+        run: echo "::warning::Subscriber notification failed. Check the next scheduled execution. If authentication failed, verify the review copy separately."
+      # Temporary review copy only. Do not couple a copy failure to mail.
+      - name: Refresh the Google website review copy
+        if: always() && steps.auth.outcome == 'success'
+        shell: bash
+        env:
+          FEDERATED_TOKEN: ${{ steps.auth.outputs.auth_token }}
+        run: |
+          test -n "$FEDERATED_TOKEN"
+          curl -fsS --max-time 20 --output /dev/null \
+            -H "Authorization: Bearer $FEDERATED_TOKEN" -H 'Content-Type: application/json' --data '{}' \
+            'https://run.googleapis.com/v2/projects/pcbc-production/locations/us-west1/jobs/website-mirror:run' || {
+              echo "::warning::Google review sync could not start. Retry only website-mirror."
+              exit 1
+            }
