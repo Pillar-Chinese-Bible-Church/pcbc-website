@@ -150,22 +150,23 @@ Inbox proxies may retain older copies. Earlier messages and custom self-tests
 that reference a Git revision keep that image. Private portal uploads and
 shared drafts retain their separate expiry policies.
 
-## Subscriber notification
+## Publish to both hosts
 
-After a successful manual promotion, approved portal publication, or actual
-expiry push, the publisher calls `subscriber-wake.yml` with the verified SHA.
-A dry run or a day with no expired events makes no call. The workflow waits
-for the exact production marker before requesting one Cloud Run execution.
-The release check and worker retain their own independent verification.
-The notification never includes recipients, campaign data or job overrides.
+Manual promotion, approved Portal publication and actual expiry promotion
+call the same subscriber-wake workflow. The workflow first checks the exact
+live revision on pillarcbc.pages.dev. It requests one website-mirror execution
+without overrides. This copy must be able to start while pillarcbc.org still
+serves the previous revision. After both sites serve the target, the workflow
+requests the existing subscriber worker once. The worker still verifies the public
+marker, approvals and receipts. A request to start the job does not prove delivery.
 
-The Google identity provider is restricted to the website repository and
-owner IDs, the main branch, this reusable workflow and the three publisher
-event types. Its principal has Cloud Run Invoker on the subscriber job only.
-No credential is stored in this repository. If a marker or notification
-fails, inspect the next hourly worker run. Do not republish or resend to
-retry a notification. Bypassing the publishers leaves the scheduled check
-as the fallback. Content changes outside portal history still require review.
+The federated identity stays restricted to this reusable workflow on main,
+the existing caller workflows and the two job invocations. No credentials,
+recipients or content are passed to either job. A check failure after promotion
+does not undo a merge. Check the live branch, both uncached release markers
+and job history before retrying only a missing copy. For a missed worker wake
+use the existing hourly check. Never repeat the promotion or resend to recover.
+Content changes outside Portal history still require review.
 
 ## Adult Sunday School
 

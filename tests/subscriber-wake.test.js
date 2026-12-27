@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { parse } from "yaml";
@@ -26,39 +26,82 @@ test("only successful promotions signal the worker, without passing release cred
     }
   }
   assert.equal(wake.needs, "verify");
-  assert.equal(wake.if, "needs.verify.outputs.live == 'true'");
-  assert.equal(wake["continue-on-error"], true);
+  assert.equal(wake.if, "needs.verify.outputs.requested == 'true'");
+  assert.equal(verify.outputs.requested, "${{ steps.copy.outputs.requested }}");
+  assert.equal(wake.steps.find(s => s.id === "notify")["continue-on-error"], true);
 });
 
-test("only the exact live production marker allows the notification", () => {
-  const script = verify.steps.find(s => s.id === "marker").run;
-  function probe(marker) {
-    return execFileSync("bash", ["-eo", "pipefail", "-c", [
-      'function curl() { printf "%s" "$MARKER"; }',
-      'function sleep() { :; }', script.replace(' >> "$GITHUB_OUTPUT"', ''),
-    ].join("\n")], { encoding: "utf8", env: {
-      PATH: process.env.PATH, MARKER: JSON.stringify(marker), REVISION: sha,
-    } });
+const staged = { branch: "live", version: 1, revision: sha };
+const stale = { ...staged, revision: "b".repeat(40) };
+function probe(job, pages, publicMarker, revision=sha) {
+  const script = job.steps[0].run;
+  const stub = [
+    'function curl() {',
+    '  case "${!#}" in',
+    '    https://pillarcbc.pages.dev/assets/release.json?check=*) printf "%s" "$PAGES" ;;',
+    '    https://pillarcbc.org/assets/release.json?check=*) printf "%s" "$PUBLIC" ;;',
+    '    *) return 99 ;;',
+    '  esac',
+    '}',
+    'function sleep() { :; }',
+  ].join("\n");
+  return spawnSync("bash", ["-eo","pipefail","-c", stub+"\n"+script], {encoding:"utf8",env:{
+    PATH:process.env.PATH, PAGES:JSON.stringify(pages), PUBLIC:JSON.stringify(publicMarker), REVISION:revision
+  }}).status;
+}
+
+test("only Pages gates the copy, then both sites gate the wake", () => {
+  assert.equal(probe(verify,staged,stale),0);
+  assert.equal(probe(wake,staged,staged),0);
+  for (const bad of [stale,{...staged,version:2},{...staged,branch:"main"},{}]) {
+    assert.equal(probe(verify,bad,staged),1);
+    assert.equal(probe(wake,bad,staged),1);
+    assert.equal(probe(wake,staged,bad),1);
   }
-  const marker = { branch: "live", version: 1, revision: sha };
-  assert.match(probe(marker), /live=true/);
-  for (const bad of [{ ...marker, branch: "main" }, { ...marker, revision: "b".repeat(40) }, { ...marker, version: 2 }])
-    assert.doesNotMatch(probe(bad), /live=true/);
+  for (const job of [verify,wake]) {
+    assert.equal(probe(job,staged,staged,"invalid"),1);
+    assert.match(job.steps[0].run,/--max-redirs 0/);
+    assert.equal(job.steps[0].env.REVISION,"${{ inputs.revision }}");
+    assert.equal(job.steps[0]["continue-on-error"],undefined);
+  }
 });
 
-test("the wake job has no checkout, stored key, payload override or POST retry", () => {
-  assert.deepEqual(wake.permissions, { "id-token": "write" });
-  const actions = wake.steps.filter(s => s.uses);
-  assert.equal(actions.length, 1);
-  assert.match(actions[0].uses, /^google-github-actions\/auth@[a-f0-9]{40}$/);
-  assert.equal(actions[0].with.project_id, "pcbc-production");
-  assert.equal(actions[0].with.workload_identity_provider, "projects/562809889891/locations/global/workloadIdentityPools/pcbc-website-release/providers/github");
-  assert.equal(actions[0].with.create_credentials_file, false);
-  assert.equal(actions[0].with.service_account, undefined);
-  const command = wake.steps.find(s => s.env?.FEDERATED_TOKEN).run;
-  const args = execFileSync("bash", ["-e", "-c", 'function curl() { printf "%s\\n" "$@"; }\n' + command],
-    { env: { FEDERATED_TOKEN: "test" }, encoding: "utf8" }).trim().split("\n");
-  assert.equal(args.at(-1), "https://run.googleapis.com/v2/projects/pcbc-production/locations/us-west1/jobs/pcbc-subscriber-worker:run");
-  assert.equal(args[args.indexOf("--data") + 1], "{}");
-  assert.ok(!args.some(a => a.startsWith("--retry")));
+test("both promotions survive two successive releases and a delayed copy without waking on a stale revision",()=>{
+  for (const [prior,next] of [[stale,staged],[staged,stale]]) {
+    assert.equal(probe(verify,next,prior,next.revision),0);
+    assert.equal(probe(wake,next,prior,next.revision),1);
+    assert.equal(probe(wake,next,next,next.revision),0);
+  }
 });
+
+for(const [job,target] of [[verify,"website-mirror"],[wake,"pcbc-subscriber-worker"]]) {
+  test(target+" uses one no-override POST, with no checkout, stored key or retries", () => {
+    assert.deepEqual(job.permissions, { "id-token": "write" });
+    const actions = job.steps.filter(s => s.uses);
+    assert.equal(actions.length,1);
+    assert.match(actions[0].uses,/^google-github-actions\/auth@[a-f0-9]{40}$/);
+    assert.equal(actions[0].with.project_id,"pcbc-production");
+    assert.equal(actions[0].with.workload_identity_provider,"projects/562809889891/locations/global/workloadIdentityPools/pcbc-website-release/providers/github");
+    assert.equal(actions[0].with.create_credentials_file,false);
+    assert.equal(actions[0].with.export_environment_variables,false);
+    assert.equal(actions[0].with.service_account,undefined);
+    const posts = job.steps.filter(s => s.env?.FEDERATED_TOKEN);
+    assert.equal(posts.length,1);
+    assert.equal(posts[0].if,undefined);
+    assert.equal(job.steps[1],actions[0]);
+    assert.equal(job.steps[2],posts[0]);
+    const command = posts[0].run.replace(' >> "$GITHUB_OUTPUT"', '');
+    const run = code => spawnSync("bash",["-eo","pipefail","-c","function curl() { "+code+"; }\n"+command],
+      {env:{PATH:process.env.PATH,FEDERATED_TOKEN:"test",GITHUB_OUTPUT:"/dev/stdout"},encoding:"utf8"});
+    const result=run('printf "%s\\n" "$@"');
+    assert.equal(result.status,0);
+    const args=result.stdout.trim().split("\n");
+    assert.deepEqual(args.filter(s=>s.startsWith("https://")),["https://run.googleapis.com/v2/projects/pcbc-production/locations/us-west1/jobs/"+target+":run"]);
+    assert.equal(args[args.indexOf("--data")+1],"{}");
+    assert.ok(!args.some(a=>a.startsWith("--retry")));
+    assert.equal(args.includes("requested=true"),job===verify);
+    const failure=run("return 7");
+    assert.equal(failure.status,7);
+    assert.doesNotMatch(failure.stdout,/requested=true/);
+  });
+}
