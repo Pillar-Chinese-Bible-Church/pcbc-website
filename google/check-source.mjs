@@ -1,6 +1,6 @@
 // Compare only the immutable inputs. Content edits use the approved renderer.
 // Never import modules from the candidate archive or execute any of its files.
-import { pathToFileURL } from "node:url";
+import { realpathSync } from "node:fs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readArchive, buildFingerprint } from "./mirror-source.mjs";
@@ -19,7 +19,7 @@ export function verifyBuild(actual,expected) {
     "No matching Google website build. Hold promotion until the matching images are verified.");
 }
 
-if(process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+if(process.argv[1] && realpathSync(process.argv[1]) === import.meta.filename) {
   const value=buildFingerprint(committedSource());
   if(process.argv[2]!=="--print") verifyBuild(value,process.env.PCBC_GOOGLE_BUILD);
   console.log(value);

@@ -6,6 +6,9 @@ eleventyExcludeFromCollections: true
 {% for name, value in documentHeaders -%}
 {{ "  " }}{{ name }}: {{ value | safe }}
 {% endfor %}
+https://pillarcbc.pages.dev/*
+  X-Robots-Tag: noindex
+
 /events/:slug/calendar.ics
   Content-Type: text/calendar; charset=utf-8
   Content-Disposition: attachment; filename=":slug.ics"

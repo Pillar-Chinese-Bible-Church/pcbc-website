@@ -34,3 +34,16 @@ test("content remains publishable, code and mixed builds fail closed",()=>{
   }
   for(const invalid of ["",null,undefined,"main","a".repeat(64)])assert.throws(()=>verifyBuild(approved,invalid));
 });
+
+test("only the fallback Pages hostname gets the alias indexing restriction",async()=>{
+  assert.match(readFileSync("src/headers.njk","utf8"),/^https:\/\/pillarcbc\.pages\.dev\/\*\n  X-Robots-Tag: noindex$/m);
+  for(const [route,func] of [["sermons","weeklySermons"],["bulletin","weeklyBulletin"]]){
+    const module=await import(route==="sermons"?"../lib/sermon-archive.js":"../lib/weekly-bulletin.js");
+    for(const host of ["pillarcbc.pages.dev","pillarcbc.org"]){
+      const request=new Request("https://"+host+"/"+route+"/",{method:"POST"});
+      const result=await module[func]({request,env:{}});
+      assert.equal(result.status,405);
+      assert.equal(result.headers.get("x-robots-tag"),host.endsWith("pages.dev")?"noindex":null);
+    }
+  }
+});
