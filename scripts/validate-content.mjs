@@ -81,7 +81,7 @@ export function validateContent() {
   }
   readLessons();
   assertInterfaceTranslations(lessonUi, "lessonUi");
-  assertUpcomingSermonLimit(readSermons());
+  assertUpcomingSermonLimit(readSermons(), Number(process.env.PCBC_RENDER_TIME || Date.now()));
   assertInterfaceTranslations(sermonUi, "sermonUi");
   eventData({ items }, { CF_PAGES_BRANCH: "live" }); // Includes duplicates and interval checks, even for drafts.
   for (const event of items) inspect(event, `events.${event.slug}`);

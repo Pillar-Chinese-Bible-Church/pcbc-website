@@ -10,6 +10,7 @@ import { documentHeaders } from "../lib/security-headers.js";
 
 export function checkSite(directory = "_site", production = false) {
   const root = path.resolve(directory);
+  const now = Number(process.env.PCBC_RENDER_TIME || Date.now());
   assert.ok(fs.readFileSync(path.join(root, "img/church-logo-white.png"))
     .equals(fs.readFileSync("src/images/church-logo-white.png")), "Email logo must be served unchanged");
   const output = fs.readdirSync(root, { recursive: true });
@@ -141,7 +142,7 @@ export function checkSite(directory = "_site", production = false) {
     for (const entry of readSermons().items.filter(entry => !retained.has(entry.date))) {
       for (const locale of locales) assert.ok(!fs.existsSync(path.join(root, locale.prefix, "sermons", entry.date)), `Excluded sermon leaked into production: ${entry.date}`);
     }
-    for (const event of readEvents().filter(event => event.sample || !event.published || Date.parse(event.end) <= Date.now())) {
+    for (const event of readEvents().filter(event => event.sample || !event.published || Date.parse(event.end) <= now)) {
       for (const locale of locales) assert.ok(!fs.existsSync(path.join(root, locale.prefix, "events", event.slug, "index.html")), `Excluded event leaked into production: ${event.slug}`);
     }
     for (const document of pages.values()) assert.equal(document.querySelectorAll(".sample-label").length, 0, "Sample copy leaked into production");

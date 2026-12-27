@@ -51,6 +51,10 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
+      - name: Require the reviewed Google build before promotion
+        env:
+          PCBC_GOOGLE_BUILD: ${{ vars.PCBC_GOOGLE_BUILD }}
+        run: node google/check-source.mjs
       - run: npm ci --ignore-scripts
       - name: Start a session for opening cleanup PRs
         if: vars.EXPIRY_APP_ID != ''
