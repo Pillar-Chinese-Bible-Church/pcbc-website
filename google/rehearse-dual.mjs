@@ -4,13 +4,15 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { performance } from "node:perf_hooks";
 import { sync } from "./mirror-job.mjs";
-import { pagesMarker,baseline } from "./mirror-source.mjs";
+import { pagesMarker,baseline as historical } from "./mirror-source.mjs";
 import { activeReader } from "./canonical-active.mjs";
 import { website } from "./reader.mjs";
 import { googleSource } from "./storage.mjs";
 import { digest } from "./release.mjs";
 
-const second="7a6354de770e6ed163616617c6fb1f654aedf144";
+// Optional pair of local fixture commits with the same content and the new renderer.
+const [baseline=historical,second="7a6354de770e6ed163616617c6fb1f654aedf144"]=process.argv.slice(2);
+for(const revision of [baseline,second])assert.match(revision,/^[0-9a-f]{40}$/);
 const env={WEBSITE_DATABASE:"pcbc-website",WEBSITE_BUCKET:"pcbc-production-published-562809889891",
   CONTACT_MODE:"production",WEBSITE_ORIGIN:"https://pillarcbc.org",RECAPTCHA_SITE_KEY:"fixture-canonical",
   MIRROR_BUILD:"sha256:"+"a".repeat(64)};
@@ -76,7 +78,7 @@ async function mock(url,options={}) {
   assert.equal(url,"https://codeload.github.com/Pillar-Chinese-Bible-Church/pcbc-website/tar.gz/"+head);
   return new Response(archives.get(head));
 }
-const reader=activeReader(env,mock,clock);
+export const reader=activeReader(env,mock,clock);
 const review=website(googleSource(env,mock),clock,{CONTACT_MODE:"review-delivery",RECAPTCHA_SITE_KEY:"fixture-review"});
 const get=(path,host=env.WEBSITE_ORIGIN)=>reader(new Request(host+path));
 const marker=async()=>{
