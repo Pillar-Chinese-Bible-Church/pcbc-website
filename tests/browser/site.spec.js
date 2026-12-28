@@ -20,6 +20,21 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
+test("Women’s Fellowship is on Tuesday at 10:45 in the schedule, description and footer", async ({ page }) => {
+  for (const [prefix, name, day, description, footer] of [
+    ["/?lang=zh-Hans", "姐妹会", "星期二", "每周二上午姐妹会", "姐妹会：星期二 上午10:45"],
+    ["/zh-hant/", "姐妹會", "星期二", "每週二上午姐妹會", "姐妹會：星期二 上午10:45"],
+    ["/en/", "Women’s Fellowship", "Tuesday", "Every Tuesday morning there’s Women’s Fellowship", "Women’s Fellowship: Tuesday, 10:45 AM"],
+  ]) {
+    await page.goto(origin + prefix);
+    const meeting = page.locator(".week-day").filter({ hasText: name });
+    await expect(meeting.locator("h3")).toHaveText(day);
+    await expect(meeting.locator(".week-slot").filter({ hasText: name }).locator("time")).toHaveAttribute("datetime", "10:45");
+    await expect(page.locator("#church-life")).toContainText(description);
+    await expect(page.locator("footer")).toContainText(footer);
+  }
+});
+
 test("mobile navigation, photo dialog, focus, and language switching", async ({ page }) => {
   await page.goto(origin + "/en/");
   const menu = page.locator("#menuBtn");

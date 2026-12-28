@@ -5,7 +5,7 @@ import { eleventyImageTransformPlugin } from "@11ty/eleventy-img";
 import { eventDetails } from "./lib/event-details.js";
 import { eventCalendar } from "./lib/event-calendar.js";
 import { eventData, formatEventDate } from "./lib/events.js";
-import { weeklySchedule } from "./lib/gatherings.js";
+import { currentHomepage, weeklySchedule } from "./lib/gatherings.js";
 import { readLessons, lessonData, lessonPreviewAllowed } from "./lib/sunday-school.js";
 import { readEvents } from "./lib/content.js";
 import { readSermons, sermonData, sermonArchiveWeeks, formatSermonDate, previewAllowed, paginatePastSermons, sermonArchiveReturn } from "./lib/sermons.js";
@@ -123,7 +123,10 @@ export default function (eleventyConfig) {
     return [{ ...page, view: "sermon", path: `/sermons/${sermon.date}/` }, ...(sermon.bulletin ? [{ ...page, view: "bulletin", path: `/sermons/${sermon.date}/bulletin/` }] : [])];
   })));
   eleventyConfig.addGlobalData("eventPages", () => getEvents().items.flatMap(event => locales.map(language => ({ event, language }))));
-  eleventyConfig.addDataExtension("yml,yaml", (contents) => yaml.load(contents));
+  eleventyConfig.addDataExtension("yml,yaml", (contents, path) => {
+    const data = yaml.load(contents);
+    return path.endsWith("/_data/homepage.yml") ? currentHomepage(data) : data;
+  });
   eleventyConfig.addFilter("json", value => JSON.stringify(value));
   eleventyConfig.addFilter("absoluteUrl", (value, origin) => new URL(value, origin).href);
 
