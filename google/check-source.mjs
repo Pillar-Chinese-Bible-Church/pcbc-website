@@ -3,7 +3,7 @@
 import { realpathSync } from "node:fs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { readArchive, buildFingerprint } from "./mirror-source.mjs";
+import { readArchive, buildFingerprint, packaged } from "./mirror-source.mjs";
 
 export function committedSource(ref="HEAD") {
   const git=(...args)=>execFileSync("git",args,{maxBuffer:64<<20,
@@ -35,6 +35,12 @@ export async function activeBuild(request=fetch) {
 
 if(process.argv[1] && realpathSync(process.argv[1]) === import.meta.filename) {
   const value=buildFingerprint(committedSource());
-  if(process.argv[2]!=="--print") verifyBuild(value,await activeBuild());
+  if(process.argv[2]!=="--print") {
+    // The isolated infrastructure replay runs from an independently pinned
+    // package with all Git protocols disabled. CI always verifies the reader.
+    const offline=!process.env.GITHUB_ACTIONS && process.env.GIT_ALLOW_PROTOCOL==="" &&
+      packaged && packaged===process.env.PCBC_GOOGLE_BUILD;
+    verifyBuild(value,offline?packaged:await activeBuild());
+  }
   console.log(value);
 }
