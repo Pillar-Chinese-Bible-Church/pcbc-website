@@ -4,8 +4,7 @@ import { readFileSync } from "node:fs";
 import { mediaWorkspace } from "./media.mjs";
 import { load } from "js-yaml";
 import nunjucks from "nunjucks";
-import posthtml from "posthtml";
-import { eleventyImageTransformPlugin } from "@11ty/eleventy-img";
+import { imageTransform } from "./image-transform.mjs";
 import { registerPages, registerFilters, imageOptions } from "../eleventy.config.js";
 import { eventData } from "../lib/events.js";
 import { lessonData } from "../lib/sunday-school.js";
@@ -27,30 +26,6 @@ const fixed = { langs, ui, contact, lessonUi, sermonUi, assets: assets(),
 const names = ["sunday-school", "lesson-search-index", "event", "event-calendar", "index",
   "sermons", "sermon-entry", "sermon-search-index", "bulletin", "sermon-archive-manifest",
   "bulletin-manifest", "sitemap", "404", "about", "teach", "giving", "contact"];
-
-function imageTransform(input) {
-  // Resolve only local files. The static release still owns optimized assets.
-  let plugin;
-  eleventyImageTransformPlugin({
-    directories: { input, output: ".cache/pilot" },
-    addJavaScriptFunction() {},
-    htmlTransformer: { addPosthtmlPlugin(_, factory) { plugin = factory; } },
-  }, {
-    ...imageOptions(), statsOnly: true, transformOnRequest: false,
-    // The plugin otherwise retains a process-wide entry for every temporary
-    // poster directory, including discarded drafts.
-    useCache: input === "src",
-  });
-  return async (html, path) => {
-    const result = await posthtml().use(tree => tree.match({ tag: "img" }, node => {
-      const attrs = node.attrs;
-      if (!Object.hasOwn(attrs, "eleventy:ignore"))
-        assert.match(attrs.src, /^\/images\/[a-zA-Z0-9_-]+\.(?:jpe?g|webp|png)$/);
-      return node;
-    })).use(plugin({ page: { url: path, inputPath: input + "/index.njk" } })).process(html);
-    return result.html;
-  };
-}
 
 function templates(calendarAt) {
   const env = new nunjucks.Environment(new nunjucks.FileSystemLoader("src/_includes"), { autoescape: true });
@@ -85,12 +60,11 @@ function templates(calendarAt) {
   return { pages: names.map(compile), css: compile("styles").render({}, {}) };
 }
 
-export function renderer(calendarAt, contactKey, input = "src") {
+export function renderer(calendarAt, contactKey, input = "src", transform = imageTransform(input, imageOptions())) {
   assert.match(contactKey, /^[A-Za-z0-9_-]{1,128}$/);
   const contactConfig = { mode: "production", key: contactKey, policy: deliveryPolicy(directEndpoint).contactPolicy };
   assert(Number.isFinite(calendarAt));
   const { pages, css } = templates(calendarAt);
-  const transform = imageTransform(input);
   return { css, views(content, now, poster) {
     validateShape(content);
     assertUpcomingSermonLimit(content.sermons, now);
@@ -134,7 +108,7 @@ export function renderer(calendarAt, contactKey, input = "src") {
           media[name] = await poster(name);
         }
         return mediaWorkspace({ content: { events: { items: images }, sermons: { items: [] } }, media },
-          dir => imageTransform(dir)(body, path));
+          transformPoster => transformPoster(body, path));
       },
     };
   } };

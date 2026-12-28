@@ -3,8 +3,7 @@ import { join } from "node:path";
 import { inspect } from "../google/canonical.mjs";
 import { approved } from "./snapshot.mjs";
 import assert from "node:assert/strict";
-import Image from "@11ty/eleventy-img";
-import { imageOptions } from "../eleventy.config.js";
+import { posterVariants } from "./media.mjs";
 import { canonical, digest, id, safePath } from "../google/release.mjs";
 import { mediaIndex, requireInput, uuid, keys, hydrate } from "../google/direct-content.mjs";
 import { sameWindow } from "../google/preview-cache.mjs";
@@ -75,10 +74,9 @@ async function stage(store, { data, view, pointer, now }) {
   for (const [path, bytes] of await publicPosters(data, now, [])) {
     if (index[path] === digest(bytes)) continue;
     index[path] = await store.put("pilot-assets", bytes);
-    const variants = await Image(bytes, { ...imageOptions(), dryRun: true, useCache: false });
-    for (const file of Object.values(variants).flat()) {
+    for (const file of await posterVariants(bytes)) {
       const key = file.url.slice(1);
-      const sha = await store.put("pilot-assets", file.buffer);
+      const sha = await store.put("pilot-assets", Buffer.from(file.buffer));
       assert(!Object.hasOwn(index, key) || index[key] === sha);
       index[key] = sha;
     }

@@ -12,7 +12,7 @@ import { renderer } from "./pages.mjs";
 import { windowFor } from "./window.mjs";
 
 export function templateBuild(data, contactKey) {
-  const modules = ["pages.mjs", "media.mjs", "window.mjs", "preview.mjs", "../google/direct-render.mjs",
+  const modules = ["pages.mjs", "media.mjs", "image-transform.mjs", "image-worker.mjs", "window.mjs", "preview.mjs", "../google/direct-render.mjs",
     "../google/direct-content.mjs", "../google/posters.mjs"];
   return digest(canonical([contactKey, withRenderer(data, rendererFingerprint),
     ...modules.map(path => digest(readFileSync(new URL(path, import.meta.url))))]));
@@ -44,8 +44,8 @@ export function privatePilot({ store, clock, build, calendarAt, contactKey }) {
       const list = input.collection === "lessons" ? "/sunday-school/" : "/";
       for (const prefix of ["", "/en", "/zh-hant"]) paths.push(prefix + list);
     }
-    const pages = await mediaWorkspace(data, async dir => {
-      const render = dir ? renderer(calendarAt, contactKey, dir) : engine;
+    const pages = await mediaWorkspace(data, async transform => {
+      const render = transform ? renderer(calendarAt, contactKey, "src", transform) : engine;
       const views = render.views(data.content, now);
       const result = new Map();
       for (const path of paths) {
