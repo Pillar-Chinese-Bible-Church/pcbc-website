@@ -69,8 +69,9 @@ The layout follows City Light Bible Church's site, with the friendlier photo sec
 Portal event editors can review a preview and choose **Approve and publish**.
 That releases approved content through the guarded flow in
 [PORTAL-PUBLISHING.md](PORTAL-PUBLISHING.md), with progress shown in the portal.
-Code, layout, schema and other releases still use the manual process below.
-Release any code waiting on main before publishing another portal event.
+Code and layout merges now [deploy automatically](AUTOMATIC-RELEASE.md).
+Wait for **Release website code** to finish before publishing another Portal edit.
+The button below remains available for reviewed editorial content.
 
 ### Preview a proposed code change without merging
 
@@ -83,8 +84,7 @@ If no preview appears, check branch controls and the deployment build log.
 
 Review all three languages, mobile navigation, 信仰告白, event details, and images
 on that preview. Do not run **Publish website** to generate a feature preview.
-Merging a PR changes the shared `main` preview; the separate publish workflow
-still controls `live`.
+Merging a code PR starts automatic deployment. Complete your review before merging.
 
 ### Content publishing
 
@@ -105,7 +105,7 @@ Pages CMS / Dashboard → editing branch → PR + passing checks → main
 | `main` | Validated code and content PRs merge here; shared preview | https://main.pillarcbc.pages.dev |
 | `live` | The real site | https://pillarcbc.org |
 
-**To publish:** review the Cloudflare preview for a commit on `main` and copy its full
+**For a reviewed CMS-only release**, review the Cloudflare preview for a commit on `main` and copy its full
 40-character commit SHA. On GitHub open **Actions → Publish website → Run workflow**,
 select `main`, and paste that SHA into `commit_sha`. The workflow installs with Node 22,
 runs tests and checks both production and feature-preview builds, then fast-forwards
@@ -306,7 +306,7 @@ Use this checklist to rebuild or move the site. Domain setup may still need conf
 
 | Problem | What to check |
 | --- | --- |
-| A change doesn't appear on the live site | It's only on the preview until someone presses **Publish website**. |
+| A change doesn't appear on the live site | Check **Release website code** or the corresponding content approval and copy. |
 | A change doesn't appear on the preview either | Check the editing branch deployment; the shared `main` preview changes only after merging the PR. Inspect Cloudflare build logs. |
 | Pages CMS cannot save to main | Select an editing branch and open a PR; main requires passing checks. |
 | A Cloudflare build failed | Open the failed deployment and read the build log. Often it's a YAML mistake (wrong indentation or a missing quote) from a hand edit. |

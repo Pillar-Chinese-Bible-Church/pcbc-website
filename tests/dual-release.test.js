@@ -11,7 +11,7 @@ test("manual, Portal and expiry require the reviewed code before any promotion",
     const steps=(jobs.validate??jobs.expire).steps;
     const i=steps.findIndex(s=>s.run==="node google/check-source.mjs");
     assert.ok(i>0 && i<steps.findIndex(s=>s.run?.startsWith("npm ci")));
-    assert.equal(steps[i].env.PCBC_GOOGLE_BUILD,"${{ vars.PCBC_GOOGLE_BUILD }}");
+    assert.equal(steps[i].env,undefined);
     assert.equal(steps[i].if,undefined);
     assert.equal(steps[i]["continue-on-error"],undefined);
     if(jobs.publish)assert.equal(jobs.publish.needs,"validate");

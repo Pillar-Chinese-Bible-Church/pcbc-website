@@ -24,16 +24,20 @@ export function productionConfig(env) {
     assert.ok(!env[name],"Unexpected active reader or mirror configuration");
 }
 
-export async function verifyActiveForm(release,key) {
-  assert.equal(release.manifest.files["assets/contact.js"]?.sha256,scriptHash);
+export async function verifyActiveForm(release,key,previous) {
+  // During a rolling release, accept the precise prior client under the same
+  // origin, CSP, mode and key. The mirror still only produces the new client.
+  const hash=release.manifest.files["assets/contact.js"]?.sha256;
+  assert.match(hash,id);
+  assert.ok(hash===scriptHash || hash===previous,"Unexpected active contact client");
   await release.bytes("assets/contact.js");
   await Promise.all(locales.map(async ([prefix])=>{
     const name=prefix+"contact/index.html";
-    assert.equal(inspectPage(name,await release.bytes(name),"production"),key);
+    assert.equal(inspectPage(name,await release.bytes(name),"production",hash),key);
   }));
 }
 
-function inspectPage(name,bytes,mode) {
+function inspectPage(name,bytes,mode,client=scriptHash) {
   const page=name.replace(/^assets\/sermon-weeks\/\d{4}-\d\d-\d\d\//,"");
   const path=page.replace(/index\.html$/,"");
   const raw=bytes.toString();
@@ -59,7 +63,7 @@ function inspectPage(name,bytes,mode) {
   assert.equal(form.dataset.language,locales.find(([prefix])=>name===prefix+"contact/index.html")[1]);
   assert.equal(form.getAttribute("action"),"/api/contact");
   assert.equal(only('meta[http-equiv="Content-Security-Policy"]').getAttribute("content"),policy);
-  assert.equal(only('script[src^="/assets/contact.js"]').getAttribute("src"),"/assets/contact.js?v="+scriptHash.slice(0,16));
+  assert.equal(only('script[src^="/assets/contact.js"]').getAttribute("src"),"/assets/contact.js?v="+client.slice(0,16));
   assert.match(form.dataset.recaptchaSiteKey||"",publicKey);
   return form.dataset.recaptchaSiteKey;
 }

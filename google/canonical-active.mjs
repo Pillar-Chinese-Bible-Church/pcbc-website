@@ -13,6 +13,7 @@ export function activeReader(env,request=fetch,clock=Date.now) {
   const source=googleSource(env,request);
   const current=releaseReader(source);
   const key=env.RECAPTCHA_SITE_KEY;
+  if(env.PREVIOUS_CONTACT_SHA) assert.match(env.PREVIOUS_CONTACT_SHA,/^[a-f0-9]{64}$/);
   let bound;
   return canonicalHandler(async()=>{
     // Never derive the public Git proof from the notification or candidate.
@@ -23,10 +24,12 @@ export function activeReader(env,request=fetch,clock=Date.now) {
     const release=await current(pin);
     for(const name of ["sourceSha","contentRevision","rendererDigest"])
       assert.equal(fields[name].stringValue,release.manifest[name]);
-    if(bound?.manifest===release.manifest) return bound;
-    await verifyActiveForm(release,key);
+    const build=fields.websiteBuild?.stringValue;
+    if(build!==undefined) assert.match(build,/^[a-f0-9]{64}$/);
+    if(bound?.manifest===release.manifest && bound.build===build) return bound;
+    await verifyActiveForm(release,key,env.PREVIOUS_CONTACT_SHA);
     const render=websiteFromRelease(async()=>release,clock,{RECAPTCHA_SITE_KEY:key});
-    bound={manifest:release.manifest,render};
+    bound={manifest:release.manifest,render,build};
     return bound;
   });
 }

@@ -1,8 +1,8 @@
 # Publishing portal content
 
 The portal's explicit approval actions may merge and release reviewed
-event, lesson or sermon content. Code, layout, schema and other changes still use the manual **Publish
-website** workflow. Both workflows and scheduled expiry share the `publish` concurrency group and use
+event, lesson or sermon content. Code and layout changes use [automatic releases](AUTOMATIC-RELEASE.md).
+The manual content workflow, code releases, Portal and scheduled expiry share the `publish` concurrency group and use
 the existing non-forced `scripts/publish.sh` promotion.
 
 ## Production branch controls
@@ -20,7 +20,7 @@ editor App separate.
 In GitHub, restrict the website's `production-release` environment to `main`.
 Save the release App's client ID as the environment variable
 `WEBSITE_RELEASE_APP_ID` and its private key as the environment secret
-`WEBSITE_RELEASE_APP_KEY`. The three publishers then use short-lived App tokens
+`WEBSITE_RELEASE_APP_KEY`. The publishers then use short-lived App tokens
 for the promotion. Scheduled expiry uses its job token to stage the cleanup,
 read CI results and request the protected merge.
 
@@ -47,8 +47,7 @@ The daily job queues with the other publishers. It verifies the served revision 
 opening and merging a cleanup PR. A failed run removes its unchanged temporary branch.
 If a merge succeeded but publication stopped, rerun on main with dry run off.
 Recovery requires the expiry App's merged PR, the original live parent, an identical
-checked tree and an exact reproduction of the cleanup. Unrelated website changes
-still require manual publication.
+checked tree and an exact reproduction of the cleanup. Separate any pending content release from code merges.
 
 ## Trust and release boundaries
 

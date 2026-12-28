@@ -67,7 +67,7 @@ export function canonicalHandler(resolve) {
     if(path==="/assets/release.json"){
       const proof=JSON.stringify({version:1,revision:manifest.sourceSha,branch:"live"});
       return new Response(head?null:proof,{headers:{
-        ...privateHeaders,"X-PCBC-Release":manifest.releaseId,"Content-Type":"application/json; charset=utf-8"}});
+        ...privateHeaders,...(snapshot.build?{"X-PCBC-Build":snapshot.build}:{}),"X-PCBC-Release":manifest.releaseId,"Content-Type":"application/json; charset=utf-8"}});
     }
     const response=await render(request);
     for(const [name,value] of Object.entries(headers)) response.headers.set(name,value);
