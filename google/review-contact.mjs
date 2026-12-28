@@ -26,6 +26,16 @@ export function productionContact(output, release, key) {
   return renderContact(output,release,key,"production",deliveryPolicy(formOrigin));
 }
 
+function fingerprint(renderer,mode,documentHeaders,script,key) {
+  return digest(canonical({renderer,mode,documentHeaders,
+    adapter:digest(readFileSync(new URL(import.meta.url))),script:digest(script),publicSiteKey:key}));
+}
+
+export function productionFingerprint(renderer,key) {
+  return fingerprint(renderer,"production",deliveryPolicy(formOrigin).documentHeaders,
+    readFileSync(new URL("review-contact.js",import.meta.url)),key);
+}
+
 function renderContact(output,release,key,mode,{contactPolicy,documentHeaders}) {
   assert.ok(typeof key==="string" && /^[A-Za-z0-9_-]{1,128}$/.test(key),"Invalid public reCAPTCHA site key");
   const path=join(output,"manifest.json");
@@ -56,8 +66,7 @@ function renderContact(output,release,key,mode,{contactPolicy,documentHeaders}) 
     write(name,Buffer.from(html));
   }
   write("assets/contact.js",script);
-  body.rendererDigest=digest(canonical({renderer:body.rendererDigest,mode,documentHeaders,
-    adapter:digest(readFileSync(new URL(import.meta.url))),script:digest(script),publicSiteKey:key}));
+  body.rendererDigest=fingerprint(body.rendererDigest,mode,documentHeaders,script,key);
   const next=digest(canonical(body));
   assert.notEqual(releaseId,next);
   writeFileSync(path,canonical({...body,releaseId:next}));

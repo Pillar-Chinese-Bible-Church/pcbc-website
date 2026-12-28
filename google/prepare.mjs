@@ -5,16 +5,18 @@ import { join, resolve, dirname } from "node:path";
 import { existsSync, mkdirSync, readFileSync, cpSync, writeFileSync, renameSync, mkdtempSync, rmSync } from "node:fs";
 import { describe, digest, changes, verifyManifest, canonical, id, marker } from "./release.mjs";
 import { publicPosters } from "./posters.mjs";
-import { root, withRenderer, writeInput, readInput, importTree, reverseExport } from "./workspace.mjs";
+import { rendererFingerprint, withRenderer, writeInput, readInput, importTree, reverseExport } from "./workspace.mjs";
 
 const { values: args, positionals } = parseArgs({ allowPositionals: true,
-  options: { "retain-posters": { type: "string", multiple: true }, ...Object.fromEntries(["out", "source", "input", "compare", "renderer", "at"].map(key => [key, { type: "string" }])) } });
+  options: { "retain-posters": { type: "string", multiple: true }, ...Object.fromEntries(["out", "source", "input", "compare", "renderer", "at","calendar-at"].map(key => [key, { type: "string" }])) } });
 const [command] = positionals;
 assert.ok(positionals.length === 1 && ["import","render","export","verify"].includes(command),
   "Use import --source SHA, render/export/verify --input directory. Optional --out new-directory, --compare directory");
 assert.ok(command === "render" || !args["retain-posters"], "Poster retention is render-only");
 const now = args.at ? Date.parse(args.at) : Date.now();
 assert.ok(Number.isFinite(now));
+const calendarAt=args["calendar-at"]===undefined ? now : Date.parse(args["calendar-at"]);
+assert.ok(Number.isFinite(calendarAt));
 
 function stage(action) {
   const out = resolve(args.out);
@@ -31,18 +33,12 @@ function stage(action) {
 
 function render(data, out, posters) {
   return withRenderer(data, dir => {
-    const rendererDigest = args.renderer || digest(canonical({
-      inputs: Object.fromEntries(Object.entries(describe(dir)).filter(([path]) =>
-        !path.startsWith("content/") && !path.endsWith(".yml") && !path.startsWith("src/images/"))),
-      versions: { node: process.version, arch: process.arch, platform: process.platform },
-      lock: digest(readFileSync(new URL("package-lock.json", root))),
-      google: Object.fromEntries(["workspace.mjs", "prepare.mjs", "posters.mjs", "release.mjs", "fields.mjs", "../.pages.yml"].map(name =>
-        [name, digest(readFileSync(new URL(name, import.meta.url)))])),
-    }));
+    const rendererDigest = args.renderer || rendererFingerprint(dir);
     assert.match(rendererDigest, id);
     const options = { cwd: dir, stdio: ["ignore", "ignore", "inherit"], env: {
       PATH: process.env.PATH, CF_PAGES_BRANCH: "live", CF_PAGES_COMMIT_SHA: data.content.sourceSha,
       NODE_ENV: "production", TZ: "UTC", PCBC_RENDER_TIME: String(now),
+      PCBC_CALENDAR_STAMP: String(calendarAt),
     } };
     execFileSync(process.execPath, ["scripts/validate-content.mjs"], options);
     execFileSync(process.execPath, ["scripts/build.mjs"], options);

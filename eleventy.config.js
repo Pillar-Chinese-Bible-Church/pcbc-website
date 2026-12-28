@@ -135,8 +135,11 @@ export default function (eleventyConfig) {
   eleventyConfig.addFilter("sermonArchiveReturn", sermonArchiveReturn);
   eleventyConfig.addFilter("eventDetails", (field, lang) =>
     lang === "zh-Hant" && !field.hant ? eventDetails(field.zh, toHant) : eventDetails(pick(field, lang)));
+  // A direct proposal and its fallback rebuild share the same revision
+  // timestamp. Only ICS metadata uses it. Visibility still uses renderTime.
+  const calendarStamp=Number(process.env.PCBC_CALENDAR_STAMP ?? renderTime);
   eleventyConfig.addFilter("eventCalendar", renderTime === undefined ? eventCalendar :
-    (event, origin) => eventCalendar(event, origin, new Date(renderTime)));
+    (event, origin) => eventCalendar(event, origin, new Date(calendarStamp)));
   eleventyConfig.addFilter("eventDate", (s, lang) => formatEventDate(s, lang));
   eleventyConfig.addFilter("eventTime", (s, lang) => formatEventDate(s, lang, true));
   eleventyConfig.addFilter("weeklySchedule", weeklySchedule);

@@ -93,12 +93,13 @@ export function previewPages(paths,read) {
   return Object.keys(pages).length ? pages : undefined;
 }
 
-export function render(data,dir,now,key,path,paths) {
+export function render(data,dir,now,key,path,paths,calendarAt=now) {
   const input=join(dir,"input"),out=join(dir,"output");
   writeInput(input,data);
   let raw;
   try{
-    raw=prepare("render","--input",input,"--out",out,"--at",new Date(now).toISOString());
+    raw=prepare("render","--input",input,"--out",out,"--at",new Date(now).toISOString(),
+      "--calendar-at",new Date(calendarAt).toISOString());
   } catch { throw new Rejection(400,"render"); }
   const pin=productionContact(out,raw.releaseId,key);
   const {manifest}=inspect(out,pin,"production",key);
