@@ -1,0 +1,42 @@
+{
+  "gatherings": [
+    {
+      "name": { "zh": "姐妹会", "hant": "姐妹會", "en": "Women’s Fellowship" },
+      "weekday": "tue",
+      "time": "10:45",
+      "place": { "zh": "教会", "en": "Church" }
+    },
+    {
+      "name": { "zh": "祷告会", "en": "Prayer Meeting" },
+      "weekday": "wed",
+      "time": "20:00",
+      "place": { "zh": "线上", "en": "Online" }
+    },
+    {
+      "name": { "zh": "查经班", "en": "Bible Study" },
+      "weekday": "thu",
+      "time": "20:30",
+      "place": { "zh": "线上", "en": "Online" }
+    },
+    {
+      "name": { "zh": "青年团契", "en": "Young Adults Fellowship" },
+      "weekday": "fri",
+      "time": "18:30",
+      "place": { "zh": "教会", "en": "Church" },
+      "topic": { "zh": "信仰讨论、查经和门训", "en": "Discussions about faith, Bible study, and discipleship" }
+    },
+    {
+      "name": { "zh": "庇哩亚团契", "hant": "庇哩亞團契", "en": "Berea Fellowship" },
+      "weekday": "fri",
+      "time": "18:30",
+      "place": { "zh": "教会", "en": "Church" }
+    }
+  ],
+  "study": {
+    "image": "/images/study-group.jpg",
+    "text": {
+      "zh": "我们每周有姐妹会、线上祷告会和线上查经班。团契聚会时，我们也一起查经、分组讨论。不需要有任何圣经基础，带着你的问题和思考，我们一起探讨生命、寻求真理。",
+      "en": "Each week we gather for Women’s Fellowship, an online prayer meeting and an online Bible study. We also study the Bible in small groups at our fellowship meetings. You don’t need to know anything about the Bible to join. Bring your questions and thoughts, and we will seek the truth and meaning of life together."
+    }
+  }
+}
