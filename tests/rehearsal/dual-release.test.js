@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
-import { verifyBuild } from "../google/check-source.mjs";
-import { buildFingerprint,checkSource } from "../google/mirror-source.mjs";
+import { verifyBuild } from "../../google/check-source.mjs";
+import { buildFingerprint,checkSource } from "../../google/mirror-source.mjs";
 
 test("content remains publishable, code and mixed builds fail closed",()=>{
   const files=new Map([["lib/reader.mjs",Buffer.from("approved")]]);
@@ -13,7 +13,7 @@ test("content remains publishable, code and mixed builds fail closed",()=>{
     verifyBuild(buildFingerprint(files),approved);
     checkSource(files,approved);
   }
-  for(const key of ["src/images/poster.jpg","src/_data/giving.yml","google/reader.mjs","src/index.njk","functions/api/contact.js","Dockerfile.google","package-lock.json","google/deployed-source.sha256"]){
+  for(const key of ["src/images/poster.jpg","src/_data/giving.yml","google/reader.mjs","src/index.njk","src/assets/contact.js","google/contact-message.mjs","Dockerfile.google","package-lock.json","google/deployed-source.sha256"]){
     files.set(key,Buffer.from("new"));
     assert.throws(()=>verifyBuild(buildFingerprint(files),approved));
     assert.throws(()=>checkSource(files,approved));
@@ -25,7 +25,7 @@ test("content remains publishable, code and mixed builds fail closed",()=>{
 test("only the fallback Pages hostname gets the alias indexing restriction",async()=>{
   assert.match(readFileSync("src/headers.njk","utf8"),/^https:\/\/pillarcbc\.pages\.dev\/\*\n  X-Robots-Tag: noindex$/m);
   for(const [route,func] of [["sermons","weeklySermons"],["bulletin","weeklyBulletin"]]){
-    const module=await import(route==="sermons"?"../lib/sermon-archive.js":"../lib/weekly-bulletin.js");
+    const module=await import(route==="sermons"?"../../lib/sermon-archive.js":"../../lib/weekly-bulletin.js");
     for(const host of ["pillarcbc.pages.dev","pillarcbc.org"]){
       const request=new Request("https://"+host+"/"+route+"/",{method:"POST"});
       const result=await module[func]({request,env:{}});

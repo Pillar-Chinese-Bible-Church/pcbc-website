@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { configHash, releaseStore, sync } from "../google/mirror-job.mjs";
-import { digest, canonical } from "../google/release.mjs";
+import { configHash, releaseStore, sync } from "../../google/mirror-job.mjs";
+import { digest, canonical } from "../../google/release.mjs";
 
 const source="a".repeat(40), pin="1".repeat(64);
 const fields={releaseId:{stringValue:pin},sourceSha:{stringValue:source},
@@ -129,4 +129,14 @@ test("a review mirror cannot downgrade an active production release",async()=>{
   }};
   await assert.rejects(sync({env:{CONTACT_MODE:"review-delivery",RECAPTCHA_SITE_KEY:"review"},store,request:live}),
     /Review job cannot replace/);
+});
+
+test("an unpinned historical mirror refuses unreviewed source",async()=>{
+  const {checkSource}=await import("../../google/mirror-source.mjs");
+  assert.throws(()=>checkSource(new Map()),/Unreviewed public source drift/);
+});
+
+test("a historical mirror stops before network access on a direct release",async()=>{
+  const store={active:async()=>({fields:{directVersion:{integerValue:"1"}}})};
+  await assert.rejects(sync({store,request:async()=>assert.fail("unexpected request")}),/Direct publication/);
 });

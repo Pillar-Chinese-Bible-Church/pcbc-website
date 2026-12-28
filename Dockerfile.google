@@ -8,9 +8,13 @@ RUN npm ci --no-audit --no-fund
 FROM dependencies AS renderer-base
 COPY .pages.yml eleventy.config.js ./
 COPY lib/ lib/
-COPY scripts/ scripts/
+COPY scripts/build.mjs scripts/check-event-contract.mjs scripts/check-portal-events.mjs scripts/check-site.mjs scripts/validate-content.mjs scripts/
 COPY schemas/ schemas/
-COPY google/ google/
+COPY google/fields.mjs google/legacy-settings.mjs google/legacy-settings.json google/direct-seed.json google/
+COPY google/workspace.mjs google/prepare.mjs google/posters.mjs google/release.mjs google/
+COPY google/render-process.mjs google/credentials.mjs google/release-store.mjs google/writer-lease.mjs google/
+COPY google/canonical.mjs google/form-ingress.mjs google/review-headers.mjs google/review-contact.js google/review-contact.mjs google/
+COPY google/packaged.mjs google/
 
 FROM renderer-base AS static-inputs
 COPY src/ src/
@@ -48,22 +52,28 @@ RUN chmod -R a+rX /app/functions /app/google
 USER node
 CMD ["node", "google/delivery.mjs"]
 
+# Historical rehearsal targets alone include GitHub and Pages adapters.
 FROM renderer AS mirror
 USER root
+COPY google/mirror-job.mjs google/mirror-input.mjs google/mirror-base.json google/mirror-source.mjs google/source-inventory.mjs google/
 RUN chmod -R a+rX /app
 USER node
 ENTRYPOINT ["node", "google/mirror-job.mjs"]
 
-# Job only. The release planner and tests come from the pinned infrastructure checkout.
-FROM mirror AS mirror-retention
+# Retention comes from the pinned infrastructure image. Never inherit the mirror adapter.
+FROM renderer AS retained-renderer
 USER root
-# Require the immutable source fingerprint prepared from the reviewed Git commit.
+COPY google/deployed-source.sha256 google/
 RUN grep -Eq '^[a-f0-9]{64}$' /app/google/deployed-source.sha256
 RUN apt-get update && apt-get install --no-install-recommends -y python3 ca-certificates && rm -rf /var/lib/apt/lists/*
 COPY retention/ retention/
-RUN chmod -R a+rX /app/retention
+RUN chmod -R a+rX /app
 USER node
 RUN cd /app/retention && /usr/bin/python3 -B -m unittest -q
+
+FROM retained-renderer AS mirror-retention
+COPY --chown=node:node google/mirror-job.mjs google/mirror-input.mjs google/mirror-base.json google/mirror-source.mjs google/source-inventory.mjs google/
+ENTRYPOINT ["node", "google/mirror-job.mjs"]
 
 FROM reader AS benchmark
 USER root
@@ -100,6 +110,8 @@ USER node
 CMD ["node", "google/canonical-active.mjs"]
 
 # Dedicated private Cloud Run services and the code-only re-render job.
-FROM mirror-retention AS direct
+FROM retained-renderer AS direct
+COPY --chown=node:node google/direct.mjs google/direct-activation.mjs google/direct-content.mjs google/direct-render.mjs google/
+COPY --chown=node:node google/direct_retention.py google/preview-cache.mjs google/server.mjs google/
 RUN node --input-type=module -e "import { staticFiles } from './google/workspace.mjs';staticFiles()"
 ENTRYPOINT ["node", "google/direct.mjs"]

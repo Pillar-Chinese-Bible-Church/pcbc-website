@@ -31,7 +31,7 @@ jobs:
         run: |
           npm ci
           npm run check:contract
-          python3 -B tests/test_website_deploy.py
+          python3 -I -B tests/test_website_deploy.py
           npm run check
           npx --no-install playwright install --with-deps chromium
           npm run test:browser
@@ -83,3 +83,25 @@ jobs:
         env:
           CLOUDSDK_AUTH_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
         run: python3 -I google/deploy.py verify
+  release-failure:
+    name: Website release needs attention
+    needs: [validate, release]
+    if: always() && (needs.validate.result == 'failure' || needs.release.result == 'failure')
+    permissions: {}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Flag the failed release and link recovery instructions
+        env:
+          VALIDATE: ${{ needs.validate.result }}
+          RELEASE: ${{ needs.release.result }}
+        run: |
+          echo "::error title=Website release failed::Check the active build and exact execution before retrying. See the run summary."
+          {
+            echo "## Website release needs attention"
+            echo "Commit \`$GITHUB_SHA\` • validation $VALIDATE • deployment $RELEASE"
+            echo
+            echo "Check both public markers, the execution and staged images before retrying. A failed check can follow activation."
+            echo "[Recovery instructions]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/AUTOMATIC-RELEASE.md#recovery)"
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit 1

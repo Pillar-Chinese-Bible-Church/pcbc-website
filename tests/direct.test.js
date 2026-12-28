@@ -8,7 +8,6 @@ import { publisher } from "../google/direct.mjs";
 import { candidate,seed,expire,mediaIndex } from "../google/direct-content.mjs";
 import { inert,previewPages,render,reviewPaths } from "../google/direct-render.mjs";
 import { importPublic, snapshot, editorial } from "../google/workspace.mjs";
-import { sync } from "../google/mirror-job.mjs";
 import { LeaseConflict,leaseMs } from "../google/writer-lease.mjs";
 import { googleStore } from "../google/release-store.mjs";
 import { canonical,digest,marker } from "../google/release.mjs";
@@ -152,7 +151,7 @@ test("history and scheduler surfaces cannot invoke Portal actions and never trus
   await call(f.portal,"preview",{...lesson(f.data),settings:{}},400);
   await call(f.app("expire",f.options),"expire",{at:0},400);
   assert.equal(f.commits.length,1);
-  await assert.rejects(sync({store:f.store,request:async()=>assert.fail("unexpected request")}),/Direct publication/);
+  assert.ok((await f.store.active()).fields.directVersion);
 });
 
 test("exact approvals, competing activation, lost response, superseded retry, code rebuild and expiry form one immutable chain",async()=>{

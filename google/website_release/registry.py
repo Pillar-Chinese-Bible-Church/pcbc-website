@@ -1,0 +1,89 @@
+"""Build, pin and verify reviewed images in the website registry."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+
+from . import DIGEST, JOB, PRIVATE, PROJECT, READER, REGION, REGISTRY, TARGETS, require, run
+
+# Reuse just the four private, reviewed retention modules from the protected
+# original mirror. No infra checkout credentials and no private source in Git.
+RETENTION = REGISTRY + "website-mirror@sha256:225a87c02e6af562eea4f7357f9ee446052f53965976c5350318147e8d84bd53"
+FILES = {
+    "cleanup.py": "9ddc29dd51a7aca352c31aa0b56de9f6131b14e3ee36cfa5eda1b7268643453d",
+    "plan.py": "794bf47894d006d9686b96ed8032724962b13a9b2acabe4e87449f4a78044df7",
+    "test_cleanup.py": "89021bc58cd0d0bd0f63bacc0c2e75226efa807b79c4490e6570121ae8426671",
+    "test_plan.py": "2960db89074580c098aa6544f8e0338e69f5910270cbd1a2e490ae2e28e22f3e",
+}
+
+
+def tag_request(method, path, payload=None):
+    url = "https://artifactregistry.googleapis.com/v1/" + path
+    headers = {"Authorization":"Bearer " + os.environ["CLOUDSDK_AUTH_ACCESS_TOKEN"],
+               "Content-Type":"application/json"}
+    req = Request(url, method=method, headers=headers, data=json.dumps(payload).encode() if payload else None)
+    with urlopen(req, timeout=30) as response:
+        return json.load(response)
+
+
+def tag(name, image, suffix):
+    # Keep each existing protection in place. The CLI replaces tags by deleting
+    # and recreating them, which requires unnecessary deletion rights.
+    package = TARGETS[name][0]
+    prefix = REGISTRY + package + "@"
+    require(image.startswith(prefix) and re.fullmatch(DIGEST, image[len(prefix):]), "Invalid tag destination")
+    require(suffix in ("retention-source","incoming","live","rollback"), "Invalid tag")
+    label = ("pcbc-production-" if name == READER else "pcbc-") + suffix
+    parent = f"projects/{PROJECT}/locations/{REGION}/repositories/website/packages/{package}"
+    tags = parent + "/tags"
+    path = tags + "/" + label
+    version = parent + "/versions/" + image[len(prefix):]
+    try:
+        tag_request("POST", tags + "?tagId=" + label, {"version":version})
+    except HTTPError as error:
+        if error.code != 409:
+            raise
+        tag_request("PATCH", path + "?updateMask=version", {"version":version})
+    require(tag_request("GET", path)["version"].endswith("/versions/" + image[len(prefix):]),
+            "Artifact Registry tag verification failed")
+
+
+def build_all(fingerprint, target):
+    subprocess.run(["docker", "login", "-u", "oauth2accesstoken", "--password-stdin", REGION+"-docker.pkg.dev"],
+                   input=os.environ["CLOUDSDK_AUTH_ACCESS_TOKEN"], text=True, check=True)
+    tag(JOB, RETENTION, "retention-source")
+    Path("retention").mkdir()
+    cid = run("docker", "create", RETENTION)
+    try:
+        for name, sha in FILES.items():
+            path = Path("retention") / name
+            run("docker", "cp", cid + ":/app/retention/" + name, str(path))
+            require(not path.is_symlink() and hashlib.sha256(path.read_bytes()).hexdigest() == sha,
+                    "Unreviewed retention file")
+    finally:
+        run("docker", "rm", cid)
+    with open("google/deployed-source.sha256", "x") as out:
+        print(fingerprint, file=out)
+    images, built = {}, {}
+    for name, (package, stage, _, module) in TARGETS.items():
+        if package in built:
+            images[name] = built[package]
+            continue
+        print("Building", name, flush=True)
+        repo = REGISTRY + package
+        image = repo + ":main-" + target + "-" + os.environ["GITHUB_RUN_ID"] + "-" + os.environ["GITHUB_RUN_ATTEMPT"]
+        subprocess.run(["docker", "build", "-f", "Dockerfile.google", "--target", stage, "-t", image, "."], check=True)
+        check = "await import('./google/" + module + "');"
+        if name in PRIVATE:
+            check += "if((await import('./google/packaged.mjs')).packaged!==" + json.dumps(fingerprint) + ")process.exit(1)"
+        run("docker", "run", "--rm", "--network=none", "--entrypoint=node", image, "--input-type=module", "-e", check)
+        pushed = run("docker", "push", image)
+        digest, = re.findall(r"digest: (" + DIGEST + r")", pushed)
+        images[name] = repo + "@" + digest
+        built[package] = images[name]
+        tag(name, images[name], "incoming")
+    return images
