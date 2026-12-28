@@ -34,6 +34,7 @@ class Deployment(unittest.TestCase):
             self.addCleanup(stub.stop)
         self.old = {n:dict(image="old",config="unchanged",generation=2,previous=None) for n in d.TARGETS}
         self.images = dict.fromkeys(d.TARGETS,"next")
+        self.run.return_value="release refs/heads/live"
         self.current.side_effect=lambda name:self.old[name]
         self.update.return_value=dict(image="next",config="unchanged")
 
@@ -66,6 +67,11 @@ class Deployment(unittest.TestCase):
         self.marker.side_effect=RuntimeError("stale")
         with self.assertRaisesRegex(RuntimeError,"stale"):
             d.copy_once("release","build")
+        self.cloud.assert_not_called()
+
+    def test_never_copy_a_superseded_live_revision(self):
+        with self.assertRaisesRegex(RuntimeError,"Live moved"):
+            d.copy_once("obsolete","build")
         self.cloud.assert_not_called()
 
     def test_only_one_copy_and_no_mail(self):

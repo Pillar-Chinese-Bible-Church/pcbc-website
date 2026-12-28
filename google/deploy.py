@@ -205,7 +205,7 @@ def restore(record, base):
 
 
 def get(url, origin=None):
-    headers = {"Cache-Control": "no-cache"}
+    headers = {"Cache-Control": "no-cache", "User-Agent": "PCBC-public-mirror/1.0"}
     if origin:
         headers["Origin"] = origin
     with urlopen(Request(url, headers=headers), timeout=20) as response:
@@ -249,10 +249,17 @@ def wait_for(check):
             time.sleep(8)
 
 
+def live_guard(target):
+    # A newer main push waits in the same queue. Finish this already-promoted
+    # copy before allowing its successor to start.
+    require(run("git", "ls-remote", "origin", "refs/heads/live").split()[0] == target,
+            "Live moved after promotion")
+
+
 def copy_once(target, fingerprint):
-    guard(target, target)
+    live_guard(target)
     wait_for(lambda: marker(PAGES, target))
-    guard(target, target)
+    live_guard(target)
     current(JOB)
     prior = describe(JOB)["status"].get("latestCreatedExecution", {}).get("name")
     cloud("run", "jobs", "execute", JOB, "--region="+REGION, "--async")
@@ -266,7 +273,7 @@ def copy_once(target, fingerprint):
     wait_for(lambda: verify(target, fingerprint))
     wait_for(lambda: marker(APEX, target))
     marker(PAGES, target)
-    guard(target, target)
+    live_guard(target)
 
 
 def main():
@@ -280,6 +287,8 @@ def main():
     if command == "stage":
         guard(base, target)
         old = {name:current(name) for name in TARGETS}
+        marker(PAGES, base)
+        marker(APEX, base)
         verify(base)
         images = build_all(fingerprint, target)
         record.write_text(json.dumps(dict(images=images,old=old)))
