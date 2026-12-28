@@ -1,8 +1,10 @@
+import { approved } from "./snapshot.mjs";
 import assert from "node:assert/strict";
-import { readPublished } from "../../google/direct-content.mjs";
-import { canonicalHandler } from "../../google/canonical-reader.mjs";
-import { websiteFromRelease } from "../../google/reader.mjs";
-import { canonical, id } from "../../google/release.mjs";
+import { image } from "../google/direct-content.mjs";
+import { canonicalHandler } from "../google/canonical-reader.mjs";
+import { websiteFromRelease } from "../google/reader.mjs";
+import { readFileSync } from "node:fs";
+import { canonical, digest, id } from "../google/release.mjs";
 import { renderer } from "./pages.mjs";
 import { windowFor } from "./window.mjs";
 
@@ -34,36 +36,47 @@ function cache(maxPages, maxBytes) {
 
 // One current snapshot and one Pacific window. Replacing either drops the
 // entire page cache in all languages. There is no draft input on this path.
-export function pilotReader({ store, clock, build, calendarAt, assets, input, onRender,
+export function pilotReader({ store, clock, build, calendarAt, contactKey, assets, input, onRender,
   maxPages = 64, maxBytes = 4 << 20 }) {
   assert.match(build, id);
   assert(Number.isSafeInteger(maxPages) && maxPages >= 0 && Number.isSafeInteger(maxBytes) && maxBytes >= 0);
-  const engine = renderer(calendarAt, input);
+  const engine = renderer(calendarAt, contactKey, input);
   let latest;
   const active = () => store.doc("website/active");
   const identity = pointer => canonical([build, pointer.updateTime, pointer.fields]);
 
   async function load(pointer) {
-    const { content, summary } = await readPublished(store, pointer);
-    assert(Buffer.byteLength(canonical(content)) < 900000);
-    const release = await assets?.(summary.releaseId);
+    const view = await approved(store, pointer, build);
+    const { content, summary } = view;
+    const release = await assets?.(summary.releaseId, pointer, view);
     const files = {};
+    const stamp = pointer.fields.calendarAt?.stringValue;
+    const templates = stamp ? renderer(Date.parse(stamp), contactKey, input) : engine;
     if (release) {
       const manifest = release.manifest;
       for (const key of ["releaseId", "sourceSha", "contentRevision", "rendererDigest"])
         assert.equal(manifest[key], pointer.fields[key].stringValue);
+      for (const name of ["assets/site.css", "assets/contact.js", "assets/site.js", "assets/sermons.js", "assets/sermon-search.js"]) {
+        const expected = name.endsWith(".css") ? templates.css : readFileSync(new URL("../src/" + name, import.meta.url));
+        assert.equal(manifest.files[name].sha256, digest(expected));
+        assert.equal(digest(await release.bytes(name)), digest(expected));
+      }
       // No fallback to published HTML or stale indexes for a missing route.
       for (const [name, entry] of Object.entries(manifest.files))
         if (/^(?:assets|images|img)\/.+\.(?:js|css|webp|jpe?g|png|svg)$/.test(name)) files[name] = entry;
     }
-    return { content, summary, files, release };
+    return { content, summary, files, release, templates, poster: name => image(store, view, name) };
   }
 
   function open(snapshot, now) {
     const window = windowFor(snapshot.content, now);
-    const views = engine.views(snapshot.content, now);
+    const views = snapshot.templates.views(snapshot.content, now, snapshot.poster);
     const files = { ...snapshot.files };
     for (const path of views.paths) files[path.slice(1)] = true;
+    // A retained event still has a canonical URL. The reader redirects
+    // extensionless aliases, then returns the localized 404 after expiry.
+    for (const row of snapshot.content.events.items)
+      for (const prefix of ["", "en/", "zh-hant/"]) files[prefix + "events/" + row.slug + "/index.html"] = true;
     const manifest = { ...snapshot.summary, eventEnds: window.ends, files };
     return { ...window, manifest, views, pages: cache(maxPages, maxBytes), pending: new Map() };
   }
@@ -79,6 +92,7 @@ export function pilotReader({ store, clock, build, calendarAt, assets, input, on
         let snapshot;
         try { snapshot = await current.promise; }
         catch (error) { if (latest === current) latest = undefined; throw error; }
+        if (!snapshot.release && new URL(request.url).pathname === "/assets/release.json") throw Error("Assets unavailable");
         const now = clock();
         if (!snapshot.window || now < snapshot.window.from || now >= snapshot.window.until)
           snapshot.window = open(snapshot, now);
@@ -101,7 +115,7 @@ export function pilotReader({ store, clock, build, calendarAt, assets, input, on
           fresh.set(name, body);
           return body;
         }
-        const render = websiteFromRelease(async () => ({ manifest, bytes }), () => now, { RECAPTCHA_SITE_KEY: "offline" });
+        const render = websiteFromRelease(async () => ({ manifest, bytes }), () => now, { RECAPTCHA_SITE_KEY: contactKey });
         return { manifest, render, build };
       });
       try {

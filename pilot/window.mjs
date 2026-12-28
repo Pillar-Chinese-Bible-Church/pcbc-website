@@ -1,5 +1,5 @@
-import { sundayWindow } from "../../lib/sermon-calendar.js";
-import { canonical } from "../../google/release.mjs";
+import { sundayWindow } from "../lib/sermon-calendar.js";
+import { canonical } from "../google/release.mjs";
 
 // The Pacific date changes at local midnight. A Sunday and the following
 // Monday can be 23 or 25 hours apart. Never assume a fixed UTC offset.

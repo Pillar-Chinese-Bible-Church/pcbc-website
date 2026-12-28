@@ -6,10 +6,10 @@ import { tmpdir } from "node:os";
 import { candidate } from "../../google/direct-content.mjs";
 import { render, reviewPaths } from "../../google/direct-render.mjs";
 import { at, changes, fixture, memory } from "./fixture.mjs";
-import { privatePilot, templateBuild } from "./preview.mjs";
+import { privatePilot, templateBuild } from "../../pilot/preview.mjs";
 
-const data = fixture(), build = templateBuild(data);
-const pilot = privatePilot({ store: memory(data), build, clock: () => at, calendarAt: at });
+const data = fixture(), build = templateBuild(data, "offline");
+const pilot = privatePilot({ store: memory(data), build, clock: () => at, calendarAt: at, contactKey: "offline" });
 const inputs = await changes(data, (await pilot.readActive()).releaseId);
 for (let pair = 1; pair <= Number(process.argv[2] || 20); pair++) {
   for (const [kind, input] of Object.entries(inputs)) {

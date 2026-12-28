@@ -1,9 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { at, end, fixture, memory, changes } from "./fixture.mjs";
-import { pilotReader } from "./reader.mjs";
-import { privatePilot } from "./preview.mjs";
-import { windowFor } from "./window.mjs";
+import { pilotReader } from "../../pilot/reader.mjs";
+import { privatePilot } from "../../pilot/preview.mjs";
+import { windowFor } from "../../pilot/window.mjs";
 import { candidate } from "../../google/direct-content.mjs";
 
 const build = "e".repeat(64), pin = "c".repeat(64);
@@ -12,7 +12,7 @@ const request = (path, method) => new Request("https://pillarcbc.org" + path, { 
 function setup(options = {}) {
   let time = at;
   const data = fixture(), store = memory(data);
-  const config = { store, clock: () => time, build, calendarAt: at, ...options };
+  const config = { store, clock: () => time, build, calendarAt: at, contactKey: "offline", ...options };
   const reader = pilotReader(config);
   return { store, data, config, get: (path, method) => reader(request(path, method)), tick: now => time = now };
 }

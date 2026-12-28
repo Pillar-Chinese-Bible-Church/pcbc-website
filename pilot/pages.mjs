@@ -1,28 +1,29 @@
-// Offline only. No server entrypoint or default store. Compile trusted Git
+// Compile trusted Git
 // templates once and supply a separate context for every snapshot and window.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { mediaWorkspace } from "./media.mjs";
 import { load } from "js-yaml";
 import nunjucks from "nunjucks";
 import posthtml from "posthtml";
 import { eleventyImageTransformPlugin } from "@11ty/eleventy-img";
-import { registerPages, registerFilters, imageOptions } from "../../eleventy.config.js";
-import { eventData } from "../../lib/events.js";
-import { lessonData } from "../../lib/sunday-school.js";
-import { sermonData, assertUpcomingSermonLimit, sermonArchiveWeeks } from "../../lib/sermons.js";
-import { locales as langs } from "../../lib/locales.js";
-import { settings } from "../../google/release.mjs";
-import { validateShape } from "../../google/workspace.mjs";
-import assets from "../../src/_data/assets.js";
-import contact from "../../src/_data/contact.js";
-import contactConfig from "../../src/_data/contactConfig.js";
-import lessonUi from "../../src/_data/lessonUi.js";
-import sermonUi from "../../src/_data/sermonUi.js";
-import ui from "../../src/_data/ui.js";
+import { registerPages, registerFilters, imageOptions } from "../eleventy.config.js";
+import { eventData } from "../lib/events.js";
+import { lessonData } from "../lib/sunday-school.js";
+import { sermonData, assertUpcomingSermonLimit, sermonArchiveWeeks } from "../lib/sermons.js";
+import { locales as langs } from "../lib/locales.js";
+import { settings } from "../google/release.mjs";
+import { validateShape } from "../google/workspace.mjs";
+import assets from "../src/_data/assets.js";
+import contact from "../src/_data/contact.js";
+import { deliveryPolicy, directEndpoint } from "../lib/security-headers.js";
+import lessonUi from "../src/_data/lessonUi.js";
+import sermonUi from "../src/_data/sermonUi.js";
+import ui from "../src/_data/ui.js";
 
 const read = path => readFileSync("src/" + path, "utf8");
 const fixed = { langs, ui, contact, lessonUi, sermonUi, assets: assets(),
-  contactConfig: contactConfig(), deployment: { url: "https://pillarcbc.org" },
+  deployment: { url: "https://pillarcbc.org" },
   ...Object.fromEntries(settings.map(key => [key, load(read("_data/" + key + ".yml"))])) };
 const names = ["sunday-school", "lesson-search-index", "event", "event-calendar", "index",
   "sermons", "sermon-entry", "sermon-search-index", "bulletin", "sermon-archive-manifest",
@@ -80,17 +81,19 @@ function templates(calendarAt) {
   return { pages: names.map(compile), css: compile("styles").render({}, {}) };
 }
 
-export function renderer(calendarAt, input = "src") {
+export function renderer(calendarAt, contactKey, input = "src") {
+  assert.match(contactKey, /^[A-Za-z0-9_-]{1,128}$/);
+  const contactConfig = { mode: "production", key: contactKey, policy: deliveryPolicy(directEndpoint).contactPolicy };
   assert(Number.isFinite(calendarAt));
   const { pages, css } = templates(calendarAt);
   const transform = imageTransform(input);
-  return { css, views(content, now) {
+  return { css, views(content, now, poster) {
     validateShape(content);
     assertUpcomingSermonLimit(content.sermons, now);
     const sermons = sermonData(content.sermons, now);
     const lessons = lessonData(content.lessons);
     const events = eventData(content.events, { CF_PAGES_BRANCH: "live" }, now);
-    const data = { ...fixed };
+    const data = { ...fixed, contactConfig };
     registerPages({ addGlobalData(name, value) {
       data[name] = typeof value === "function" ? value() : value;
     } }, {
@@ -116,7 +119,18 @@ export function renderer(calendarAt, input = "src") {
         const page = routes.get(path);
         if (!page) return undefined;
         const body = page();
-        return path.endsWith(".html") ? transform(body, path) : body;
+        if (!path.endsWith(".html")) return body;
+        const images = events.items.filter(e => e.image && body.includes('src="' + e.image + '"'));
+        if (!poster || !images.length) return transform(body, path);
+        // Only the pinned, digest-checked originals for this page are visible
+        // to the stats-only transform. Concurrent releases never share paths.
+        const media = {};
+        for (const event of images) {
+          const name = event.image.slice("/images/".length);
+          media[name] = await poster(name);
+        }
+        return mediaWorkspace({ content: { events: { items: images }, sermons: { items: [] } }, media },
+          dir => imageTransform(dir)(body, path));
       },
     };
   } };

@@ -134,7 +134,7 @@ export async function readRevision(store,sourceSha){
   return record;
 }
 
-export async function readPublished(store,pointer){
+export async function readPublished(store,pointer,expectedVersion="1"){
   const releaseId=pointer.fields.releaseId.stringValue;
   assert.match(releaseId,id);
   const entry=await store.doc("websiteReleases/"+releaseId);
@@ -143,7 +143,13 @@ export async function readPublished(store,pointer){
     assert.deepEqual(pointer.fields[field],entry.fields[field]);
   assert.match(rendererDigest.stringValue,id);
   assert(!entry.fields.retiredInventory);
-  assert.equal(pointer.fields.directVersion?.integerValue,"1","A verified direct publication is required");
+  assert.equal(pointer.fields.directVersion?.integerValue,expectedVersion,"A verified direct publication is required");
+  if(expectedVersion==="2") {
+    for(const field of ["assetDigest","calendarAt","staticReleaseId"])assert.deepEqual(pointer.fields[field],entry.fields[field]);
+    assert.match(entry.fields.assetDigest.stringValue,id);
+    assert.match(entry.fields.staticReleaseId.stringValue,id);
+    assert(Number.isFinite(Date.parse(entry.fields.calendarAt.stringValue)));
+  }
   const stored=readContent(entry);
   assert.equal(stored.sourceSha,sourceSha.stringValue);
   const record=await readRevision(store,stored.sourceSha);
