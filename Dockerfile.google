@@ -20,6 +20,29 @@ FROM renderer-base AS static-inputs
 COPY src/ src/
 RUN node --input-type=module -e "import { packageStatic } from './google/workspace.mjs';packageStatic('/selected')"
 
+# Isolated, explicitly selected reader. No publisher, preview server,
+# approval handlers, job credentials, content files or retention entrypoint.
+FROM dependencies AS shadow-reader
+COPY .pages.yml eleventy.config.js ./
+COPY lib/ lib/
+COPY schemas/ schemas/
+COPY scripts/validate-content.mjs scripts/check-event-contract.mjs scripts/check-portal-events.mjs scripts/
+COPY --from=static-inputs /selected/src/ src/
+COPY google/fields.mjs google/legacy-settings.mjs google/legacy-settings.json google/direct-seed.json google/
+COPY google/workspace.mjs google/direct-content.mjs google/release.mjs google/source-inventory.mjs google/
+COPY google/canonical.mjs google/canonical-reader.mjs google/review-headers.mjs google/reader.mjs google/
+COPY google/credentials.mjs google/storage.mjs google/server.mjs google/
+COPY google/shadow.mjs google/shadow-source.mjs google/shadow-source.json google/
+COPY google/shadow-reader.mjs google/shadow-google.mjs google/shadow-compare.mjs google/
+COPY pilot/reader.mjs pilot/pages.mjs pilot/media.mjs pilot/window.mjs pilot/snapshot.mjs pilot/
+COPY pilot/image-transform.mjs pilot/image-worker.mjs pilot/
+RUN chmod -R a+rX /app
+USER node
+ARG SHADOW_BUILD
+RUN node google/shadow-source.mjs --verify
+ENTRYPOINT ["node", "google/shadow.mjs"]
+CMD ["compare"]
+
 FROM renderer-base AS renderer
 COPY --from=static-inputs /selected/src/ src/
 USER node

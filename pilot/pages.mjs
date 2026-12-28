@@ -57,15 +57,15 @@ function templates(calendarAt) {
       return layout ? env.render(layout, { ...context, content }) : content;
     } };
   }
-  return { pages: names.map(compile), css: compile("styles").render({}, {}) };
+  return { pages: names.map(compile), lang: compile("lang").render({ langs }, {}), css: compile("styles").render({}, {}) };
 }
 
 export function renderer(calendarAt, contactKey, input = "src", transform = imageTransform(input, imageOptions())) {
   assert.match(contactKey, /^[A-Za-z0-9_-]{1,128}$/);
   const contactConfig = { mode: "production", key: contactKey, policy: deliveryPolicy(directEndpoint).contactPolicy };
   assert(Number.isFinite(calendarAt));
-  const { pages, css } = templates(calendarAt);
-  return { css, views(content, now, poster) {
+  const { pages, css, lang } = templates(calendarAt);
+  return { css, lang, views(content, now, poster) {
     validateShape(content);
     assertUpcomingSermonLimit(content.sermons, now);
     const sermons = sermonData(content.sermons, now);

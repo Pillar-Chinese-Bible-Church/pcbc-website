@@ -37,7 +37,7 @@ function cache(maxPages, maxBytes) {
 // One current snapshot and one Pacific window. Replacing either drops the
 // entire page cache in all languages. There is no draft input on this path.
 export function pilotReader({ store, clock, build, calendarAt, contactKey, assets, input, onRender,
-  maxPages = 64, maxBytes = 4 << 20 }) {
+  requireLanguageScript = false, maxPages = 64, maxBytes = 4 << 20 }) {
   assert.match(build, id);
   assert(Number.isSafeInteger(maxPages) && maxPages >= 0 && Number.isSafeInteger(maxBytes) && maxBytes >= 0);
   const engine = renderer(calendarAt, contactKey, input);
@@ -61,6 +61,7 @@ export function pilotReader({ store, clock, build, calendarAt, contactKey, asset
         assert.equal(manifest.files[name].sha256, digest(expected));
         assert.equal(digest(await release.bytes(name)), digest(expected));
       }
+      if (requireLanguageScript) assert.equal(digest(await release.bytes("assets/lang.js")), digest(templates.lang));
       // No fallback to published HTML or stale indexes for a missing route.
       for (const [name, entry] of Object.entries(manifest.files))
         if (/^(?:assets|images|img)\/.+\.(?:js|css|webp|jpe?g|png|svg)$/.test(name)) files[name] = entry;
