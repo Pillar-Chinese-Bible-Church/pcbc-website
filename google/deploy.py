@@ -1,5 +1,6 @@
 """Production website release on a serialized main push. Never invokes mail."""
 import hashlib
+from http.client import HTTPSConnection
 import json
 import os
 from pathlib import Path
@@ -62,6 +63,10 @@ def describe(name):
 
 def state(name, resource):
     package, _, account, _ = TARGETS[name]
+    if name in PRIVATE and name != JOB:
+        annotations = resource["metadata"].get("annotations", {})
+        require(annotations.get("run.googleapis.com/invoker-iam-disabled", "false") == "false" and
+                resource.get("invokerIamDisabled", False) is False, "Private invoker IAM disabled")
     status = resource["status"]
     spec = resource["spec"]["template"]["spec"]
     if name == JOB:
@@ -241,7 +246,22 @@ def client_hash():
         return hashlib.sha256(data).hexdigest()
 
 
+def verify_private():
+    # No token, redirect following, writes or response body inspection.
+    for name in PRIVATE:
+        if name == JOB:
+            continue
+        conn = HTTPSConnection(f"{name}-562809889891.{REGION}.run.app", timeout=15)
+        try:
+            conn.request("GET", "/v1/active")
+            response = conn.getresponse()
+            require(response.status in (401, 403), "Private invoker check failed for " + name)
+        finally:
+            conn.close()
+
+
 def verify(target, fingerprint=None):
+    verify_private()
     active = proof()
     require(active["revision"] == target, "Editorial revision changed during deployment")
     if fingerprint:

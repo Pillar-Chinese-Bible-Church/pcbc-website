@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { canonical,digest,id,sha } from "./release.mjs";
 import { packaged } from "./packaged.mjs";
 import { productionConfig } from "./canonical.mjs";
+import { LeaseConflict } from "./writer-lease.mjs";
 import { googleStore } from "./release-store.mjs";
 import { serve } from "./server.mjs";
 import { candidate,expire,historical,hydrate,image,keys,mediaIndex,readPublished,Rejection,requireInput,uuid } from "./direct-content.mjs";
@@ -53,6 +54,20 @@ export function publisher({env=process.env,store=googleStore(),clock=Date.now,bu
   assert(["portal","history","expire","rebuild"].includes(mode));
   const key=env.RECAPTCHA_SITE_KEY;
   async function execute(action,request){
+    try{return await attempt(action,request);}
+    catch(error){
+      // A winning request can commit between our first receipt lookup and
+      // any later pointer, build, lease or upload check. Recover its exact
+      // durable response before reporting even an early stale conflict.
+      if(action==="publish" && typeof request.approvalId==="string" && uuid.test(request.approvalId)){
+        const done=await receipt(store,request.approvalId,digest(canonical(request)));
+        if(done)return done;
+      }
+      if(error instanceof LeaseConflict)throw new Rejection(409,"writerBusy");
+      throw error;
+    }
+  }
+  async function attempt(action,request){
     const publish=action==="publish",expireOnly=action==="expire",rebuild=action==="rebuild";
     const preview=action==="preview"||action==="render";
     const {approvalId}=request;
@@ -99,33 +114,42 @@ export function publisher({env=process.env,store=googleStore(),clock=Date.now,bu
       const result={sourceSha,releaseId:next.releaseId,contentRevision:data.contentRevision,
         previousSha:rebuild?view.summary.previousSha:current,
         approvalId:rebuild?view.summary.approvalId:approvalId??null,expiredAt:rebuild?view.summary.expiredAt:expireOnly?now:null};
-      if(!rebuild||view.bootstrap){
-        for(const [name,hash] of Object.entries(media)){
-          if(view.bootstrap||view.media[name]!==hash)await store.create("publisher-media/"+hash,data.media[name]);
-        }
-        create.push(["websiteRevisions/"+sourceSha,{...result,media}]);
-      }
-      if(publish)create.push(["websiteApprovals/"+approvalId,{requestHash,result}]);
       if(rebuild&&!view.bootstrap&&next.releaseId===baseReleaseId&&pointer.fields.websiteBuild?.stringValue===build)
         return {...result,unchanged:true};
-      await store.stage(next,join(dir,"output"));
-      // Only a fully uploaded and re-read release may advance the pointer.
-      // Firestore fences the original updateTime and creates the two immutable
-      // history entries and approval receipt in the very same transaction.
-      try{
-        await store.activate(pointer,next,canonical(data.content),{build,create});
-      }catch(error){
-        if(publish){
-          const done=await receipt(store,approvalId,requestHash);
-          if(done)return done;
+      return await store.exclusive(next.releaseId,async lease=>{
+        // Render concurrently, but serialize *all* uploads with activation
+        // and retirement. Reject a loser before its first object creation.
+        const latest=await store.active();
+        requireInput(latest?.updateTime===pointer.updateTime &&
+          canonical(latest.fields)===canonical(pointer.fields),409,"stale");
+        if(!rebuild||view.bootstrap){
+          for(const [name,hash] of Object.entries(media)){
+            if(view.bootstrap||view.media[name]!==hash){
+              lease.check();
+              await store.create("publisher-media/"+hash,data.media[name]);
+            }
+          }
+          create.push(["websiteRevisions/"+sourceSha,{...result,media}]);
         }
-        requireInput((await store.active()).updateTime===pointer.updateTime,409,"stale");
-        throw error;
-      }
-      return result;
+        if(publish)create.push(["websiteApprovals/"+approvalId,{requestHash,result}]);
+        await store.stage(next,join(dir,"output"),lease);
+        try{
+          await store.activate(pointer,next,canonical(data.content),{build,create,lease});
+        }catch(error){
+          requireInput((await store.active())?.updateTime===pointer.updateTime,409,"stale");
+          throw error;
+        }
+        return result;
+      });
     }finally{await rm(dir,{recursive:true,force:true});}
   }
 
+  async function retire(){
+    if(env.RELEASE_CLEANUP)await store.exclusive("cleanup",async lease=>{
+      await lease.verify();
+      cleanup(env);
+    });
+  }
   async function dispatch(request){
     const url=new URL(request.url);
     const path=url.pathname;
@@ -153,14 +177,19 @@ export function publisher({env=process.env,store=googleStore(),clock=Date.now,bu
         const value=await body(request);
         requireInput(value&&typeof value==="object"&&!Array.isArray(value));
         const result=await execute(route,value);
-        if(mode==="expire")cleanup(env);
+        if(mode==="expire")await retire();
         return result;
       }
     }
     throw new Rejection(404,"route");
   }
   return {
-    rebuild:()=>{assert.equal(mode,"rebuild");return execute("rebuild",{});},
+    async rebuild(){
+      assert.equal(mode,"rebuild");
+      const result=await execute("rebuild",{});
+      await retire();
+      return result;
+    },
     async handle(request){
       try{return reply(await dispatch(request));}
       catch(error){return error instanceof Rejection?reply({error:error.message},error.status):reply({error:"unavailable"},503);}
@@ -175,7 +204,6 @@ if(import.meta.main){
     if(process.env.PUBLISHER_MODE==="rebuild"){
       const result=await app.rebuild();
       console.log(JSON.stringify({releaseId:result.releaseId,sourceSha:result.sourceSha,contentRevision:result.contentRevision}));
-      cleanup(process.env);
     }else serve(app.handle);
   }catch{console.error("Private website operation failed");process.exitCode=1;}
 }

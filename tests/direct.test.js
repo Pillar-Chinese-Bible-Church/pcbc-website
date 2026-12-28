@@ -8,6 +8,7 @@ import { candidate,seed,expire } from "../google/direct-content.mjs";
 import { inert,render } from "../google/direct-render.mjs";
 import { importPublic } from "../google/workspace.mjs";
 import { sync } from "../google/mirror-job.mjs";
+import { LeaseConflict,leaseMs } from "../google/writer-lease.mjs";
 import { googleStore } from "../google/release-store.mjs";
 import { canonical,digest,marker } from "../google/release.mjs";
 
@@ -32,8 +33,8 @@ function fake(){
   const db="projects/pcbc-production/databases/pcbc-website/documents";
   const docs=new Map(),objects=new Map(),commits=[];
   let tick=0;
-  const flags={};
-  function set(path,fields){docs.set(path,{name:db+"/"+path,updateTime:String(++tick),fields});}
+  const flags={wall:at,uploads:[],leases:[]};
+  function set(path,fields){docs.set(path,{name:db+"/"+path,updateTime:new Date(flags.wall+(++tick)).toISOString(),fields});}
   async function request(url,opts){
     const u=new URL(url);
     if(u.hostname==="metadata.google.internal")return Response.json({access_token:"local",expires_in:3600},{headers:{"metadata-flavor":"Google"}});
@@ -42,7 +43,8 @@ function fake(){
       if(opts.method==="POST"){
         assert.equal(u.searchParams.get("ifGenerationMatch"),"0");
         const name=u.searchParams.get("name");
-        if(flags.failure&&name.startsWith("releases/")){flags.failure=false;return new Response(null,{status:500});}
+        flags.uploads.push(name);
+        if(name.startsWith("releases/")&&flags.failure&&!--flags.failure)return new Response(null,{status:500});
         if(objects.has(name))return new Response(null,{status:412});
         objects.set(name,Buffer.from(opts.body));
         return Response.json({});
@@ -55,18 +57,21 @@ function fake(){
       assert.ok(url.endsWith(":commit"));
       const writes=JSON.parse(opts.body).writes;
       const path=w=>w.update.name.slice(db.length+1);
-      if(flags.conflict){flags.conflict=false;set("website/active",docs.get("website/active").fields);}
+      const activation=writes.some(w=>path(w)==="website/active");
+      if(flags.onCommit)await flags.onCommit(writes);
+      if(activation&&flags.conflict){flags.conflict=false;set("website/active",docs.get("website/active").fields);}
       if(!writes.every(w=>w.currentDocument.exists===false?!docs.has(path(w)):docs.get(path(w))?.updateTime===w.currentDocument.updateTime))
         return new Response(null,{status:409});
-      commits.push(writes.map(path));
+      if(activation)commits.push(writes.map(path));
+      else flags.leases.push(writes.map(path));
       for(const w of writes)set(path(w),w.update.fields);
-      if(flags.lost){flags.lost=false;throw Error("lost reply");}
-      return Response.json({});
+      if(activation&&flags.lost){flags.lost=false;throw Error("lost reply");}
+      return Response.json({writeResults:writes.map(w=>({updateTime:docs.get(path(w)).updateTime}))});
     }
     const data=docs.get(url.split(db+"/")[1]);
     return data?Response.json(data):new Response(null,{status:404});
   }
-  const store=googleStore(request);
+  const store=googleStore(request,undefined,()=>flags.wall);
   function app(mode,options={}){
     return publisher({store,env:{...config,PUBLISHER_MODE:mode},clock:()=>at,build,...options});
   }
@@ -155,7 +160,7 @@ test("exact approvals, competing activation, lost response, superseded retry, co
   const first=await call(f.portal,"publish",request);
   assert.equal(first.previousSha,root.sourceSha);
   assert.equal(first.sourceSha,preview.sourceSha);
-  assert.deepEqual(f.commits[1],["websiteReleases/"+first.releaseId,"websiteRevisions/"+first.sourceSha,"websiteApprovals/"+approvalId,"website/active"]);
+  assert.deepEqual(f.commits[1],["websiteReleases/"+first.releaseId,"website/publisherLease","websiteRevisions/"+first.sourceSha,"websiteApprovals/"+approvalId,"website/active"]);
   await call(f.portal,"publish",{...request,media:{}},409);
   await call(f.portal,"publish",{...request,approvalId:uuid2},409);
   const second=await call(f.app("expire",{...f.options,clock:()=>at+7*86400000}),"expire",{});
@@ -194,7 +199,7 @@ test("offline real renderer stages no drafts, verifies full bundles, retries fai
   const dir=mkdtempSync(join(tmpdir(),"direct-test-"));
   try{
     const {manifest}=render(data,dir,at,key);
-    await f.store.stage(manifest,join(dir,"output"));
+    await f.store.exclusive(manifest.releaseId,lease=>f.store.stage(manifest,join(dir,"output"),lease));
     init(f,data,manifest);
     const original=await f.app("rebuild").rebuild();
     assert.equal(original.sourceSha,seed.sourceSha);
@@ -206,10 +211,21 @@ test("offline real renderer stages no drafts, verifies full bundles, retries fai
     assert.doesNotMatch(preview.html,/<script|srcset|<iframe|<form/);
     assert.equal(f.objects.size,count);
     const request={...change,approvalId,previewDigest:preview.previewDigest};
-    f.flags.failure=true;
+    f.flags.failure=11;
     await call(portal,"publish",request,503);
     assert.equal((await call(portal,"active")).releaseId,original.releaseId);
+    const interrupted=[...f.docs.keys()].find(k=>k.startsWith("websiteStaging/")&&!k.endsWith(original.releaseId));
+    assert.ok(interrupted);
+    const failedPin=interrupted.split("/")[1];
+    assert(!f.docs.has("websiteReleases/"+failedPin));
+    assert(!f.docs.has("websiteApprovals/"+approvalId));
+    assert(!f.objects.has("releases/"+failedPin+"/manifest.json"));
+    const partial=[...f.objects].filter(([path])=>path.startsWith("releases/"+failedPin+"/"));
+    assert(partial.length>=8);
+    assert.equal(f.docs.get("website/publisherLease").fields.owner.stringValue,"");
     const next=await call(portal,"publish",request);
+    assert.equal(next.releaseId,failedPin);
+    for(const [path,bytes] of partial)assert.equal(f.objects.get(path),bytes);
     const expected=Buffer.from(Object.values(change.media)[0],"base64");
     const poster="files"+change.row.image;
     assert.deepEqual(f.objects.get("releases/"+next.releaseId+"/"+poster),expected);
@@ -256,4 +272,129 @@ test("handoff cannot silently seed from a different source or restore the image'
   await call(g.portal,"active",undefined,503);
   await assert.rejects(g.app("rebuild",g.options).rebuild());
   assert.equal(g.commits.length,1);
+});
+
+async function reviewed(f,edit,approval=approvalId) {
+  const {previewDigest}=await call(f.portal,"preview",edit);
+  return {...edit,approvalId:approval,previewDigest};
+}
+test("an active change during lease acquisition stops new media and release uploads",async()=>{
+  const f=await fixture();
+  const root=await call(f.portal,"active");
+  const submission=await reviewed(f,event(f.data,root.releaseId));
+  const uploads=f.flags.uploads.length;
+  let staged=false;
+  f.store.stage=async()=>{staged=true;};
+  f.flags.onCommit=async writes=>{
+    if(!writes[0].update.name.endsWith("/website/publisherLease"))return;
+    f.flags.onCommit=null;
+    f.set("website/active",f.docs.get("website/active").fields);
+  };
+  assert.equal((await call(f.portal,"publish",submission,409)).error,"stale");
+  assert.equal(f.flags.uploads.length,uploads);
+  assert.equal(staged,false);
+  assert.equal(f.docs.get("website/publisherLease").fields.owner.stringValue,"");
+  assert.equal(f.commits.length,1);
+});
+
+test("distinct racing writers, cleanup and a rebuild cannot stage during the winner's lease",async()=>{
+  const f=await fixture();
+  const root=await call(f.portal,"active");
+  const first=await reviewed(f,lesson(f.data,root.releaseId));
+  const second=await reviewed(f,event(f.data,root.releaseId),uuid2);
+  const start=Promise.withResolvers(),resume=Promise.withResolvers();
+  const uploads=f.flags.uploads.length;
+  let stages=0;
+  f.store.stage=async()=>{
+    stages++;
+    start.resolve();
+    await resume.promise;
+  };
+  const winner=call(f.portal,"publish",first);
+  await start.promise;
+  try {
+    assert.equal((await call(f.portal,"publish",second,409)).error,"writerBusy");
+    await assert.rejects(f.store.exclusive("cleanup",async()=>assert.fail()),LeaseConflict);
+    await assert.rejects(f.app("rebuild",{...f.options,build:"a".repeat(64)}).rebuild(),/writerBusy/);
+    await call(f.app("expire",{...f.options,clock:()=>at+7*86400000}),"expire",{},409);
+    assert.equal(f.flags.uploads.length,uploads);
+    assert.equal(stages,1);
+  }finally{resume.resolve();}
+  const approved=await winner;
+  assert.equal((await call(f.portal,"active")).releaseId,approved.releaseId);
+  assert(!f.docs.has("websiteApprovals/"+uuid2));
+  assert.equal(f.commits.length,2);
+});
+
+test("an abandoned lease expires, a superseded activation and its unlock cannot defeat the newer fence",async()=>{
+  const f=await fixture();
+  const before=await call(f.portal,"active");
+  const submission=await reviewed(f,lesson(f.data,before.releaseId));
+  const lock="website/publisherLease";
+  const stranger={owner:{stringValue:uuid2},candidate:{stringValue:"f".repeat(64)}};
+  f.flags.onCommit=async writes=>{
+    if(!writes.some(w=>w.update.name.endsWith("/website/active")))return;
+    f.flags.onCommit=null;
+    f.set(lock,stranger);
+  };
+  await call(f.portal,"publish",submission,503);
+  assert.equal((await call(f.portal,"active")).releaseId,before.releaseId);
+  assert(!f.docs.has("websiteApprovals/"+approvalId));
+  assert.deepEqual(f.docs.get(lock).fields,stranger);
+  f.flags.wall+=leaseMs-1;
+  await call(f.portal,"publish",submission,409);
+  f.flags.wall+=1000;
+  const result=await call(f.portal,"publish",submission);
+  assert.equal(result.previousSha,before.sourceSha);
+  assert.equal(f.commits.length,2);
+  assert.equal(f.docs.get(lock).fields.owner.stringValue,"");
+});
+
+test("a lease stops issuing writes before expiry and cannot unlock a replacement",async()=>{
+  const f=fake();
+  await f.store.exclusive("a".repeat(64),async original=>{
+    f.flags.wall+=leaseMs-30_000;
+    assert.throws(()=>original.check(),LeaseConflict);
+    await assert.rejects(f.store.exclusive("cleanup",()=>assert.fail()),LeaseConflict);
+    f.flags.wall+=31_000;
+    await f.store.exclusive("cleanup",async replacement=>{
+      await assert.rejects(original.verify(),LeaseConflict);
+      await replacement.verify();
+    });
+  });
+  assert.equal(f.docs.get("website/publisherLease").fields.owner.stringValue,"");
+});
+
+for(const changedBuild of [false,true])test("same approval wins after first receipt read, before "+(changedBuild?"buildChanged":"stale")+" check",async()=>{
+  const f=await fixture();
+  const root=await call(f.portal,"active");
+  const proposal=await reviewed(f,lesson(f.data,root.releaseId));
+  const original=f.store.active;
+  let outcome;
+  f.store.active=async()=>{
+    f.store.active=original;
+    outcome=await call(f.portal,"publish",proposal);
+    if(changedBuild)await f.app("rebuild",{...f.options,build:"a".repeat(64)}).rebuild();
+    return original();
+  };
+  const response=await call(f.portal,"publish",proposal);
+  assert.deepEqual(response,outcome);
+  assert.equal(f.commits.filter(list=>list.includes("websiteApprovals/"+approvalId)).length,1);
+  assert.equal(f.commits.length,changedBuild?3:2);
+});
+
+test("exact 5 MiB event media fits padded base64, a single extra decoded byte fails",()=>{
+  const data=body();
+  const edit=event(data);
+  const image=Buffer.from(Object.values(edit.media)[0],"base64");
+  function sized(size){
+    const bytes=Buffer.alloc(size);
+    image.copy(bytes);
+    const name="event-test-event-"+digest(bytes).slice(0,16)+".jpg";
+    return {...edit,row:{...edit.row,image:"/images/"+name},media:{[name]:bytes.toString("base64")}};
+  }
+  const allowed=sized(5*1024*1024);
+  assert.equal(Object.values(allowed.media)[0].length,6_990_508);
+  candidate(data,allowed,at,build);
+  assert.throws(()=>candidate(data,sized(5*1024*1024+1),at,build));
 });

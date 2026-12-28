@@ -108,6 +108,29 @@ class Direct(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError,"Unexpected publisher mode"):
                 d.state(name,fixture("wrong"))
 
+            if name != d.JOB:
+                for key in ("annotation","v2"):
+                    disabled=fixture(mode)
+                    if key=="annotation":
+                        disabled["metadata"]["annotations"]={"run.googleapis.com/invoker-iam-disabled":"true"}
+                    else:
+                        disabled["invokerIamDisabled"]=True
+                    with self.assertRaisesRegex(RuntimeError,"Private invoker IAM disabled"):
+                        d.state(name,disabled)
+
+    @patch("deploy.HTTPSConnection")
+    def test_private_probes_require_denial_and_never_follow_redirects(self, connect):
+        conn=connect.return_value
+        conn.getresponse.return_value.status=403
+        d.verify_private()
+        self.assertEqual(connect.call_count,3)
+        self.assertEqual(conn.request.call_args_list,3*[call("GET","/v1/active")])
+        for status in (200,302,404,503):
+            conn.getresponse.return_value.status=status
+            with self.assertRaisesRegex(RuntimeError,"Private invoker check"):
+                d.verify_private()
+        self.assertEqual(conn.close.call_count,7)
+
     def test_cleanup_witness_requires_active_google_headers(self):
         def response():
             r=BytesIO(d.json.dumps(dict(version=1,branch="live",revision="a"*40)).encode())

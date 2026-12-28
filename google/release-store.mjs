@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { writerLease } from "./writer-lease.mjs";
 import { authorizedRequest } from "./credentials.mjs";
 import { canonical, digest, id, marker, verifyManifest } from "./release.mjs";
 
@@ -9,8 +10,9 @@ const database="projects/pcbc-production/databases/pcbc-website/documents";
 const firestore="https://firestore.googleapis.com/v1/"+database;
 const bucket="pcbc-production-published-562809889891";
 const storage="/storage/v1/b/"+bucket+"/o";
-async function batch(entries,run) {
+async function batch(entries,run,lease) {
   for(let i=0;i<entries.length;i+=8) {
+    if(lease)await lease.verify();
     // Finish outstanding writes before removing the private staging directory.
     const batch=await Promise.allSettled(entries.slice(i,i+8).map(run));
     const failed=batch.find(result=>result.status==="rejected");
@@ -18,7 +20,7 @@ async function batch(entries,run) {
   }
 }
 
-export function googleStore(request=fetch,legacy) {
+export function googleStore(request=fetch,legacy,clock=Date.now) {
   const call=authorizedRequest(request);
   async function doc(path) {
     const response=await call(firestore+"/"+path);
@@ -28,6 +30,18 @@ export function googleStore(request=fetch,legacy) {
     assert.equal(result.name,database+"/"+path);
     assert.ok(result.updateTime && result.fields);
     return result;
+  }
+  async function commit(writes){
+    const response=await call(firestore+":commit",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({writes})});
+    if([409,412].includes(response.status)){
+      await response.body?.cancel();
+      return null;
+    }
+    // REST can map FAILED_PRECONDITION to 400. Do not swallow validation errors.
+    if(response.status===400 && (await response.json().catch(()=>null))?.error?.status==="FAILED_PRECONDITION")return null;
+    assert.ok(response.ok,"Firestore commit failed");
+    return response.json();
   }
   async function read(name) {
     const response=await call("https://storage.googleapis.com"+storage+"/"+encodeURIComponent(name)+"?alt=media");
@@ -43,6 +57,7 @@ export function googleStore(request=fetch,legacy) {
   }
   return {
     doc, read, create,
+    exclusive:writerLease({doc,commit,database,clock}),
     active:()=>doc("website/active"),
     async recover(pin,dir) {
       assert.match(pin,id);
@@ -58,7 +73,11 @@ export function googleStore(request=fetch,legacy) {
       });
       await writeFile(join(dir,"manifest.json"),canonical(manifest),{flag:"wx"});
     },
-    async stage(manifest,dir) {
+    async stage(manifest,dir,lease) {
+      if(!legacy){
+        assert.equal(lease?.candidate,manifest.releaseId);
+        await lease.verify();
+      }
       // A retired generation can never be restaged under the same identifier.
       const prior = await doc("websiteReleases/" + manifest.releaseId);
       assert.ok(!prior?.fields.retiredInventory, "Release was retired");
@@ -67,12 +86,28 @@ export function googleStore(request=fetch,legacy) {
       const put = prior ? async (name,bytes) => {
         assert.equal(digest(await read(name)),digest(bytes),"Published file mismatch");
       } : create;
+      if(lease && !prior){
+        // This immutable, non-authorizing breadcrumb distinguishes a partial
+        // upload from an activated release even if the process is killed.
+        const path="websiteStaging/"+manifest.releaseId;
+        const fields={manifest:{stringValue:canonical(marker(manifest))},
+          count:{integerValue:String(Object.keys(manifest.files).length)}};
+        const staged=await doc(path);
+        if(staged)assert.deepEqual(staged.fields,fields);
+        else {
+          lease.check();
+          const registered=await commit([{update:{name:database+"/"+path,fields},currentDocument:{exists:false}}]);
+          assert.ok(registered,"Conflicting staging record");
+        }
+      }
       const prefix="releases/"+manifest.releaseId+"/";
       await batch(Object.entries(manifest.files),async ([path,expected])=>{
         const bytes=await readFile(join(dir,"files",path));
         assert.equal(digest(bytes),expected.sha256);
+        lease?.check();
         await put(prefix+"files/"+path,bytes);
-      });
+      },lease);
+      if(lease)await lease.verify();
       await put(prefix+"manifest.json",Buffer.from(canonical(manifest)));
     },
     async activate(previous,manifest,content,direct) {
@@ -91,6 +126,8 @@ export function googleStore(request=fetch,legacy) {
       // Only the approved image supplies this value. Never accept it from a notification.
       if (direct) {
         assert.match(direct.build,id);
+        assert.equal(direct.lease?.candidate,manifest.releaseId);
+        writes.push(direct.lease.release);
         fields.websiteBuild={stringValue:direct.build};
         fields.directVersion={integerValue:"1"};
         for(const [path,record] of direct.create) {
@@ -111,16 +148,15 @@ export function googleStore(request=fetch,legacy) {
       }
       writes.push({update:{name:database+"/website/active",fields},
         currentDocument:previous?{updateTime:previous.updateTime}:{exists:false}});
-      const response=await call(firestore+":commit",{method:"POST",headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({writes})});
-      if(!response.ok) {
-        // A competing invocation may already have activated identical bytes.
-        if([400,409,412].includes(response.status)) {
+      if(direct)await direct.lease.verify();
+      if(!await commit(writes)){
+        if(!direct){
           const current=await doc("website/active");
-          if(!direct && current && canonical(current.fields)===canonical(fields)) return;
+          if(current && canonical(current.fields)===canonical(fields))return;
         }
         throw new Error("Activation failed or superseded");
       }
+      direct?.lease.done();
       assert.deepEqual((await doc("website/active")).fields,fields);
     },
   };
