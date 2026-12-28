@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { publisher,verifySeed } from "../google/direct.mjs";
 import { candidate,seed,expire } from "../google/direct-content.mjs";
-import { inert,render } from "../google/direct-render.mjs";
+import { inert,previewPages,render,reviewPaths } from "../google/direct-render.mjs";
 import { importPublic } from "../google/workspace.mjs";
 import { sync } from "../google/mirror-job.mjs";
 import { LeaseConflict,leaseMs } from "../google/writer-lease.mjs";
@@ -194,6 +194,98 @@ test("private markup has no active features and preserves only local media paths
   assert.match(html,/images\/a.jpg/);
 });
 
+test("bundles are limited to resolved review paths, available pages and 2 MiB of UTF-8 JSON",()=>{
+  const locales=paths=>["","/en","/zh-hant"].flatMap(prefix=>paths.map(p=>prefix+p));
+  const paths=(collection,row={})=>reviewPaths({collection,row,key:"approved"});
+  assert.deepEqual(paths("events"),locales(["/events/approved/"]));
+  assert.deepEqual(paths("events",null),["/","/en/","/zh-hant/"]);
+  assert.deepEqual(paths("lessons"),locales(["/sunday-school/approved/"]));
+  assert.deepEqual(paths("sermons"),locales(["/sermons/approved/","/sermons/approved/bulletin/"]));
+  assert.deepEqual(paths("sermons",null),locales(["/sermons/"]));
+  const partial=previewPages(paths("sermons"),p=>p.endsWith("/bulletin/")?undefined:"page");
+  assert.deepEqual(Object.keys(partial),locales(["/sermons/approved/"]));
+  assert.equal(previewPages(paths("lessons"),()=>undefined),undefined);
+  assert.equal(previewPages(paths("events"),()=>"堂".repeat(240000)),undefined);
+  const full="x".repeat(2*1024*1024-Buffer.byteLength(JSON.stringify({"/":""})));
+  assert.equal(previewPages(["/"],()=>full)["/"],full);
+  assert.equal(previewPages(["/"],()=>full+"x"),undefined);
+});
+
+test("only the matching lesson template can provide trusted video and slide comments",()=>{
+  const {content}=body();
+  const row=content.lessons.items.at(-1);
+  const path="/sunday-school/"+row.id+"/";
+  const raw='<!--pcbc-preview-video--><html><head><title>&lt;!--pcbc-preview-video--&gt;'+
+    '&lt;/title&gt;&lt;script&gt;bad&lt;/script&gt;</title></head><body><main class="school" id="main">'+
+    '<div class="lesson-detail"><div class="lesson-media"><section id="recording">'+
+    '<div class="sermon-video" data-sermon-video data-video-id="not-the-row">'+
+    '<button hidden data-video-load>play</button></div></section>'+
+    '<section id="slides"><iframe src="https://bad.test"></iframe><!--pcbc-preview-slides--></section></div></div>'+
+    '<p title="&lt;!--pcbc-preview-slides--&gt;">&lt;!--pcbc-preview-video--&gt;</p>'+
+    '<!--pcbc-preview-video--></main></body></html><!--pcbc-preview-slides-->';
+  for(const p of [path,"/","/events/other/","/sunday-school/missing/"]){
+    const html=inert(raw,"",content,p);
+    assert.doesNotMatch(html,/<!--pcbc-preview-|bad\.test|<iframe|<script/i);
+    assert.match(html,/<title>&lt;!--pcbc-preview-video--&gt;&lt;\/title&gt;/);
+  }
+  const valid=raw.replace("not-the-row",row.youtube_id);
+  assert.doesNotMatch(inert(valid,"",content,"/"),/<!--pcbc-preview-/);
+  assert.equal(inert(valid,"",content,path).match(/<!--pcbc-preview-video-->/g)?.length,1);
+});
+
+test("a code-only rebuild changes the Portal active build even with identical release bytes",async()=>{
+  const f=await fixture(),root=await call(f.portal,"active");
+  assert.equal(root.build,build);
+  const change=lesson(f.data,root.releaseId);
+  const proof=await call(f.portal,"preview",change);
+  assert.equal(proof.build,build);
+  assert.equal(proof.pages,undefined); // renderer without bundle support
+  const switched="c".repeat(64);
+  await f.app("rebuild",{...f.options,build:switched}).rebuild();
+  const after=await call(f.portal,"active");
+  assert.equal(after.releaseId,root.releaseId);
+  assert.equal(after.build,switched);
+  assert.equal((await call(f.app("history"),"active")).build,undefined);
+  await call(f.portal,"preview",change,409);
+  await call(f.app("portal",{...f.options,build:switched}),"publish",{...change,previewDigest:proof.previewDigest,approvalId},409);
+});
+
+test("one real preview renders three private lesson pages and the fallback verifies the same proof",{timeout:180000},async()=>{
+  const f=await fixture(),root=await call(f.portal,"active");
+  let builds=0;
+  const portal=f.app("portal",{renderer(...args){builds++;return render(...args);}});
+  const change=lesson(f.data,root.releaseId);
+  const {key:id}=change;
+  const path="/en/sunday-school/"+id+"/";
+  const count=f.objects.size;
+  for(const bad of ["/","/contact/","/sunday-school/another/","/en/../","/zh/sunday-school/"+id+"/"]){
+    await call(portal,"render",{...change,path:bad},404);
+  }
+  await call(portal,"preview",{...change,path},400);
+  await call(portal,"preview",{...change,pages:{}},400);
+  assert.equal(builds,0);
+  const proof=await call(portal,"preview",change);
+  assert.equal(builds,1);
+  assert.equal(proof.build,root.build);
+  assert.deepEqual(Object.keys(proof.pages),reviewPaths(change));
+  for(const html of Object.values(proof.pages)){
+    assert.match(html,/<div class="sermon-video"><!--pcbc-preview-video--><\/div>/);
+    assert.match(html,/<section id="slides">[^]*?<!--pcbc-preview-slides-->\s*<\/section>/);
+    assert.equal(html.match(/<!--pcbc-preview-/g)?.length,2);
+    assert.doesNotMatch(html,/<script|<iframe|https?:\/\/| href=|data-video|<form|srcset|class="lesson-tools">\s*<h2>[^<]*<\/h2>\s*<a/i);
+    assert.match(html,/\.sermon-video iframe\s*\{[^}]*height:\s*100%/);
+    assert.match(html,/\.school #slides iframe\s*\{[^}]*56\.25cqw/);
+  }
+  const page=await call(portal,"render",{...change,path,previewDigest:proof.previewDigest});
+  assert.equal(builds,2);
+  assert.equal(page.html,proof.pages[path]);
+  assert.equal(page.previewDigest,proof.previewDigest);
+  assert.equal(page.sourceSha,proof.sourceSha);
+  assert.equal(page.pages,undefined);
+  assert.equal(f.objects.size,count);
+  assert.equal(f.commits.length,1);
+});
+
 test("offline real renderer stages no drafts, verifies full bundles, retries failed copy and retains prior event and bulletin images",{timeout:240000},async()=>{
   const f=fake(),data=body();
   const dir=mkdtempSync(join(tmpdir(),"direct-test-"));
@@ -206,9 +298,12 @@ test("offline real renderer stages no drafts, verifies full bundles, retries fai
     const portal=f.app("portal");
     const change=event(data,original.releaseId);
     const count=f.objects.size;
-    const preview=await call(portal,"render",{...change,path:"/en/events/test-event/"});
-    assert.match(preview.html,new RegExp(change.row.image));
-    assert.doesNotMatch(preview.html,/<script|srcset|<iframe|<form/);
+    const preview=await call(portal,"preview",change);
+    assert.deepEqual(Object.keys(preview.pages),reviewPaths(change));
+    for(const page of Object.values(preview.pages)){
+      assert.match(page,new RegExp(change.row.image));
+      assert.doesNotMatch(page,/<script|srcset|<iframe|<form|<!--pcbc-preview-/);
+    }
     assert.equal(f.objects.size,count);
     const request={...change,approvalId,previewDigest:preview.previewDigest};
     f.flags.failure=11;

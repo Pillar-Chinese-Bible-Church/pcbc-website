@@ -10,7 +10,7 @@ import { LeaseConflict } from "./writer-lease.mjs";
 import { googleStore } from "./release-store.mjs";
 import { serve } from "./server.mjs";
 import { candidate,expire,historical,hydrate,image,keys,mediaIndex,readPublished,Rejection,requireInput,uuid } from "./direct-content.mjs";
-import { render,retain } from "./direct-render.mjs";
+import { render,retain,reviewPaths } from "./direct-render.mjs";
 export { verifySeed } from "./direct-content.mjs";
 
 const input=["baseReleaseId","collection","key","row","media"];
@@ -93,9 +93,11 @@ export function publisher({env=process.env,store=googleStore(),clock=Date.now,bu
     const now=clock();
     const data=rebuild?original:expireOnly?expire(original,baseReleaseId,now,build):candidate(original,request,now,build);
     if(!data)return {...view.summary,unchanged:true};
+    const paths=preview ? reviewPaths(request) : undefined;
+    if(action==="render")requireInput(paths.includes(request.path),404,"path");
     const dir=await mkdtemp(join(tmpdir(),"pcbc-direct-"));
     try{
-      const {manifest,html}=await renderer(data,dir,now,key,request.path);
+      const {manifest,html,pages}=await renderer(data,dir,now,key,request.path,action==="preview"?paths:undefined);
       const sourceSha=data.content.sourceSha;
       assert.equal(manifest.sourceSha,sourceSha);
       assert.equal(manifest.contentRevision,data.contentRevision);
@@ -105,7 +107,8 @@ export function publisher({env=process.env,store=googleStore(),clock=Date.now,bu
       }
       const previewDigest=digest(canonical([baseReleaseId,build,manifest.releaseId]));
       if(request.previewDigest!==undefined)requireInput(request.previewDigest===previewDigest,409,"previewChanged");
-      if(preview)return {baseReleaseId,previewDigest,sourceSha,html};
+      if(action==="preview")return {baseReleaseId,previewDigest,sourceSha,build,pages};
+      if(action==="render")return {baseReleaseId,previewDigest,sourceSha,html};
       const next=await retention(store,baseReleaseId,dir,manifest,key);
       assert.equal(next.sourceSha,sourceSha);
       assert.equal(next.contentRevision,data.contentRevision);
@@ -156,7 +159,13 @@ export function publisher({env=process.env,store=googleStore(),clock=Date.now,bu
     requireInput(!request.headers.has("origin")&&!request.headers.has("cookie"),403,"forbidden");
     if(request.method==="GET" && ["history","portal"].includes(mode)){
       if(path==="/v1/active"&&!url.search){
-        const {summary,content}=await readPublished(store,await store.active());
+        const pointer=await store.active();
+        const {summary,content}=await readPublished(store,pointer);
+        if(mode==="portal"){
+          const activeBuild=pointer.fields.websiteBuild?.stringValue;
+          assert.match(activeBuild,id);
+          return {...summary,content,build:activeBuild};
+        }
         return {...summary,content};
       }
       const revision=path.match(/^\/v1\/revision\/([a-f0-9]{40})$/);
