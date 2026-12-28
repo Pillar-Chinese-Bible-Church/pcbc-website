@@ -57,6 +57,22 @@ export function googleStore(request=fetch,legacy,clock=Date.now) {
   }
   return {
     doc, read, create,
+    // The only delete operation in this client is confined to eight private
+    // cache documents. A replacement always survives an older cleanup.
+    previewSlot(index) {
+      assert.ok(Number.isInteger(index)&&index>=0&&index<8);
+      const path="websitePreviewBuilds/"+index,name=database+"/"+path;
+      function generation(previous){
+        assert(previous?.name===name && previous.updateTime);
+        return {updateTime:previous.updateTime};
+      }
+      return {
+        read:()=>doc(path),
+        save:(fields,previous)=>commit([{update:{name,fields},
+          currentDocument:previous?generation(previous):{exists:false}}]),
+        remove:previous=>commit([{delete:name,currentDocument:generation(previous)}]),
+      };
+    },
     exclusive:writerLease({doc,commit,database,clock}),
     active:()=>doc("website/active"),
     async recover(pin,dir) {

@@ -5,7 +5,7 @@ import { eleventyImageTransformPlugin } from "@11ty/eleventy-img";
 import { eventDetails } from "./lib/event-details.js";
 import { eventCalendar } from "./lib/event-calendar.js";
 import { eventData, formatEventDate } from "./lib/events.js";
-import { currentHomepage, weeklySchedule } from "./lib/gatherings.js";
+import { weeklySchedule } from "./lib/gatherings.js";
 import { readLessons, lessonData, lessonPreviewAllowed } from "./lib/sunday-school.js";
 import { readEvents } from "./lib/content.js";
 import { readSermons, sermonData, sermonArchiveWeeks, formatSermonDate, previewAllowed, paginatePastSermons, sermonArchiveReturn } from "./lib/sermons.js";
@@ -123,10 +123,7 @@ export default function (eleventyConfig) {
     return [{ ...page, view: "sermon", path: `/sermons/${sermon.date}/` }, ...(sermon.bulletin ? [{ ...page, view: "bulletin", path: `/sermons/${sermon.date}/bulletin/` }] : [])];
   })));
   eleventyConfig.addGlobalData("eventPages", () => getEvents().items.flatMap(event => locales.map(language => ({ event, language }))));
-  eleventyConfig.addDataExtension("yml,yaml", (contents, path) => {
-    const data = yaml.load(contents);
-    return path.endsWith("/_data/homepage.yml") ? currentHomepage(data) : data;
-  });
+  eleventyConfig.addDataExtension("yml,yaml", (contents) => yaml.load(contents));
   eleventyConfig.addFilter("json", value => JSON.stringify(value));
   eleventyConfig.addFilter("absoluteUrl", (value, origin) => new URL(value, origin).href);
 
@@ -138,8 +135,11 @@ export default function (eleventyConfig) {
   eleventyConfig.addFilter("sermonArchiveReturn", sermonArchiveReturn);
   eleventyConfig.addFilter("eventDetails", (field, lang) =>
     lang === "zh-Hant" && !field.hant ? eventDetails(field.zh, toHant) : eventDetails(pick(field, lang)));
+  // A direct proposal and its fallback rebuild share the same revision
+  // timestamp. Only ICS metadata uses it. Visibility still uses renderTime.
+  const calendarStamp=Number(process.env.PCBC_CALENDAR_STAMP ?? renderTime);
   eleventyConfig.addFilter("eventCalendar", renderTime === undefined ? eventCalendar :
-    (event, origin) => eventCalendar(event, origin, new Date(renderTime)));
+    (event, origin) => eventCalendar(event, origin, new Date(calendarStamp)));
   eleventyConfig.addFilter("eventDate", (s, lang) => formatEventDate(s, lang));
   eleventyConfig.addFilter("eventTime", (s, lang) => formatEventDate(s, lang, true));
   eleventyConfig.addFilter("weeklySchedule", weeklySchedule);

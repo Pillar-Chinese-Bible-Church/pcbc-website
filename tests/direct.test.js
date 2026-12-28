@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync,mkdtempSync,rmSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { gzipSync,gunzipSync } from "node:zlib";
 import { join } from "node:path";
 import { publisher,verifySeed } from "../google/direct.mjs";
 import { candidate,seed,expire } from "../google/direct-content.mjs";
@@ -11,6 +12,7 @@ import { sync } from "../google/mirror-job.mjs";
 import { LeaseConflict,leaseMs } from "../google/writer-lease.mjs";
 import { googleStore } from "../google/release-store.mjs";
 import { canonical,digest,marker } from "../google/release.mjs";
+import { sameWindow,sweepPreviews } from "../google/preview-cache.mjs";
 
 const at=Date.parse("2026-12-28T10:00:00Z");
 const body=()=>importPublic(seed.sourceSha,at,readFileSync);
@@ -56,7 +58,7 @@ function fake(){
     if(opts.method==="POST"){
       assert.ok(url.endsWith(":commit"));
       const writes=JSON.parse(opts.body).writes;
-      const path=w=>w.update.name.slice(db.length+1);
+      const path=w=>(w.delete??w.update.name).slice(db.length+1);
       const activation=writes.some(w=>path(w)==="website/active");
       if(flags.onCommit)await flags.onCommit(writes);
       if(activation&&flags.conflict){flags.conflict=false;set("website/active",docs.get("website/active").fields);}
@@ -64,9 +66,9 @@ function fake(){
         return new Response(null,{status:409});
       if(activation)commits.push(writes.map(path));
       else flags.leases.push(writes.map(path));
-      for(const w of writes)set(path(w),w.update.fields);
+      for(const w of writes)w.delete?docs.delete(path(w)):set(path(w),w.update.fields);
       if(activation&&flags.lost){flags.lost=false;throw Error("lost reply");}
-      return Response.json({writeResults:writes.map(w=>({updateTime:docs.get(path(w)).updateTime}))});
+      return Response.json({writeResults:writes.map(w=>({updateTime:docs.get(path(w))?.updateTime}))});
     }
     const data=docs.get(url.split(db+"/")[1]);
     return data?Response.json(data):new Response(null,{status:404});
@@ -286,6 +288,11 @@ test("one real preview renders three private lesson pages and the fallback verif
   assert.equal(f.commits.length,1);
 });
 
+const cachedDocs=f=>[...f.docs].filter(([name])=>name.startsWith("websitePreviewBuilds/"));
+function unpack(doc){
+  return JSON.parse(gunzipSync(Buffer.from(doc.fields.packed.bytesValue,"base64")));
+}
+
 test("offline real renderer stages no drafts, verifies full bundles, retries failed copy and retains prior event and bulletin images",{timeout:240000},async()=>{
   const f=fake(),data=body();
   const dir=mkdtempSync(join(tmpdir(),"direct-test-"));
@@ -295,10 +302,18 @@ test("offline real renderer stages no drafts, verifies full bundles, retries fai
     init(f,data,manifest);
     const original=await f.app("rebuild").rebuild();
     assert.equal(original.sourceSha,seed.sourceSha);
-    const portal=f.app("portal");
+    let builds=0;
+    const portal=f.app("portal",{clock:()=>f.flags.wall,renderer(...args){builds++;return render(...args);}});
     const change=event(data,original.releaseId);
     const count=f.objects.size;
     const preview=await call(portal,"preview",change);
+    const [[slot,saved]]=cachedDocs(f);
+    assert.match(slot,/^websitePreviewBuilds\/[0-7]$/);
+    const {delta}=unpack(saved);
+    assert(!Object.hasOwn(delta,change.row.image.slice(1)));
+    assert(!Object.values(delta).includes(Object.values(change.media)[0]));
+    assert.equal(builds,1);
+    f.flags.wall+=90000;
     assert.deepEqual(Object.keys(preview.pages),reviewPaths(change));
     for(const page of Object.values(preview.pages)){
       assert.match(page,new RegExp(change.row.image));
@@ -306,8 +321,16 @@ test("offline real renderer stages no drafts, verifies full bundles, retries fai
     }
     assert.equal(f.objects.size,count);
     const request={...change,approvalId,previewDigest:preview.previewDigest};
+    const expired=fake();
+    for(const [k,v] of f.docs)expired.docs.set(k,structuredClone(v));
+    for(const [k,v] of f.objects)expired.objects.set(k,v);
+    await call(expired.app("portal",{clock:()=>Date.parse(change.row.end)}),"publish",request,400);
+    assert.equal(cachedDocs(expired).length,0);
+    assert.equal(expired.commits.length,0);
     f.flags.failure=11;
     await call(portal,"publish",request,503);
+    assert.equal(builds,1);
+    assert(f.docs.has(slot));
     assert.equal((await call(portal,"active")).releaseId,original.releaseId);
     const interrupted=[...f.docs.keys()].find(k=>k.startsWith("websiteStaging/")&&!k.endsWith(original.releaseId));
     assert.ok(interrupted);
@@ -319,6 +342,8 @@ test("offline real renderer stages no drafts, verifies full bundles, retries fai
     assert(partial.length>=8);
     assert.equal(f.docs.get("website/publisherLease").fields.owner.stringValue,"");
     const next=await call(portal,"publish",request);
+    assert.equal(builds,1);
+    assert(!f.docs.has(slot));
     assert.equal(next.releaseId,failedPin);
     for(const [path,bytes] of partial)assert.equal(f.objects.get(path),bytes);
     const expected=Buffer.from(Object.values(change.media)[0],"base64");
@@ -331,6 +356,142 @@ test("offline real renderer stages no drafts, verifies full bundles, retries fai
     for(const name of Object.keys(data.media).filter(n=>n.startsWith("bulletin-")))
       assert.deepEqual(f.objects.get("releases/"+later.releaseId+"/files/images/"+name),data.media[name]);
   }finally{rmSync(dir,{force:true,recursive:true});}
+});
+
+test("verified lesson and bulletin cache, corruption, eviction, age, expiry, and delayed event fallback",{timeout:240000},async()=>{
+  const base=fake();
+  base.data=body();
+  init(base,base.data,simple(base.data).manifest);
+  const active=await base.app("rebuild").rebuild();
+  const copy=f=>{
+    const g=fake();
+    for(const [k,v] of f.docs)g.docs.set(k,structuredClone(v));
+    for(const [k,v] of f.objects)g.objects.set(k,v);
+    g.flags.wall=at+120000;
+    return g;
+  };
+  const cold=()=>assert.fail("Unexpected full render");
+  const app=(f,renderer=cold)=>f.app("portal",{clock:()=>f.flags.wall,renderer});
+  const lessonEdit=lesson(base.data,active.releaseId);
+  const reviewed=await call(app(base,render),"preview",lessonEdit);
+  const req={...lessonEdit,approvalId,previewDigest:reviewed.previewDigest};
+  const [[slot,saved]]=cachedDocs(base);
+  assert.ok(Buffer.from(saved.fields.packed.bytesValue,"base64").length<900*1024);
+  const warm=copy(base);
+  warm.flags.lost=true;
+  const result=await call(app(warm),"publish",req);
+  assert.equal(result.sourceSha,reviewed.sourceSha);
+  assert.equal(cachedDocs(warm).length,0);
+  assert.deepEqual(await call(app(warm),"publish",req),result);
+  assert.equal(warm.commits.length,1);
+
+  const bulletin=copy(base);
+  const row=structuredClone(base.data.content.sermons.items[0]);
+  row.title.en="Offline bulletin revision";
+  const edit={baseReleaseId:active.releaseId,collection:"sermons",key:row.date,row,media:{}};
+  const proof=await call(app(bulletin,render),"preview",edit);
+  bulletin.flags.wall+=60000;
+  bulletin.flags.onCommit=writes=>{if(writes.some(w=>w.delete))throw Error("cleanup unavailable");};
+  const approval={...edit,approvalId,previewDigest:proof.previewDigest};
+  const approved=await call(app(bulletin),"publish",approval);
+  assert.equal(approved.sourceSha,proof.sourceSha);
+  assert(cachedDocs(bulletin).some(([,doc])=>doc.fields.proof.stringValue===proof.previewDigest));
+  bulletin.flags.onCommit=null;
+  assert.deepEqual(await call(app(bulletin),"publish",approval),approved);
+  assert.equal(bulletin.commits.length,1);
+  await sweepPreviews(bulletin.store,bulletin.flags.wall);
+  assert.equal(cachedDocs(bulletin).length,0);
+
+  const stale=copy(base);
+  await sweepPreviews(stale.store,at+3599999);
+  assert(stale.docs.has(slot));
+  const expiry=stale.app("expire",{clock:()=>at+3600000});
+  assert.equal((await call(expiry,"expire",{})).unchanged,true);
+  assert(!stale.docs.has(slot));
+  const raced=copy(base);
+  raced.flags.onCommit=writes=>{
+    if(writes.some(w=>w.delete))raced.set(slot,{...saved.fields,at:{integerValue:String(at+3600000)}});
+  };
+  await sweepPreviews(raced.store,at+3600000);
+  assert.equal(raced.docs.get(slot).fields.at.integerValue,String(at+3600000));
+  assert.throws(()=>raced.store.previewSlot(8));
+  assert.throws(()=>raced.store.previewSlot("../active"));
+  assert.throws(()=>raced.store.previewSlot(0).remove({}));
+  const invalid=copy(base);
+  invalid.set("website/active",{...invalid.docs.get("website/active").fields,websiteBuild:{stringValue:"a".repeat(64)}});
+  await call(app(invalid),"publish",req,409);
+  assert(!invalid.docs.has(slot));
+  const failedSweep=copy(base);
+  failedSweep.flags.onCommit=writes=>{if(writes.some(w=>w.delete))throw Error("cleanup unavailable");};
+  assert.equal((await call(failedSweep.app("expire",{clock:()=>at+3600000}),"expire",{})).unchanged,true);
+  assert(failedSweep.docs.has(slot));
+
+  for(const scenario of ["oversize","age","corrupt","delta","path","base","wrongApproval","differentEdit"]){
+    const f=copy(base);
+    const doc=f.docs.get(slot);
+    const request=structuredClone(req);
+    if(scenario==="oversize")doc.fields.packed.bytesValue="A".repeat(4*1024*1024);
+    if(scenario==="age")f.flags.wall=at+3600000;
+    if(scenario==="corrupt")doc.fields.packed.bytesValue="AAAA";
+    if(scenario==="base")f.set("website/active",f.docs.get("website/active").fields);
+    if(scenario==="wrongApproval")request.previewDigest="0".repeat(64);
+    if(scenario==="differentEdit")request.row.title.en="A different lesson";
+    if(["path","delta"].includes(scenario)){
+      const payload=unpack(doc);
+      if(scenario==="path")payload.manifest.files["../../attack.html"]=payload.manifest.files["index.html"];
+      else payload.delta[Object.keys(payload.delta)[0]]=Buffer.from("<script>bad</script>").toString("base64");
+      doc.fields.packed.bytesValue=gzipSync(JSON.stringify(payload)).toString("base64");
+    }
+    let rebuilt=0;
+    await call(app(f,()=>{rebuilt++;throw Error("fallback reached");}),"publish",request,503);
+    assert.equal(rebuilt,1,scenario);
+    assert.equal(f.commits.length,0);
+    if(["wrongApproval","differentEdit"].includes(scenario))assert(f.docs.has(slot));
+  }
+
+  const delayed=copy(base);
+  const proposal=event(base.data,active.releaseId);
+  delayed.flags.onCommit=writes=>{if(writes.some(w=>w.update?.name.includes("websitePreviewBuilds/")))throw Error("no cache write");};
+  const eventProof=await call(app(delayed,render),"preview",proposal);
+  assert(!cachedDocs(delayed).some(([,d])=>d.fields.proof.stringValue===eventProof.previewDigest));
+  delayed.flags.wall+=300000;
+  delayed.flags.onCommit=null;
+  const published=await call(app(delayed,render),"publish",{...proposal,approvalId,previewDigest:eventProof.previewDigest});
+  assert.equal(published.sourceSha,eventProof.sourceSha);
+  const calendar=delayed.objects.get("releases/"+published.releaseId+"/files/events/test-event/calendar.ics");
+  assert.match(calendar.toString(),/DTSTAMP:20261228T100000Z/);
+  const past=copy(base);
+  past.flags.wall=Date.parse(proposal.row.end);
+  await call(app(past),"publish",{...proposal,approvalId,previewDigest:eventProof.previewDigest},400);
+  assert.equal(past.commits.length,0);
+});
+
+test("a closing event or Pacific week cannot orphan a staged release",async()=>{
+  for(const boundary of ["2026-12-28T08:00:00Z","2027-01-03T08:00:00Z","2027-01-03T04:00:00Z"]){
+    const f=await fixture();
+    const root=await call(f.portal,"active");
+    f.flags.wall=Date.parse(boundary)-300000;
+    const portal=f.app("portal",{...f.options,clock:()=>f.flags.wall});
+    const proposed=boundary.endsWith("04:00:00Z")?event(f.data,root.releaseId):lesson(f.data,root.releaseId);
+    const preview=await call(portal,"preview",proposed);
+    const uploads=f.flags.uploads.length;
+    let stages=0;
+    f.store.stage=async()=>{stages++;};
+    const response=await call(portal,"publish",{...proposed,approvalId,previewDigest:preview.previewDigest},409);
+    assert.equal(response.error,"writerBusy");
+    assert.equal(stages,0);
+    assert.equal(f.flags.uploads.length,uploads);
+    assert.equal(f.commits.length,1);
+  }
+});
+
+test("cache respects Pacific Sunday and Monday changes, and the exact event end",()=>{
+  const data=body();
+  for(const boundary of ["2026-12-27T08:00:00Z","2026-12-28T08:00:00Z",data.content.events.items[0].end]){
+    const end=Date.parse(boundary);
+    assert.equal(sameWindow(data,end-2,end-1),true);
+    assert.equal(sameWindow(data,end-1,end),false);
+  }
 });
 
 test("bulletin edits preserve other rows and cover identity, missing unpublished samples never enter history",async()=>{
