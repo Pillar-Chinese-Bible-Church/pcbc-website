@@ -188,22 +188,28 @@ def update(name, image, previous):
 
 
 def install(old, images, target, previous):
+    staged = {}
     for name in TARGETS:
         guard(target)
         require(current(name) == old[name], "Concurrent deployment")
+        result = old[name]
         if old[name]["image"] != images[name]:
             tag(name, old[name]["image"], "rollback")
             result = update(name, images[name], previous)
             require(result["config"] == old[name]["config"], "Runtime configuration changed")
+        staged[name] = result
         tag(name, images[name], "live")
         print("Ready", name, images[name], flush=True)
+    return staged
 
 
-def restore(record):
+def restore(record, staged=None):
     require(proof() == record["proof"], "Active release changed, hold rollback")
     for name in reversed(TARGETS):
         before = record["old"][name]
         now = current(name)
+        if staged is not None:
+            require(now == staged[name], "Staged generation changed, hold rollback")
         if now["image"] == before["image"]:
             continue
         require(now["image"] == record["images"][name] and now["config"] == before["config"], "Concurrent change")
@@ -288,25 +294,84 @@ def wait_for(check):
             time.sleep(8)
 
 
-def rerender(record, target, fingerprint):
-    guard(target)
-    require(proof() == record["proof"], "Publication changed. Rerun from the current snapshot")
+def launch():
+    # Regional v1 jobs.run returns the exact Execution. The release identity
+    # can inspect the parent job, but has no execution list/get permissions.
+    conn = HTTPSConnection(REGION + "-run.googleapis.com", timeout=45)
+    try:
+        path = f"/apis/run.googleapis.com/v1/namespaces/{PROJECT}/jobs/{JOB}:run"
+        conn.request("POST", path, body=b"{}", headers={
+            "Content-Type": "application/json",
+            "Authorization": "Bearer " + os.environ["CLOUDSDK_AUTH_ACCESS_TOKEN"],
+        })
+        response = conn.getresponse()
+        if response.status in (400, 401, 403, 404):
+            raise RejectedLaunch("Rebuild request rejected by Google")
+        require(200 <= response.status < 300, "Rebuild submission uncertain, hold rollback")
+        execution = json.loads(response.read())
+        name = execution["metadata"]["name"]
+        require(re.fullmatch(JOB + r"-[a-z0-9-]+", name), "Unknown execution identity")
+        print("Re-render execution", name, flush=True)
+        return name
+    finally:
+        conn.close()
+
+
+class RejectedLaunch(RuntimeError):
+    """Google rejected the request before creating an execution."""
+
+
+def latest():
+    return describe(JOB)["status"].get("latestCreatedExecution") or {}
+
+
+def check_staged(record):
     for name in TARGETS:
-        state_now = current(name)
-        require(state_now["image"] == record["images"][name] and
-                state_now["config"] == record["old"][name]["config"], "Runtime changed")
-    prior = describe(JOB)["status"].get("latestCreatedExecution", {}).get("name")
-    guard(target)
-    cloud("run", "jobs", "execute", JOB, "--region="+REGION, "--async")
+        require(current(name) == record["staged"][name], "Runtime changed, hold rollback")
+
+
+def recover(record, prior, fingerprint):
+    # A failed job may already have activated the release, e.g. cleanup failed.
+    # Neither an unknown outcome nor a newer editorial release permits rollback.
+    require(record["proof"]["build"] != fingerprint and proof() == record["proof"],
+            "Active build changed or already current, hold rollback")
+    check_staged(record)
+    require(latest() == prior, "Execution changed, hold rollback")
+    restore(record, record["staged"])
+    verify(record["proof"]["revision"], record["proof"]["build"])
+    print("Previous serving images restored, release still failed", flush=True)
+
+
+def rerender(record, target, fingerprint):
+    require(proof() == record["proof"], "Publication changed. Rerun from the current snapshot")
+    check_staged(record)
+    prior = latest()
+    require(not prior or prior.get("completionTimestamp"), "Prior execution still active, hold release")
+    try:
+        guard(target)
+    except (RuntimeError, OSError, subprocess.SubprocessError):
+        # No launch attempted. A newer main push can proceed after recovery.
+        recover(record, prior, fingerprint)
+        raise
+    try:
+        name = launch()
+    except RejectedLaunch:
+        recover(record, prior, fingerprint)
+        raise
+    require(name != prior.get("name"), "Execution was not new, hold rollback")
 
     def finished():
-        execution = describe(JOB)["status"]["latestCreatedExecution"]
-        require(execution["name"] != prior and execution.get("completionTimestamp"), "Rebuild still in progress")
+        execution = latest()
+        require(execution.get("name") == name and execution.get("completionTimestamp"),
+                "Exact execution not confirmed complete, hold rollback")
         return execution
 
     result = wait_for(finished)
-    print("Re-render execution", result["name"], flush=True)
-    require(result["completionStatus"] == "EXECUTION_SUCCEEDED", "Re-render failed")
+    status = result["completionStatus"]
+    if status in ("EXECUTION_FAILED", "EXECUTION_CANCELLED"):
+        recover(record, result, fingerprint)
+        raise RuntimeError("Rebuild failed")
+    require(status == "EXECUTION_SUCCEEDED", "Execution status uncertain, hold rollback")
     wait_for(lambda: verify(record["proof"]["revision"], fingerprint))
 
 
@@ -326,9 +391,11 @@ def main():
         previous = client_hash()
         images = build_all(fingerprint, target)
         require(proof() == baseline, "Publication during build, rerun safely")
-        record.write_text(json.dumps(dict(images=images, old=old, proof=baseline)))
-        install(old, images, target, previous)
+        saved = dict(images=images, old=old, proof=baseline)
+        record.write_text(json.dumps(saved))
+        saved["staged"] = install(old, images, target, previous)
         verify(baseline["revision"])
+        record.write_text(json.dumps(saved))
     elif command == "restore":
         if record.exists():
             restore(json.loads(record.read_text()))

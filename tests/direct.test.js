@@ -809,3 +809,15 @@ test("compact v1 verifies the original hash and rejects malformed references and
   assert.equal(expired.content.events.items.length,0);
   assert.deepEqual(await call(history,url),original);
 });
+
+test("nothing due on expiry checks the index without downloading any original media",async()=>{
+  const f=await fixture();
+  let reads=0;
+  f.store.read=async()=>{reads++;throw Error("unused");};
+  assert.equal((await call(f.app("expire",f.options),"expire",{})).unchanged,true);
+  assert.equal(reads,0);
+  const doc=f.docs.get("website/active");
+  doc.fields.contentRevision.stringValue="a".repeat(64);
+  await call(f.app("expire",f.options),"expire",{},503);
+  assert.equal(reads,0);
+});

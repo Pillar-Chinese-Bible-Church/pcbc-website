@@ -30,13 +30,15 @@ class Registry(unittest.TestCase):
 
 class Deployment(unittest.TestCase):
     def setUp(self):
-        for key in ("current","guard","describe","cloud","marker","proof","verify","update","tag","run"):
+        for key in ("current","guard","describe","cloud","marker","proof","verify","update","tag","run","launch"):
             stub = patch.object(d,key)
             setattr(self,key,stub.start())
             self.addCleanup(stub.stop)
         self.old = {n:dict(image="old",config="unchanged",generation=2,previous=None) for n in d.TARGETS}
         self.images = dict.fromkeys(d.TARGETS,"next")
-        self.record=dict(old=self.old,images=self.images,proof={"revision":"published","build":"old"})
+        self.staged={n:dict(before,image="next",generation=3) for n,before in self.old.items()}
+        self.record=dict(old=self.old,images=self.images,proof={"revision":"published","build":"old"},staged=self.staged)
+        self.launch.return_value="website-mirror-after"
         self.proof.return_value=self.record["proof"]
         self.current.side_effect=lambda name:self.old[name]
         self.update.return_value=dict(image="next",config="unchanged")
@@ -74,16 +76,163 @@ class Deployment(unittest.TestCase):
             d.rerender(self.record,"main","build")
         self.cloud.assert_not_called()
 
+    def setup_rebuild(self,status="EXECUTION_SUCCEEDED"):
+        self.current.side_effect=lambda n:self.staged[n]
+        self.prior={"name":"website-mirror-before","completionTimestamp":"time","completionStatus":"EXECUTION_SUCCEEDED"}
+        self.final={"name":"website-mirror-after","completionTimestamp":"time","completionStatus":status}
+        self.describe.side_effect=[{"status":{"latestCreatedExecution":item}} for item in [self.prior,self.final,self.final]]
+
     def test_verified_job_uses_editorial_proof_not_the_main_commit(self):
-        self.current.side_effect=lambda n:dict(self.old[n],image="next")
-        self.describe.side_effect=[{"status":{"latestCreatedExecution":{"name":name,"completionTimestamp":"time",
-            "completionStatus":"EXECUTION_SUCCEEDED"}}} for name in ["before","after"]]
+        self.setup_rebuild()
         d.rerender(self.record,"main","build")
-        self.cloud.assert_called_once_with("run","jobs","execute","website-mirror","--region=us-west1","--async")
+        self.launch.assert_called_once_with()
         self.verify.assert_called_once_with("published","build")
-        self.guard.assert_has_calls([call("main"),call("main")])
+        self.guard.assert_called_once_with("main")
+        self.update.assert_not_called()
+
+    def test_failed_exact_rebuild_restores_prior_images_and_verifies_baseline(self):
+        self.setup_rebuild("EXECUTION_FAILED")
+        with self.assertRaisesRegex(RuntimeError,"Rebuild failed"):
+            d.rerender(self.record,"main","build")
+        self.verify.assert_called_once_with("published","old")
+        self.assertEqual(self.update.call_args_list,[call(n,"old",None) for n in reversed(d.TARGETS)])
+        self.launch.assert_called_once_with()
+
+    def test_no_restore_on_failure_after_activation_or_an_editorial_change(self):
+        self.setup_rebuild("EXECUTION_FAILED")
+        self.proof.side_effect=[self.record["proof"],{"build":"build","revision":"published"}]
+        with self.assertRaisesRegex(RuntimeError,"hold rollback"):
+            d.rerender(self.record,"main","build")
+        self.update.assert_not_called()
+
+    def test_success_followed_by_unconfirmed_verification_never_restores(self):
+        self.setup_rebuild()
+        self.verify.side_effect=RuntimeError("reader not ready")
+        with patch("deploy.time.sleep"),self.assertRaisesRegex(RuntimeError,"reader not ready"):
+            d.rerender(self.record,"main","build")
+        self.update.assert_not_called()
+
+    def test_unknown_submission_does_not_replay_or_restore(self):
+        self.setup_rebuild()
+        self.launch.side_effect=TimeoutError("outcome unknown")
+        with self.assertRaises(TimeoutError):
+            d.rerender(self.record,"main","build")
+        self.update.assert_not_called()
+        self.launch.assert_called_once_with()
+
+    def test_rejected_launch_recovers_if_no_execution_has_started(self):
+        self.setup_rebuild()
+        self.describe.side_effect=None
+        self.describe.return_value={"status":{"latestCreatedExecution":self.prior}}
+        self.launch.side_effect=d.RejectedLaunch()
+        with self.assertRaises(d.RejectedLaunch):
+            d.rerender(self.record,"main","build")
+        self.verify.assert_called_once_with("published","old")
+
+    def test_generation_drift_blocks_recovery_before_any_changes(self):
+        self.setup_rebuild("EXECUTION_CANCELLED")
+        changed=dict(self.staged[d.JOB],generation=4)
+        self.current.side_effect=list(self.staged.values())+list(self.staged.values())[:-1]+[changed]
+        with self.assertRaisesRegex(RuntimeError,"Runtime changed"):
+            d.rerender(self.record,"main","build")
+        self.update.assert_not_called()
+
+    def test_pending_execution_after_preflight_prevents_launch_or_rollback(self):
+        self.setup_rebuild()
+        self.prior.pop("completionTimestamp")
+        with self.assertRaisesRegex(RuntimeError,"Prior execution"):
+            d.rerender(self.record,"main","build")
+        self.launch.assert_not_called()
+        self.update.assert_not_called()
+
+    def test_main_advanced_before_launch_recovers_only_with_stable_baseline(self):
+        self.setup_rebuild()
+        self.describe.side_effect=None
+        self.describe.return_value={"status":{"latestCreatedExecution":self.prior}}
+        self.guard.side_effect=RuntimeError("main moved")
+        with self.assertRaisesRegex(RuntimeError,"main moved"):
+            d.rerender(self.record,"main","build")
+        self.verify.assert_called_once_with("published","old")
+        self.launch.assert_not_called()
+
+    def test_a_different_successful_execution_cannot_stand_in_for_ours(self):
+        self.setup_rebuild()
+        self.describe.side_effect=None
+        self.describe.return_value={"status":{"latestCreatedExecution":self.prior}}
+        with patch("deploy.time.sleep"),self.assertRaisesRegex(RuntimeError,"Exact execution"):
+            d.rerender(self.record,"main","build")
+        self.update.assert_not_called()
+        self.verify.assert_not_called()
+
+    def test_a_new_job_after_failed_rebuild_prevents_restore(self):
+        self.setup_rebuild("EXECUTION_FAILED")
+        self.describe.side_effect=[{"status":{"latestCreatedExecution":item}} for item in
+                                   [self.prior,self.final,dict(self.final,name="website-mirror-later")]]
+        with self.assertRaisesRegex(RuntimeError,"Execution changed"):
+            d.rerender(self.record,"main","build")
+        self.update.assert_not_called()
 
 class Direct(unittest.TestCase):
+    @patch("deploy.cloud")
+    @patch("deploy.current")
+    def test_staged_reader_passes_exact_previous_script_hash(self,current,cloud):
+        image=d.REGISTRY+"phase7-site@sha256:"+"e"*64
+        current.return_value={"image":image}
+        previous="a"*64
+        d.update(d.READER,image,previous)
+        self.assertIn("--update-env-vars=PREVIOUS_CONTACT_SHA="+previous,cloud.call_args.args)
+        d.update(d.READER,image,None)
+        self.assertIn("--remove-env-vars=PREVIOUS_CONTACT_SHA",cloud.call_args.args)
+
+    @patch("deploy.cloud")
+    @patch("deploy.describe")
+    def test_expiry_updates_preserve_cleanup_contract(self,describe,cloud):
+        name="pcbc-website-expiry"
+        def metadata(digest,extra):
+            env=dict(CONTACT_MODE="production",WEBSITE_ORIGIN=d.APEX,PUBLISHER_MODE="expire",MIRROR_BUILD=digest,**extra)
+            spec={"serviceAccountName":"run-publisher@pcbc-production.iam.gserviceaccount.com",
+                  "containers":[{"image":d.REGISTRY+"website-mirror@"+digest,
+                                 "env":[dict(name=k,value=v) for k,v in env.items()]}]}
+            return {"metadata":{"generation":"2"},"spec":{"template":{"spec":spec}},
+                    "status":{"conditions":[dict(type="Ready",status="True")],"latestReadyRevisionName":"r",
+                              "latestCreatedRevisionName":"r","traffic":[dict(revisionName="r",percent=100)]}}
+        old,new="sha256:"+"a"*64,"sha256:"+"b"*64
+        configs=set()
+        for extra in ({},{"RELEASE_CLEANUP":"active","RELEASE_PINS":"opaque"}):
+            before=d.state(name,metadata(old,extra))
+            describe.return_value=metadata(new,extra)
+            image=d.REGISTRY+"website-mirror@"+new
+            after=d.update(name,image,None)
+            cloud.assert_called_once_with("run","services","update",name,"--region=us-west1",
+                                          "--image="+image,"--update-env-vars=MIRROR_BUILD="+new)
+            cloud.reset_mock()
+            self.assertEqual(before["config"],after["config"])
+            configs.add(after["config"])
+        self.assertEqual(len(configs),2)
+
+    @patch.dict(d.os.environ,{"CLOUDSDK_AUTH_ACCESS_TOKEN":"offline-test"})
+    @patch("deploy.HTTPSConnection")
+    def test_launch_returns_exact_execution_no_overrides_or_redirects(self,connect):
+        conn=connect.return_value
+        response=conn.getresponse.return_value
+        response.status=200
+        response.read.return_value=b'{"metadata":{"name":"website-mirror-run1"}}'
+        self.assertEqual(d.launch(),"website-mirror-run1")
+        connect.assert_called_once_with("us-west1-run.googleapis.com",timeout=45)
+        self.assertEqual(conn.request.call_args.args,("POST","/apis/run.googleapis.com/v1/namespaces/pcbc-production/jobs/website-mirror:run"))
+        self.assertEqual(conn.request.call_args.kwargs["body"],b"{}")
+        response.read.return_value=b'{"metadata":{"name":"foreign"}}'
+        with self.assertRaisesRegex(RuntimeError,"Unknown execution"):
+            d.launch()
+        for code in [307,408,429,500]:
+            response.status=code
+            with self.assertRaisesRegex(RuntimeError,"uncertain"):
+                d.launch()
+        response.status=403
+        with self.assertRaises(d.RejectedLaunch):
+            d.launch()
+        self.assertEqual(conn.close.call_count,7)
+
     @patch("deploy.run")
     def test_only_current_main(self,git):
         git.return_value="revision refs/heads/main"

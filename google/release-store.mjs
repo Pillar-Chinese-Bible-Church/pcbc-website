@@ -10,7 +10,7 @@ const database="projects/pcbc-production/databases/pcbc-website/documents";
 const firestore="https://firestore.googleapis.com/v1/"+database;
 const bucket="pcbc-production-published-562809889891";
 const storage="/storage/v1/b/"+bucket+"/o";
-async function batch(entries,run,lease) {
+export async function batch(entries,run,lease) {
   for(let i=0;i<entries.length;i+=8) {
     if(lease)await lease.verify();
     // Finish outstanding writes before removing the private staging directory.

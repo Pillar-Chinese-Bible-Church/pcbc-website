@@ -6,6 +6,8 @@ import { parse } from "yaml";
 test("GitHub has no editorial, expiry, notification or promotion path",()=>{
   const files=readdirSync(".github/workflows").filter(p=>/\.ya?ml$/.test(p));
   assert.deepEqual(files.sort(),["check.yml","main-release.yml"]);
+  const scripts=readdirSync("scripts");
+  for(const retired of ["publish.sh","portal-publish.mjs","publish-content-expiry.mjs"]) assert.ok(!scripts.includes(retired));
   const source=files.map(p=>readFileSync(".github/workflows/"+p,"utf8")).join("\n");
   const workflow=parse(readFileSync(".github/workflows/main-release.yml","utf8"));
   assert.deepEqual(workflow.jobs.release.permissions,{contents:"read","id-token":"write"});

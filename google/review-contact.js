@@ -39,15 +39,34 @@
     document.getElementById("contact-context").textContent=regarding;
     document.querySelector(".contact-context").hidden=false;
   }
-  document.querySelectorAll("[data-lang]").forEach(link=>{
-    const url=new URL(link.href);
-    if (topic.value) url.searchParams.set("topic",topic.value);
-    if (regarding) url.searchParams.set("regarding",regarding);
-    link.href=url.href;
-  });
+  function syncLanguageLinks() {
+    document.querySelectorAll("[data-lang]").forEach(link=>{
+      const url=new URL(link.href);
+      if (topic.value) url.searchParams.set("topic",topic.value);
+      else url.searchParams.delete("topic");
+      if (regarding) url.searchParams.set("regarding",regarding);
+      link.href=url.href;
+    });
+  }
+  topic.addEventListener("change",syncLanguageLinks);
+  syncLanguageLinks();
+
+  // Only lock fields that were editable when this submission started. FormData
+  // must be captured first because disabled controls are omitted by browsers.
+  let locked=[];
+  function lockFields(sending) {
+    if (sending) {
+      locked=Array.from(form.querySelectorAll("input, textarea, select")).filter(field=>!field.disabled);
+      for (const field of locked) field.disabled=true;
+    } else {
+      for (const field of locked) field.disabled=false;
+      locked=[];
+    }
+  }
 
   function show(next,text,error=false) {
     state=next;
+    lockFields(next==="sending");
     button.disabled=next!=="ready";
     button.textContent=next==="sending" ? ui.sending : label;
     retry.hidden=next!=="retry";
@@ -114,8 +133,8 @@
   form.addEventListener("submit",async event=>{
     event.preventDefault();
     if (state!=="ready" || !form.reportValidity()) return;
-    show("sending",ui.sending);
     const values=verifyOnly ? null : new FormData(form);
+    show("sending",ui.sending);
     let token;
     try {
       token=await bounded(window.grecaptcha.enterprise.execute(key,{action:"contact"}));
@@ -136,8 +155,9 @@
         show("sent",sample[2]);
       } else if (!verifyOnly && response.ok && result.code==="accepted") {
         form.reset();
+        syncLanguageLinks();
         count.textContent="0 / 4,000";
-        show("sent",ui.success);
+        show("ready",ui.success);
       } else if (result.code==="verification_failed") show("retry",ui.verificationRetry,true);
       else if (result.code==="rate_limited") show("ready",ui.rateLimited,true);
       else show("ready",ui.error,true);

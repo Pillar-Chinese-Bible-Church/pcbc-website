@@ -6,6 +6,7 @@ import { lessonData } from "../lib/sunday-school.js";
 import { prepare } from "./render-process.mjs";
 import { productionContact } from "./review-contact.mjs";
 import { inspect } from "./canonical.mjs";
+import { batch } from "./release-store.mjs";
 import { writeInput } from "./workspace.mjs";
 import { digest,canonical,verifyManifest } from "./release.mjs";
 import { requireInput, Rejection } from "./direct-content.mjs";
@@ -126,15 +127,19 @@ export async function retain(store,pin,dir,manifest,key) {
   const prior=verifyManifest(JSON.parse(await store.read(prefix+"manifest.json")),pin);
   const {releaseId,...body}=structuredClone(manifest);
   const out=join(dir,"output");
+  const missing=[];
   for(const [name,entry] of Object.entries(prior.files)){
     if(!/^images\/(?:bulletin-[a-f0-9]{64}\.jpg|event-[a-z0-9-]+-[a-f0-9]{16}\.(?:jpe?g|png|webp))$/.test(name))continue;
     if(body.files[name]){assert.deepEqual(body.files[name],entry);continue;}
+    missing.push([name,entry]);
+  }
+  await batch(missing, async ([name,entry])=>{
     const bytes=await store.read(prefix+"files/"+name);
     assert.equal(bytes.length,entry.size);
     assert.equal(digest(bytes),entry.sha256);
     writeFileSync(join(out,"files",name),bytes,{flag:"wx"});
-    body.files[name]=entry;
-  }
+  });
+  for(const [name,entry] of missing) body.files[name]=entry;
   const next=digest(canonical(body));
   if(next!==releaseId)writeFileSync(join(out,"manifest.json"),canonical({...body,releaseId:next}));
   const verified=inspect(out,next,"production",key).manifest;

@@ -1,11 +1,9 @@
 import { assertLessonUpdate, lessonScope } from "../lib/lesson-publication.js";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { readFileSync } from "node:fs";
 import { publicationInput, assertPublicationProvenance, assertPublicationDiff } from "../lib/portal-publication.js";
-import { planPublication, writeOutput } from "../scripts/portal-publish.mjs";
+import { planPublication } from "./fixtures/legacy-publication.mjs";
 import deployment from "../src/_data/deployment.js";
 
 const contract = JSON.parse(readFileSync(new URL("../schemas/portal-publishing.json", import.meta.url), "utf8"));
@@ -64,7 +62,7 @@ test("the whole release diff allows only the collection and an added content-add
   const image = { filename: "src/images/event-test-0123456789abcdef.jpg", status: "added" };
   assert.doesNotThrow(() => assertPublicationDiff(p, contract, { ...comparison, files: [...comparison.files, image] }));
   for (const files of [[], [{ filename: "content/sermons.yml", status: "modified" }],
-    [...comparison.files, { filename: "scripts/publish.sh", status: "modified" }],
+    [...comparison.files, { filename: "google/deploy.py", status: "modified" }],
     [...comparison.files, { ...image, status: "modified" }], [...comparison.files, { ...image, filename: "src/images/logo-pillar.svg" }],
     [{ ...comparison.files[0], status: "renamed", previous_filename: ".github/workflows/publish.yml" }],
     [...comparison.files, image, { ...image, filename: "src/images/event-second-0123456789abcdef.jpg" }]]) {
@@ -110,15 +108,6 @@ test("the public release marker uses build-provided revision and branch, never p
     }
   }
 });
-test("workflow outputs are separate newline-terminated records for dependent jobs", () => {
-  const directory = mkdtempSync(join(tmpdir(), "portal-output-"));
-  try {
-    const file = join(directory, "output");
-    writeOutput(file, "sha", p.target); writeOutput(file, "check_id", 42); writeOutput(file, "already_live", false);
-    assert.deepEqual(readFileSync(file, "utf8").trimEnd().split("\n"), [`sha=${p.target}`, "check_id=42", "already_live=false"]);
-  } finally { rmSync(directory, { recursive: true, force: true }); }
-});
-
 test("a sermon change can add 31 bulletin JPEGs but cannot change old files or event assets", () => {
   const sermon = { ...p, kind: "sermon" };
   const collection = { filename: "content/sermons.yml", status: "modified" };

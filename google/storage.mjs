@@ -43,31 +43,49 @@ export function googleSource({ WEBSITE_BUCKET: bucket, RELEASE_ID: pin, WEBSITE_
   };
 }
 
+// Share only outstanding reads. Failed lookups and integrity checks must
+// never be cached. The active pointer is still checked for every request.
+function inFlight(pending, key, read) {
+  if (!pending.has(key)) {
+    pending.set(key, Promise.resolve().then(read).finally(() => pending.delete(key)));
+  }
+  return pending.get(key);
+}
+
+function objectReader(source, manifest) {
+  const pending = new Map(), objects = new Map();
+  let size = 0;
+  return async path => {
+    if (!Object.hasOwn(manifest.files, path)) throw new Error("Unlisted file");
+    if (objects.has(path)) return objects.get(path);
+    return inFlight(pending, path, async () => {
+      const entry = manifest.files[path];
+      const bytes = await source.get(manifest.releaseId, "files/" + path);
+      if (bytes.length !== entry.size || digest(bytes) !== entry.sha256) throw new Error("Invalid object");
+      if (size + bytes.length <= 32 << 20) {
+        size += bytes.length;
+        objects.set(path, bytes);
+      }
+      return bytes;
+    });
+  };
+}
+
 export function releaseReader(source) {
-  let cache;
+  const pending = new Map();
+  let cache, latest;
   return async selected => {
     const releaseId = selected === undefined ? await source.active() : selected;
     assert.match(releaseId, id);
+    latest = releaseId;
     if (cache?.manifest.releaseId === releaseId) return cache;
-    const manifest = verifyManifest(JSON.parse(await source.get(releaseId, "manifest.json")), releaseId);
-    const objects = new Map();
-    let size = 0;
-    const release = {
-      manifest,
-      async bytes(path) {
-        const entry = manifest.files[path];
-        if (!Object.hasOwn(manifest.files, path)) throw new Error("Unlisted file");
-        if (objects.has(path)) return objects.get(path);
-        const bytes = await source.get(releaseId, "files/" + path);
-        if (bytes.length !== entry.size || digest(bytes) !== entry.sha256) throw new Error("Invalid object");
-        if (size + bytes.length <= 32 << 20 && !objects.has(path)) {
-          size += bytes.length;
-          objects.set(path, bytes);
-        }
-        return bytes;
-      },
-    };
-    cache = release;
-    return release;
+    return inFlight(pending, releaseId, async () => {
+      const raw = await source.get(releaseId, "manifest.json");
+      const manifest = verifyManifest(JSON.parse(raw), releaseId);
+      const release = { manifest, bytes: objectReader(source, manifest) };
+      // An older slow read may complete after the next release is already warm.
+      if (latest === releaseId) cache = release;
+      return release;
+    });
   };
 }
