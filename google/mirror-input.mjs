@@ -11,7 +11,7 @@ import { reviewDelivery } from "./review-headers.mjs";
 import { productionConfig, inspect } from "./canonical.mjs";
 import { productionContact, reviewContact, reviewDeliveryContact } from "./review-contact.mjs";
 
-function prepare(...args) {
+export function prepare(...args) {
   // Always execute our reviewed image code with a minimal child environment.
   const stdout=execFileSync(process.execPath,["google/prepare.mjs",...args],{
     cwd:root, env:{PATH:process.env.PATH,TZ:"UTC"}, timeout:300000,

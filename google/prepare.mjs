@@ -44,6 +44,7 @@ function render(data, out, posters) {
       PATH: process.env.PATH, CF_PAGES_BRANCH: "live", CF_PAGES_COMMIT_SHA: data.content.sourceSha,
       NODE_ENV: "production", TZ: "UTC", PCBC_RENDER_TIME: String(now),
     } };
+    execFileSync(process.execPath, ["scripts/validate-content.mjs"], options);
     execFileSync(process.execPath, ["scripts/build.mjs"], options);
     execFileSync(process.execPath, ["--input-type=module", "-e",
       'import {checkSite} from "./scripts/check-site.mjs"; checkSite("_site",true)'], options);

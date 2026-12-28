@@ -66,6 +66,7 @@ export function releaseStore(request=fetch,env=process.env) {
     assert.equal(digest(await read(name)),digest(bytes),"Published file mismatch");
   }
   return {
+    doc, read, create,
     active:()=>doc("website/active"),
     async recover(pin,dir) {
       assert.match(pin,id);
@@ -98,7 +99,8 @@ export function releaseStore(request=fetch,env=process.env) {
       });
       await put(prefix+"manifest.json",Buffer.from(canonical(manifest)));
     },
-    async activate(previous,manifest,content) {
+    async activate(previous,manifest,content,direct) {
+      assert.ok(!previous?.fields.directVersion || direct, "Direct publication already active");
       const fields=Object.fromEntries(Object.entries(marker(manifest)).filter(([k])=>k!=="version")
         .map(([k,v])=>[k,{stringValue:v}]));
       const history="websiteReleases/"+manifest.releaseId;
@@ -112,7 +114,16 @@ export function releaseStore(request=fetch,env=process.env) {
       } else writes.push({update:{name:database+"/"+history,fields:snapshot},currentDocument:{exists:false}});
       // Only the approved image supplies this value. Never accept it from a notification.
       if(packaged) fields.websiteBuild={stringValue:packaged};
-      fields.mirrorConfig={stringValue:configHash(env)};
+      if (direct) {
+        assert.match(direct.build,id);
+        fields.websiteBuild={stringValue:direct.build};
+        fields.directVersion={integerValue:"1"};
+        for(const [path,record] of direct.create) {
+          assert.match(path,/^website(?:Revisions\/[0-9a-f]{40}|Approvals\/[0-9a-f-]{36})$/);
+          writes.push({update:{name:database+"/"+path,fields:{record:{stringValue:canonical(record)}}},
+            currentDocument:{exists:false}});
+        }
+      } else fields.mirrorConfig={stringValue:configHash(env)};
       const oldId=previous?.fields.releaseId?.stringValue;
       const rollback=oldId===manifest.releaseId?previous?.fields.rollbackId?.stringValue:oldId;
       if (rollback) {
@@ -127,7 +138,7 @@ export function releaseStore(request=fetch,env=process.env) {
         // A competing invocation may already have activated identical bytes.
         if([400,409,412].includes(response.status)) {
           const current=await doc("website/active");
-          if(current && canonical(current.fields)===canonical(fields)) return;
+          if(!direct && current && canonical(current.fields)===canonical(fields)) return;
         }
         throw new Error("Activation failed or superseded");
       }
@@ -140,6 +151,7 @@ export async function sync({env=process.env,request=fetch,store=releaseStore(req
   const config=configHash(env);
   step("resolve");
   const previous=await store.active();
+  assert.ok(!previous?.fields.directVersion, "Direct publication already active");
   const source=await liveSource(request);
   const prior=previous?.fields.releaseId?.stringValue;
   if(previous) {

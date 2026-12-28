@@ -1,0 +1,174 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtemp,rm } from "node:fs/promises";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { canonical,digest,id,sha } from "./release.mjs";
+import { packaged } from "./mirror-source.mjs";
+import { productionConfig } from "./canonical.mjs";
+import { releaseStore } from "./mirror-job.mjs";
+import { serve } from "./server.mjs";
+import { candidate,expire,historical,hydrate,image,keys,mediaIndex,readPublished,Rejection,requireInput,uuid } from "./direct-content.mjs";
+import { render,retain } from "./direct-render.mjs";
+export { verifySeed } from "./direct-content.mjs";
+
+const input=["baseReleaseId","collection","key","row","media"];
+const bodyLimit=24*1024*1024;
+async function body(request) {
+  requireInput(/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(request.headers.get("content-type")||""));
+  requireInput(Number(request.headers.get("content-length")||0)<=bodyLimit,413,"limit");
+  const chunks=[];
+  let size=0;
+  for await(const chunk of request.body??[]){
+    size+=chunk.length;
+    requireInput(size<=bodyLimit,413,"limit");
+    chunks.push(chunk);
+  }
+  try{return JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(Buffer.concat(chunks)));}
+  catch{throw new Rejection(400,"json");}
+}
+const headers={"Cache-Control":"private, no-store","X-Robots-Tag":"noindex, nofollow","X-Content-Type-Options":"nosniff"};
+const reply=(data,status=200)=>Response.json(data,{status,headers});
+async function receipt(store,approvalId,requestHash){
+  const doc=await store.doc("websiteApprovals/"+approvalId);
+  if(!doc)return null;
+  const record=JSON.parse(doc.fields.record.stringValue);
+  requireInput(record.requestHash===requestHash,409,"approvalConflict");
+  assert.equal(record.result.approvalId,approvalId);
+  return record.result;
+}
+
+export function publisher({env=process.env,store=releaseStore(fetch,env),clock=Date.now,build=packaged,
+    renderer=render,retention=retain}={}){
+  productionConfig(env);
+  assert.match(build||"",id);
+  const mode=env.PUBLISHER_MODE;
+  assert(["portal","history","expire","rebuild"].includes(mode));
+  const key=env.RECAPTCHA_SITE_KEY;
+  async function execute(action,request){
+    const publish=action==="publish",expireOnly=action==="expire",rebuild=action==="rebuild";
+    const preview=action==="preview"||action==="render";
+    const {approvalId}=request;
+    const requestHash=digest(canonical(request));
+    if(publish){
+      keys(request,[...input,"approvalId","previewDigest"]);
+      requireInput(typeof approvalId==="string"&&uuid.test(approvalId)&&typeof request.previewDigest==="string"&&id.test(request.previewDigest));
+      const old=await receipt(store,approvalId,requestHash);
+      if(old)return old;
+    }else if(preview){
+      keys(request,action==="render"?[...input,"path","previewDigest"]:input);
+      if(action==="render")requireInput(typeof request.path==="string");
+    }else keys(request,[]);
+    const pointer=await store.active();
+    const view=await readPublished(store,pointer);
+    const {releaseId:baseReleaseId,sourceSha:current}=view.summary;
+    if(!rebuild){
+      requireInput(!view.bootstrap && pointer.fields.directVersion?.integerValue==="1" &&
+        pointer.fields.websiteBuild?.stringValue===build,409,"buildChanged");
+      if(!expireOnly)requireInput(request.baseReleaseId===baseReleaseId,409,"stale");
+    }
+    const original=await hydrate(store,view);
+    const now=clock();
+    const data=rebuild?original:expireOnly?expire(original,baseReleaseId,now,build):candidate(original,request,now,build);
+    if(!data)return {...view.summary,unchanged:true};
+    const dir=await mkdtemp(join(tmpdir(),"pcbc-direct-"));
+    try{
+      const {manifest,html}=await renderer(data,dir,now,key,request.path);
+      const sourceSha=data.content.sourceSha;
+      assert.equal(manifest.sourceSha,sourceSha);
+      assert.equal(manifest.contentRevision,data.contentRevision);
+      if(rebuild){
+        assert.equal(sourceSha,current);
+        assert.equal(manifest.contentRevision,view.summary.contentRevision);
+      }
+      const previewDigest=digest(canonical([baseReleaseId,build,manifest.releaseId]));
+      if(request.previewDigest!==undefined)requireInput(request.previewDigest===previewDigest,409,"previewChanged");
+      if(preview)return {baseReleaseId,previewDigest,sourceSha,html};
+      const next=await retention(store,baseReleaseId,dir,manifest,key);
+      assert.equal(next.sourceSha,sourceSha);
+      assert.equal(next.contentRevision,data.contentRevision);
+      const media=mediaIndex(data);
+      const create=[];
+      const result={sourceSha,releaseId:next.releaseId,contentRevision:data.contentRevision,
+        previousSha:rebuild?view.summary.previousSha:current,
+        approvalId:rebuild?view.summary.approvalId:approvalId??null,expiredAt:rebuild?view.summary.expiredAt:expireOnly?now:null};
+      if(!rebuild||view.bootstrap){
+        for(const [name,hash] of Object.entries(media)){
+          if(view.bootstrap||view.media[name]!==hash)await store.create("publisher-media/"+hash,data.media[name]);
+        }
+        create.push(["websiteRevisions/"+sourceSha,{...result,media}]);
+      }
+      if(publish)create.push(["websiteApprovals/"+approvalId,{requestHash,result}]);
+      if(rebuild&&!view.bootstrap&&next.releaseId===baseReleaseId&&pointer.fields.websiteBuild?.stringValue===build)
+        return {...result,unchanged:true};
+      await store.stage(next,join(dir,"output"));
+      // Only a fully uploaded and re-read release may advance the pointer.
+      // Firestore fences the original updateTime and creates the two immutable
+      // history entries and approval receipt in the very same transaction.
+      try{
+        await store.activate(pointer,next,canonical(data.content),{build,create});
+      }catch(error){
+        if(publish){
+          const done=await receipt(store,approvalId,requestHash);
+          if(done)return done;
+        }
+        requireInput((await store.active()).updateTime===pointer.updateTime,409,"stale");
+        throw error;
+      }
+      return result;
+    }finally{await rm(dir,{recursive:true,force:true});}
+  }
+
+  async function dispatch(request){
+    const url=new URL(request.url);
+    const path=url.pathname;
+    requireInput(!request.headers.has("origin")&&!request.headers.has("cookie"),403,"forbidden");
+    if(request.method==="GET" && ["history","portal"].includes(mode)){
+      if(path==="/v1/active"&&!url.search){
+        const {summary,content}=await readPublished(store,await store.active());
+        return {...summary,content};
+      }
+      const revision=path.match(/^\/v1\/revision\/([a-f0-9]{40})$/);
+      if(revision&&!url.search){
+        const {summary,content}=await historical(store,revision[1]);
+        return {...summary,content};
+      }
+      const media=path.match(/^\/v1\/media\/([A-Za-z0-9_-]+\.(?:jpe?g|png|webp))$/);
+      if(media&&/^\?revision=[0-9a-f]{40}$/.test(url.search)){
+        const revision=url.searchParams.get("revision");
+        assert.match(revision,sha);
+        return {content:(await image(store,await historical(store,revision),media[1])).toString("base64")};
+      }
+    }
+    if(request.method==="POST"&&!url.search){
+      const route=path.match(/^\/v1\/(preview|render|publish|expire)$/)?.[1];
+      if(route&&(route==="expire"?mode==="expire":mode==="portal")){
+        const value=await body(request);
+        requireInput(value&&typeof value==="object"&&!Array.isArray(value));
+        return execute(route,value);
+      }
+    }
+    throw new Rejection(404,"route");
+  }
+  return {
+    rebuild:()=>{assert.equal(mode,"rebuild");return execute("rebuild",{});},
+    async handle(request){
+      try{return reply(await dispatch(request));}
+      catch(error){return error instanceof Rejection?reply({error:error.message},error.status):reply({error:"unavailable"},503);}
+    }
+  };
+}
+
+if(import.meta.main){
+  try{
+    assert.match(process.env.MIRROR_BUILD||"",/^sha256:[a-f0-9]{64}$/);
+    const app=publisher();
+    if(process.env.PUBLISHER_MODE==="rebuild"){
+      const result=await app.rebuild();
+      console.log(JSON.stringify({releaseId:result.releaseId,sourceSha:result.sourceSha,contentRevision:result.contentRevision}));
+      if(process.env.RELEASE_CLEANUP)console.log(execFileSync("/usr/bin/python3",["-I","-B","/app/google/direct_retention.py"],{
+        env:{RELEASE_CLEANUP:process.env.RELEASE_CLEANUP,RELEASE_PINS:process.env.RELEASE_PINS},
+        timeout:180000,stdio:"pipe",encoding:"utf8"}).trim());
+    }else serve(app.handle);
+  }catch{console.error("Private website operation failed");process.exitCode=1;}
+}
