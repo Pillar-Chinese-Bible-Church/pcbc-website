@@ -8,12 +8,12 @@ import { buildFingerprint,checkSource } from "../google/mirror-source.mjs";
 test("content remains publishable, code and mixed builds fail closed",()=>{
   const files=new Map([["lib/reader.mjs",Buffer.from("approved")]]);
   const approved=buildFingerprint(files);
-  for(const key of ["content/events.yml","src/images/poster.jpg","content/sermons.yml","content/sunday-school.yml"]){
+  for(const key of ["content/events.yml","src/images/event-poster.jpg","content/sermons.yml","content/sunday-school.yml"]){
     files.set(key,Buffer.from("content"));
     verifyBuild(buildFingerprint(files),approved);
     checkSource(files,approved);
   }
-  for(const key of ["google/reader.mjs","src/index.njk","functions/api/contact.js","Dockerfile.google","package-lock.json","google/deployed-source.sha256"]){
+  for(const key of ["src/images/poster.jpg","src/_data/giving.yml","google/reader.mjs","src/index.njk","functions/api/contact.js","Dockerfile.google","package-lock.json","google/deployed-source.sha256"]){
     files.set(key,Buffer.from("new"));
     assert.throws(()=>verifyBuild(buildFingerprint(files),approved));
     assert.throws(()=>checkSource(files,approved));

@@ -4,6 +4,7 @@ import { mkdtemp,rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { canonical,digest,id,sha } from "./release.mjs";
+import { editorial } from "./workspace.mjs";
 import { packaged } from "./packaged.mjs";
 import { productionConfig } from "./canonical.mjs";
 import { LeaseConflict } from "./writer-lease.mjs";
@@ -12,7 +13,6 @@ import { serve } from "./server.mjs";
 import { candidate,expire,historical,hydrate,image,keys,mediaIndex,readPublished,Rejection,requireInput,uuid } from "./direct-content.mjs";
 import { render,retain,reviewPaths } from "./direct-render.mjs";
 import { previewProof,savePreview,reusePreview,discardPreview,sweepPreviews,sameWindow } from "./preview-cache.mjs";
-export { verifySeed } from "./direct-content.mjs";
 
 const input=["baseReleaseId","collection","key","row","media"];
 const bodyLimit=24*1024*1024;
@@ -99,8 +99,7 @@ export function publisher({env=process.env,store=googleStore(),clock=Date.now,bu
     const view=await readPublished(store,pointer);
     const {releaseId:baseReleaseId,sourceSha:current}=view.summary;
     if(!rebuild){
-      requireInput(!view.bootstrap && pointer.fields.directVersion?.integerValue==="1" &&
-        pointer.fields.websiteBuild?.stringValue===build,409,"buildChanged");
+      requireInput(pointer.fields.websiteBuild?.stringValue===build,409,"buildChanged");
       if(!expireOnly)requireInput(request.baseReleaseId===baseReleaseId,409,"stale");
     }
     const original=await hydrate(store,view);
@@ -138,7 +137,7 @@ export function publisher({env=process.env,store=googleStore(),clock=Date.now,bu
       const result={sourceSha,releaseId:next.releaseId,contentRevision:data.contentRevision,
         previousSha:rebuild?view.summary.previousSha:current,
         approvalId:rebuild?view.summary.approvalId:approvalId??null,expiredAt:rebuild?view.summary.expiredAt:expireOnly?now:null};
-      if(rebuild&&!view.bootstrap&&next.releaseId===baseReleaseId&&pointer.fields.websiteBuild?.stringValue===build)
+      if(rebuild&&next.releaseId===baseReleaseId&&pointer.fields.websiteBuild?.stringValue===build)
         return {...result,unchanged:true};
       return await store.exclusive(next.releaseId,async lease=>{
         // A complete staged release without its activation history blocks
@@ -153,19 +152,19 @@ export function publisher({env=process.env,store=googleStore(),clock=Date.now,bu
         const latest=await store.active();
         requireInput(latest?.updateTime===pointer.updateTime &&
           canonical(latest.fields)===canonical(pointer.fields),409,"stale");
-        if(!rebuild||view.bootstrap){
+        if(!rebuild){
           for(const [name,hash] of Object.entries(media)){
-            if(view.bootstrap||view.media[name]!==hash){
+            if(view.media[name]!==hash){
               lease.check();
               await store.create("publisher-media/"+hash,data.media[name]);
             }
           }
-          create.push(["websiteRevisions/"+sourceSha,{...result,media}]);
+          create.push(["websiteRevisions/"+sourceSha,{...result,media,contentVersion:2}]);
         }
         if(publish)create.push(["websiteApprovals/"+approvalId,{requestHash,result}]);
         await store.stage(next,join(dir,"output"),lease);
         try{
-          await store.activate(pointer,next,canonical(data.content),{build,create,lease});
+          await store.activate(pointer,next,canonical(editorial(data.content)),{build,create,lease});
         }catch(error){
           requireInput((await store.active())?.updateTime===pointer.updateTime,409,"stale");
           throw error;
@@ -192,14 +191,14 @@ export function publisher({env=process.env,store=googleStore(),clock=Date.now,bu
         if(mode==="portal"){
           const activeBuild=pointer.fields.websiteBuild?.stringValue;
           assert.match(activeBuild,id);
-          return {...summary,content,build:activeBuild};
+          return {...summary,content:editorial(content),build:activeBuild};
         }
-        return {...summary,content};
+        return {...summary,content:editorial(content)};
       }
       const revision=path.match(/^\/v1\/revision\/([a-f0-9]{40})$/);
       if(revision&&!url.search){
         const {summary,content}=await historical(store,revision[1]);
-        return {...summary,content};
+        return {...summary,content}; // Immutable historical API documents keep their original version.
       }
       const media=path.match(/^\/v1\/media\/([A-Za-z0-9_-]+\.(?:jpe?g|png|webp))$/);
       if(media&&/^\?revision=[0-9a-f]{40}$/.test(url.search)){

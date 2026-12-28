@@ -60,8 +60,7 @@ export function readArchive(bytes, source) {
 // against the approved upstream tree. New unclassified paths also need review.
 export function mutable(path) {
   if (/^content\/(?:events|sermons|sunday-school)\.yml$/.test(path)) return true;
-  if (/^src\/_data\/(?:about|beliefs|events|giving|homepage|photos|site|values)\.yml$/.test(path)) return true;
-  return /^src\/images\/[a-zA-Z0-9_-]+\.(?:jpe?g|png|webp)$/.test(path) && path!=="src/images/church-logo-white.png";
+  return /^src\/images\/(?:event-|bulletin-)[a-zA-Z0-9_-]+\.(?:jpe?g|png|webp)$/.test(path);
 }
 export function sourceInventory(files) {
   return Object.fromEntries([...files].filter(([path]) =>

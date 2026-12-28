@@ -1,17 +1,17 @@
 // The only mutable editorial inputs come from a verified active Firestore
-// snapshot and one approved row. Never load content or settings from the image.
+// snapshot and one approved row. Git provides only the static renderer inputs.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { expandLegacy, handoffSettings, legacySettings, seed } from "./legacy-settings.mjs";
 import { basename } from "node:path";
 import { canonical, collections, digest, id, records, sha } from "./release.mjs";
-import { snapshot } from "./workspace.mjs";
+import { editorial, snapshot, validateShape, settingImages, collectionImages } from "./workspace.mjs";
 import { assertSermon } from "../lib/sermons.js";
 import { assertEvent } from "../lib/content.js";
 import { assertLessons } from "../lib/sunday-school.js";
 import { eventRetention } from "../lib/events.js";
 import { bulletinFiles } from "../lib/bulletin-images.js";
 
-export const seed=JSON.parse(readFileSync(new URL("direct-seed.json",import.meta.url)));
+export { seed };
 export const filename=/^[A-Za-z0-9_-]+\.(?:jpe?g|webp|png)$/;
 export const uuid=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 export class Rejection extends Error {
@@ -25,18 +25,25 @@ export function keys(value,allowed) {
     Object.keys(value).every(k=>allowed.includes(k)));
 }
 
-export function original(name,expected) {
-  assert.match(name,filename);
-  assert.equal(seed.media[name],expected);
-  const bytes=readFileSync(new URL("../src/images/"+name,import.meta.url));
-  assert.equal(digest(bytes),expected);
-  return bytes;
+function readContent(entry) {
+  const content=expandLegacy(JSON.parse(entry.fields.contentJson.stringValue));
+  validateShape(content);
+  return content;
 }
-export function verifySeed() {
-  for(const [name,hash] of Object.entries(seed.media))original(name,hash);
+
+function verifyHandoff(content, media) {
+  assert.equal(digest(canonical(content.settings)), handoffSettings, "Unexpected legacy website settings");
+  for (const name of settingImages(content.settings)) {
+    assert.ok(Object.hasOwn(seed.media, name) && seed.media[name] === media[name], "Unexpected legacy artwork");
+  }
 }
+
 export const mediaIndex=data=>Object.fromEntries(Object.keys(data.media).map(name=>[name,data.entries["media/"+name]]));
 export function checkIndex(content,revision,media) {
+  validateShape(content);
+  const names = collectionImages(content);
+  if (content.version === 1) for (const name of settingImages(content.settings)) names.add(name);
+  assert.deepEqual(Object.keys(media).sort(), [...names].sort());
   const entries=records(content);
   for(const [name,hash] of Object.entries(media)){
     assert.match(name,filename);
@@ -50,7 +57,7 @@ export function candidate(data,body,now,build) {
   requireInput(typeof baseReleaseId==="string" && id.test(baseReleaseId) &&
     typeof collection==="string" && Object.hasOwn(collections,collection) &&
     typeof key==="string" && /^[a-z0-9_-]{1,80}$/.test(key));
-  const content=structuredClone(data.content);
+  const content=structuredClone(editorial(data.content));
   const items=content[collection].items;
   const field=collections[collection],index=items.findIndex(x=>x[field]===key);
   const permitted=[];
@@ -93,6 +100,8 @@ export function candidate(data,body,now,build) {
   return next(data,content,images,baseReleaseId,build);
 }
 function next(data,content,images,baseReleaseId,build){
+  // A format transition alone is never a new editorial approval.
+  requireInput(canonical(content)!==canonical(editorial(data.content)),409,"unchanged");
   const result=snapshot(content,name=>{
     requireInput(Object.hasOwn(images,name),400,"missingMedia");
     return images[name];
@@ -103,7 +112,7 @@ function next(data,content,images,baseReleaseId,build){
   return result;
 }
 export function expire(data,baseReleaseId,now,build) {
-  const content=structuredClone(data.content);
+  const content=structuredClone(editorial(data.content));
   const {retained,expired}=eventRetention(content.events.items,now);
   if(!expired.length)return null;
   content.events.items=retained;
@@ -116,6 +125,7 @@ export async function readRevision(store,sourceSha){
   if(!doc)return null;
   const record=JSON.parse(doc.fields.record.stringValue);
   assert.equal(record.sourceSha,sourceSha);
+  assert.ok(record.contentVersion===undefined || record.contentVersion===2);
   assert.match(record.releaseId,id);
   assert.match(record.contentRevision,id);
   if(record.previousSha!==null)assert.match(record.previousSha,sha);
@@ -133,50 +143,57 @@ export async function readPublished(store,pointer){
     assert.deepEqual(pointer.fields[field],entry.fields[field]);
   assert.match(rendererDigest.stringValue,id);
   assert(!entry.fields.retiredInventory);
-  const content=JSON.parse(entry.fields.contentJson.stringValue);
-  assert.match(content.sourceSha,sha);
-  assert.equal(content.sourceSha,sourceSha.stringValue);
-  const record=await readRevision(store,content.sourceSha);
-  if(!record){
-    assert(!pointer.fields.directVersion && content.sourceSha===seed.sourceSha && seed.contentRevision===contentRevision.stringValue);
-  }else assert.equal(record.contentRevision,contentRevision.stringValue);
-  const media=record?.media??seed.media;
-  checkIndex(content,contentRevision.stringValue,media);
-  return {summary:{sourceSha:content.sourceSha,releaseId,contentRevision:contentRevision.stringValue,
-    previousSha:record?.previousSha??null,expiredAt:record?.expiredAt??null,approvalId:record?.approvalId??null},
-    content,media,bootstrap:!record};
+  assert.equal(pointer.fields.directVersion?.integerValue,"1","A verified direct publication is required");
+  const stored=readContent(entry);
+  assert.equal(stored.sourceSha,sourceSha.stringValue);
+  const record=await readRevision(store,stored.sourceSha);
+  assert.ok(record,"Missing approved website revision");
+  assert.equal(record.contentRevision,contentRevision.stringValue);
+  const {media,contentVersion=1,...summary}=record;
+  // A code rebuild keeps the original editorial digest. Until the next
+  // approved edit or expiry, verify its compact payload against that v1
+  // digest using the fixed historical inputs, never today's Git settings.
+  let content=stored;
+  if(stored.version===2 && contentVersion===1){
+    assert.notEqual(record.releaseId,releaseId,"Original v1 release cannot be relabeled");
+    content={...stored,version:1,settings:legacySettings()};
+  }
+  assert.equal(content.version,contentVersion);
+  checkIndex(content,summary.contentRevision,media);
+  if (content.version===1) verifyHandoff(content,media);
+  return {summary:{...summary,releaseId},content,media};
 }
 
 export async function historical(store,sourceSha){
   const record=await readRevision(store,sourceSha);
-  if(!record){
-    const active=await store.active();
-    requireInput(active.fields.sourceSha.stringValue===sourceSha,404,"revision");
-    return readPublished(store,active);
-  }
+  requireInput(record,404,"revision");
   const entry=await store.doc("websiteReleases/"+record.releaseId);
-  const content=JSON.parse(entry.fields.contentJson.stringValue);
+  const content=readContent(entry);
   for(const field of ["releaseId","sourceSha","contentRevision"])assert.equal(entry.fields[field].stringValue,record[field]);
   assert.equal(content.sourceSha,sourceSha);
-  const {media,...summary}=record;
+  const {media,contentVersion=1,...summary}=record;
   checkIndex(content,summary.contentRevision,media);
-  return {summary,content,media,bootstrap:false};
+  assert.equal(content.version,contentVersion);
+  return {summary,content,media};
 }
 
 export async function image(store,view,name){
   requireInput(filename.test(name)&&Object.hasOwn(view.media,name),404,"media");
   const hash=view.media[name];
-  if(view.bootstrap)return original(name,hash);
   const bytes=await store.read("publisher-media/"+hash);
   assert.equal(digest(bytes),hash);
   return bytes;
 }
 export async function hydrate(store,view) {
   const images={};
-  const names=Object.keys(view.media);
+  // Only the collections need original upload bytes. Legacy static image
+  // hashes have already been checked and stay available to history readers.
+  const names=[...collectionImages(view.content)];
   for(let i=0;i<names.length;i+=6)
     await Promise.all(names.slice(i,i+6).map(async name=>{images[name]=await image(store,view,name);}));
-  const data=snapshot(view.content,name=>images[name]);
+  const content=view.content.version===1
+    ? {...editorial(view.content),version:1,settingsRef:handoffSettings} : view.content;
+  const data=snapshot(content,name=>images[name]);
   assert.equal(data.contentRevision,view.summary.contentRevision);
   return data;
 }

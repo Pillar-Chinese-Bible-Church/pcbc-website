@@ -39,10 +39,10 @@ test("public archive is data only, commit bound, with no duplicate, parent or li
 });
 
 test("the reviewed code inventory allows content changes but catches new templates, logos and executable files",()=>{
-  const files=new Map(["content/events.yml","content/sermons.yml","content/sunday-school.yml","src/_data/photos.yml",
-    "src/images/new.jpg","src/images/event-poster.webp"].map(path=>[path,Buffer.from("fixture")]));
+  const files=new Map(["content/events.yml","content/sermons.yml","content/sunday-school.yml","src/images/bulletin-cover.jpg",
+    "src/images/event-poster.webp"].map(path=>[path,Buffer.from("fixture")]));
   assert.deepEqual(sourceInventory(files),{});
-  for (const name of ["src/assets/site.js","src/_data/site.js","src/_data/unknown.yml","src/images/church-logo-white.png",
+  for (const name of ["src/_data/photos.yml","src/images/new.jpg","src/assets/site.js","src/_data/site.js","src/_data/unknown.yml","src/images/church-logo-white.png",
     "src/index.njk","src/images/logo-pillar.svg","lib/events.js","eleventy.config.js","package-lock.json",
     "src/images/content.mjs","functions/api/contact.js","schemas/sermon-v1.schema.json"]) {
     assert.equal(sourceInventory(new Map([[name,Buffer.from("fixture")]]))[name].length,64);

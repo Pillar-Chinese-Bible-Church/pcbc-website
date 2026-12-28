@@ -1,4 +1,5 @@
-import { readFile, stat } from "node:fs/promises";
+import { stat } from "node:fs/promises";
+import { readYaml } from "../../lib/content.js";
 import { weeklySchedule } from "../../lib/gatherings.js";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
@@ -22,10 +23,10 @@ test.beforeEach(async ({ page }) => {
 });
 
 test("the homepage and footer follow the Git weekly schedule in all languages", async ({ page }) => {
-  const weekly = JSON.parse(await readFile("src/_data/weekly.json", "utf8"));
+  const { week, life } = readYaml("src/_data/homepage.yml");
   for (const [url, locale] of [["/?lang=zh-Hans", "zh-Hans"], ["/zh-hant/", "zh-Hant"], ["/en/", "en"]]) {
     await page.goto(origin + url);
-    const days = weeklySchedule(weekly.gatherings, locale);
+    const days = weeklySchedule(week.gatherings, locale);
     await expect(page.locator(".week-day h3")).toHaveText(days.map(day => day.label));
     for (const day of days) {
       for (const slot of day.slots) {
@@ -39,7 +40,7 @@ test("the homepage and footer follow the Git weekly schedule in all languages", 
         }
       }
     }
-    await expect(page.locator("#church-life")).not.toContainText(/Every Monday morning there’s Women’s Fellowship|每[周週]一上午姐妹[会會]/);
+    if (locale === "en") await expect(page.locator("#church-life .row p")).toHaveText(life.rows.map(row => row.text.en));
   }
 });
 

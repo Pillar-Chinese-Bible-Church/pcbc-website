@@ -4,10 +4,10 @@ import { readFileSync,mkdtempSync,rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { gzipSync,gunzipSync } from "node:zlib";
 import { join } from "node:path";
-import { publisher,verifySeed } from "../google/direct.mjs";
-import { candidate,seed,expire } from "../google/direct-content.mjs";
+import { publisher } from "../google/direct.mjs";
+import { candidate,seed,expire,mediaIndex } from "../google/direct-content.mjs";
 import { inert,previewPages,render,reviewPaths } from "../google/direct-render.mjs";
-import { importPublic } from "../google/workspace.mjs";
+import { importPublic, snapshot, editorial } from "../google/workspace.mjs";
 import { sync } from "../google/mirror-job.mjs";
 import { LeaseConflict,leaseMs } from "../google/writer-lease.mjs";
 import { googleStore } from "../google/release-store.mjs";
@@ -15,7 +15,10 @@ import { canonical,digest,marker } from "../google/release.mjs";
 import { sameWindow,sweepPreviews } from "../google/preview-cache.mjs";
 
 const at=Date.parse("2026-12-28T10:00:00Z");
-const body=()=>importPublic(seed.sourceSha,at,readFileSync);
+const body=()=>{
+  const input=importPublic(seed.sourceSha,at,readFileSync);
+  return snapshot(editorial(input.content),name=>input.media[name]);
+};
 const key="offline",build="b".repeat(64),approvalId="57affda5-55e6-4dee-9645-949225e457b4";
 const config={CONTACT_MODE:"production",WEBSITE_ORIGIN:"https://pillarcbc.org",RECAPTCHA_SITE_KEY:key};
 const uuid2="adaa6f65-5588-4321-9140-c6edabaabc27";
@@ -87,9 +90,15 @@ async function call(app,path,data,status=200,headers={}){
   assert.match(res.headers.get("cache-control"),/no-store/);
   return result;
 }
-function init(f,data,manifest) {
+function init(f,data,manifest,media=mediaIndex(data)) {
   const fields=Object.fromEntries(Object.entries(marker(manifest)).filter(([k])=>k!=="version").map(([k,v])=>[k,{stringValue:v}]));
-  f.set("website/active",fields);
+  // Begin with an already approved revision. Static releases cannot bootstrap a missing history.
+  f.set("website/active",{...fields,directVersion:{integerValue:"1"},websiteBuild:{stringValue:"0".repeat(64)}});
+  const {sourceSha,releaseId,contentRevision}=manifest;
+  const record={sourceSha,releaseId,contentRevision,previousSha:null,approvalId:null,expiredAt:null,media};
+  if(data.content.version===2)record.contentVersion=2;
+  f.set("websiteRevisions/"+sourceSha,{record:{stringValue:canonical(record)}});
+  for(const [name,hash] of Object.entries(mediaIndex(data))) f.objects.set("publisher-media/"+hash,data.media[name]);
   f.set("websiteReleases/"+manifest.releaseId,{...fields,contentJson:{stringValue:canonical(data.content)}});
   f.objects.set("releases/"+manifest.releaseId+"/manifest.json",Buffer.from(canonical(manifest)));
 }
@@ -109,13 +118,12 @@ async function fixture(){
 }
 
 test("single-target change excludes drafts, samples, spoofed keys, unreferenced media and stale filenames",()=>{
-  verifySeed();
   const data=body(),edit=lesson(data);
-  assert.equal(data.contentRevision,seed.contentRevision);
+  assert.ok(!Object.hasOwn(data.content,"settings"));
   const next=candidate(data,edit,at,build);
   assert.deepEqual(next.content.sermons,data.content.sermons);
   assert.deepEqual(next.content.events,data.content.events);
-  assert.deepEqual(next.content.settings,data.content.settings);
+  assert.ok(!Object.hasOwn(next.content,"settings"));
   for(const bad of [{key:"wrong"},{row:{...edit.row,published:false}},{row:{...edit.row,sample:true}},
     {collection:"__proto__"},{media:{"private.jpg":"YQ=="}},{row:{...edit.row,private:"secret"}}])
     assert.throws(()=>candidate(data,{...edit,...bad},at,build));
@@ -182,10 +190,13 @@ test("exact approvals, competing activation, lost response, superseded retry, co
   assert.equal(rebuild.sourceSha,second.sourceSha);
   assert.deepEqual((await call(history,"active")).content,active.content);
   await call(f.portal,"preview",change,409);
-  const media=(await call(history,"media/building.jpg?revision="+second.sourceSha)).content;
-  assert.equal(digest(Buffer.from(media,"base64")),seed.media["building.jpg"]);
-  f.objects.set("publisher-media/"+seed.media["building.jpg"],Buffer.from("bad"));
-  await call(history,"media/building.jpg?revision="+second.sourceSha,undefined,503);
+  await call(history,"media/building.jpg?revision="+second.sourceSha,undefined,404);
+  const cover=Object.keys(f.data.media).find(name=>name.startsWith("bulletin-"));
+  const url="media/"+cover+"?revision="+second.sourceSha;
+  const media=(await call(history,url)).content;
+  assert.deepEqual(Buffer.from(media,"base64"),f.data.media[cover]);
+  f.objects.set("publisher-media/"+digest(f.data.media[cover]),Buffer.from("bad"));
+  await call(history,url,undefined,503);
   await assert.rejects(f.app("rebuild",f.options).rebuild());
   assert.equal(f.commits.length,4);
 });
@@ -517,11 +528,12 @@ test("bulletin edits preserve other rows and cover identity, missing unpublished
 
 test("handoff cannot silently seed from a different source or restore the image's old collection",async()=>{
   const f=fake(),data=body();
-  data.content.sourceSha="a".repeat(40);
   init(f,data,simple(data).manifest);
+  f.docs.get("website/active").fields.sourceSha={stringValue:"a".repeat(40)};
+  const before=f.objects.size;
   await assert.rejects(f.app("rebuild").rebuild());
   assert.equal(f.commits.length,0);
-  assert.equal(f.objects.size,1);
+  assert.equal(f.objects.size,before);
   const g=await fixture();
   const root=await call(g.portal,"active");
   g.docs.delete("websiteRevisions/"+root.sourceSha);
@@ -653,4 +665,147 @@ test("exact 5 MiB event media fits padded base64, a single extra decoded byte fa
   assert.equal(Object.values(allowed.media)[0].length,6_990_508);
   candidate(data,allowed,at,build);
   assert.throws(()=>candidate(data,sized(5*1024*1024+1),at,build));
+});
+
+test("an unrecognized legacy settings change blocks a static rebuild before rendering",async()=>{
+  const current=importPublic(seed.sourceSha,at,readFileSync);
+  current.content.settings.site.address="Unexpected address";
+  const data=snapshot(current.content,name=>current.media[name]);
+  const f=fake();
+  init(f,data,simple(data).manifest);
+  await assert.rejects(f.app("rebuild",{renderer:()=>assert.fail("must not render")}).rebuild(),/legacy website settings/);
+  assert.equal(f.commits.length,0);
+});
+
+const legacySettings = JSON.parse(readFileSync("google/legacy-settings.json"));
+const settingsRef = digest(canonical(legacySettings));
+
+function legacySnapshot() {
+  const data=body();
+  // Old static files can be replaced in Git. Use their immutable proof and
+  // give the fake publisher access to the Portal uploads alone.
+  const proof=snapshot({...data.content,version:1,settingsRef},name=>data.media[name]);
+  return {...proof,content:{...data.content,version:1,settings:legacySettings}};
+}
+function initLegacy(f,data,manifest) {
+  const media=Object.fromEntries(Object.entries(data.entries)
+    .filter(([key])=>key.startsWith("media/")).map(([key,hash])=>[key.slice(6),hash]));
+  init(f,data,manifest,media);
+}
+
+test("v1 to v2 rebuilds preserve the approved chain until a real Portal edit",async ()=>{
+  const data=legacySnapshot();
+  const f=fake(),before=simple(data).manifest;
+  initLegacy(f,data,before);
+  const oldKey="websiteReleases/"+before.releaseId, revKey="websiteRevisions/"+seed.sourceSha;
+  const original=structuredClone([f.docs.get(oldKey),f.docs.get(revKey)]);
+  f.store.stage=async()=>{};
+  function options(tag){
+    return {build:tag.repeat(64),retention:async(_s,_p,_d,m)=>m,renderer(value){
+      const {releaseId,...body}=simple(value).manifest;
+      body.rendererDigest=digest(tag);
+      return {manifest:{...body,releaseId:digest(canonical(body))}};
+    }};
+  }
+  const history=f.app("history");
+  const first=await f.app("rebuild",options("a")).rebuild();
+  assert.equal(first.contentRevision,data.contentRevision);
+  assert.equal(first.sourceSha,seed.sourceSha);
+  assert.equal(f.docs.get("website/active").fields.rollbackId.stringValue,before.releaseId);
+  const read=key=>f.docs.get("websiteReleases/"+key).fields.contentJson;
+  assert.deepEqual(JSON.parse(read(first.releaseId).stringValue),editorial(data.content));
+  const second=await f.app("rebuild",options("b")).rebuild();
+  assert.equal(second.sourceSha,first.sourceSha);
+  assert.equal(second.contentRevision,first.contentRevision);
+  assert.notEqual(second.releaseId,first.releaseId);
+  assert.equal(f.docs.get("website/active").fields.rollbackId.stringValue,first.releaseId);
+  assert.deepEqual([f.docs.get(oldKey),f.docs.get(revKey)],original);
+  assert.deepEqual((await call(history,"active")).content,editorial(data.content));
+  const compact=read(second.releaseId),saved=compact.stringValue;
+  const forged=JSON.parse(saved);
+  forged.lessons.items.pop();
+  compact.stringValue=canonical(forged);
+  await call(history,"active",undefined,503);
+  compact.stringValue=saved;
+  const proposal=lesson(data,second.releaseId);
+  const portal=f.app("portal",options("b"));
+  const unchanged={...proposal,row:data.content.lessons.items.at(-1)};
+  await call(portal,"preview",unchanged,409);
+  // Compact the archived snapshot while the active release is already v2.
+  const archive=read(before.releaseId);
+  const {settings,...rest}=data.content;
+  archive.stringValue=canonical({...rest,settingsRef});
+  original[0].fields.contentJson.stringValue=archive.stringValue;
+  assert.deepEqual((await call(history,"revision/"+seed.sourceSha)).content,data.content);
+  const request=await reviewed({portal},proposal);
+  const approved=await call(portal,"publish",request);
+  assert.equal(approved.previousSha,seed.sourceSha);
+  assert.deepEqual(await call(portal,"publish",request),approved);
+  const next=JSON.parse(read(approved.releaseId).stringValue);
+  assert.equal(next.version,2);
+  assert.equal(next.settings,undefined);
+  assert.deepEqual(next.sermons,data.content.sermons);
+  assert.deepEqual(next.events,data.content.events);
+  const record=JSON.parse(f.docs.get("websiteRevisions/"+approved.sourceSha).fields.record.stringValue);
+  assert.equal(record.contentVersion,2);
+  assert.deepEqual(Object.keys(record.media).sort(),Object.keys(body().media).sort());
+  assert.deepEqual((await call(history,"revision/"+seed.sourceSha)).content,data.content);
+  assert.deepEqual((await call(history,"revision/"+approved.sourceSha)).content,next);
+  assert.deepEqual([f.docs.get(oldKey),f.docs.get(revKey)],original);
+  const [name,bytes]=Object.entries(data.media)[0];
+  const oldImage=await call(history,"media/"+name+"?revision="+seed.sourceSha);
+  assert.deepEqual(Buffer.from(oldImage.content,"base64"),bytes);
+  const third=await f.app("rebuild",options("c")).rebuild();
+  assert.equal(third.sourceSha,approved.sourceSha);
+  assert.equal(third.contentRevision,approved.contentRevision);
+  assert.deepEqual(await call(portal,"publish",request),approved);
+  const altered=legacySnapshot();
+  altered.entries["media/building.jpg"]=digest("drift");
+  altered.contentRevision=digest(canonical(altered.entries));
+  const changed=fake();
+  initLegacy(changed,altered,simple(altered).manifest);
+  await assert.rejects(changed.app("rebuild",options("d")).rebuild(),/legacy artwork/);
+  assert.equal(changed.commits.length,0);
+});
+
+test("compact v1 verifies the original hash and rejects malformed references and modified rows",async()=>{
+  const data=legacySnapshot(),f=fake(),before=simple(data).manifest;
+  initLegacy(f,data,before);
+  const field=f.docs.get("websiteReleases/"+before.releaseId).fields.contentJson;
+  const history=f.app("history"),url="revision/"+seed.sourceSha;
+  const original=await call(history,url);
+  const {settings,...rest}=data.content;
+  const compact={...rest,settingsRef};
+  field.stringValue=canonical(compact);
+  assert.deepEqual(await call(history,url),original);
+  assert.equal((await call(history,"active")).contentRevision,data.contentRevision);
+  assert.equal(digest(canonical(original.content.settings)),settingsRef);
+  const changed=structuredClone(compact);
+  changed.lessons.items.pop();
+  for(const invalid of [rest,{...rest,version:2},{...compact,settings},{...compact,version:2},{...compact,extra:true},
+      {...compact,settingsRef:"0".repeat(64)},{...compact,settingsRef:null},{...compact,settingsRef:[settingsRef]},changed]){
+    field.stringValue=canonical(invalid);
+    await call(history,url,undefined,503);
+    await call(history,"active",undefined,503);
+    await assert.rejects(f.app("rebuild").rebuild());
+  }
+  assert.equal(f.commits.length,0);
+  field.stringValue=canonical(compact);
+  const active=await f.app("rebuild",{retention:async(_s,_p,_d,m)=>m}).rebuild();
+  assert.equal(active.contentRevision,data.contentRevision);
+  const prefix="releases/"+active.releaseId+"/files/";
+  const {parseHTML}=await import("linkedom");
+  const {document}=parseHTML(f.objects.get(prefix+"en/index.html").toString());
+  const {readYaml}=await import("../lib/content.js");
+  const git=readYaml("src/_data/homepage.yml");
+  assert.deepEqual([...document.querySelectorAll("#church-life .row p")].map(p=>p.textContent),
+    git.life.rows.map(row=>row.text.en));
+  assert.deepEqual(await call(history,url),original);
+  assert.equal(field.stringValue,canonical(compact));
+  await call(f.app("expire",{clock:()=>at+7*86400000}),"expire",{});
+  const expired=await call(history,"active");
+  assert.equal(expired.previousSha,seed.sourceSha);
+  assert.equal(expired.content.version,2);
+  assert.equal(expired.content.events.items.length,0);
+  assert.deepEqual(await call(history,url),original);
 });

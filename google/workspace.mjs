@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join, basename } from "node:path";
 import assert from "node:assert/strict";
 import { load, JSON_SCHEMA } from "js-yaml";
+import { expandLegacy, seed } from "./legacy-settings.mjs";
 import { checkSettings } from "./fields.mjs";
 import { bulletinFiles } from "../lib/bulletin-images.js";
 import { collections, sha, settings, records, digest, canonical, describe } from "./release.mjs";
@@ -47,11 +48,77 @@ export function readInput(dir) {
   return snapshot(JSON.parse(regular(join(dir, "content.json"))), name => regular(join(dir, "media", name)));
 }
 
-export function snapshot(content, read) {
-  assert.equal(content.version, 1);
+function imageNames(value, names = new Set()) {
+  if (value && typeof value === "object") {
+    for (const [k, v] of Object.entries(value)) {
+      assert.ok(!["__proto__", "constructor", "prototype"].includes(k));
+      if (k === "image" || k === "qr_image") {
+        assert.match(v, /^\/images\/[a-zA-Z0-9_-]+\.(?:jpe?g|png|webp)$/);
+        names.add(basename(v));
+      } else imageNames(v, names);
+    }
+  }
+  return names;
+}
+
+export function collectionImages(content) {
+  const names = imageNames(content.events);
+  for (const file of bulletinFiles(content.sermons.items).keys()) names.add(basename(file));
+  return names;
+}
+
+export function settingImages(values) {
+  assert.deepEqual(Object.keys(values).sort(), settings);
+  checkSettings(values);
+  assert.equal(values.giving.qr_image, "/images/giving-zelle.webp");
+  return imageNames(values, new Set(["building.jpg", "giving-zelle.webp"]));
+}
+
+// Only these reviewed Git files enter the renderer alongside the Portal collections.
+const fixedArtwork = ["favicon.svg", "logo-pillar.svg", "church-logo-white.png"];
+
+export function staticFiles(source = root) {
+  const files = new Map(), values = {};
+  for (const name of settings) {
+    const path = paths["settings." + name];
+    const bytes = regular(new URL(path, source));
+    values[name] = load(bytes.toString(), { schema: JSON_SCHEMA });
+    files.set(path, bytes);
+  }
+  for (const name of [...fixedArtwork, ...settingImages(values)]) {
+    assert(!/^(?:event-|bulletin-)/.test(name), "Portal upload referenced in static settings");
+    const path = "src/images/" + name;
+    files.set(path, regular(new URL(path, source)));
+  }
+  return files;
+}
+
+// Build a clean source tree in a throwaway Docker stage. The final image
+// receives no collection fixtures, unreferenced photos or original uploads.
+export function packageStatic(dir, source = root) {
+  const files = staticFiles(source);
+  cpSync(new URL("src", source), join(dir, "src"), {
+    recursive: true, filter: path => !path.endsWith("/src/images") &&
+      !/\.ya?ml$/.test(path) && (!path.includes("/src/_data/") || path.endsWith(".js")),
+  });
+  mkdirSync(join(dir, "src/images"), { recursive: true });
+  for (const [path, bytes] of files) writeFileSync(join(dir, path), bytes);
+  return files;
+}
+
+export function editorial({sourceSha, events, sermons, lessons}) {
+  return {version:2, sourceSha, events, sermons, lessons};
+}
+
+export function validateShape(content) {
+  assert.ok(content.version === 1 || content.version === 2);
   assert.match(content.sourceSha, sha);
-  assert.deepEqual(Object.keys(content).sort(), ["events","lessons","sermons","settings","sourceSha","version"]);
-  assert.deepEqual(Object.keys(content.settings).sort(), settings);
+  const fields = Object.keys(editorial(content));
+  if (content.version === 1) {
+    fields.push("settings");
+    assert.deepEqual(Object.keys(content.settings).sort(), settings);
+  }
+  assert.deepEqual(Object.keys(content).sort(), fields.sort());
   for (const [name, key] of Object.entries(collections)) {
     const { items, version } = content[name];
     assert.deepEqual(Object.keys(content[name]).sort(), ["items", "version"]);
@@ -62,24 +129,23 @@ export function snapshot(content, read) {
       assert.ok(typeof row[key] === "string" && /^[a-z0-9_-]+$/.test(row[key]));
     }
   }
-  checkSettings(content.settings);
-  const names = new Set(["building.jpg", "giving-zelle.webp"]);
-  const visit = value => {
-    if (!value || typeof value !== "object") return;
-    for (const [k, v] of Object.entries(value)) {
-      assert.ok(!["__proto__", "constructor", "prototype"].includes(k));
-      if (k === "image" || k === "qr_image") {
-        assert.match(v, /^\/images\/[a-zA-Z0-9_-]+\.(?:jpe?g|png|webp)$/);
-        names.add(basename(v));
-      } else visit(v);
+}
+
+export function snapshot(content, read) {
+  const proof = expandLegacy(content);
+  validateShape(proof);
+  const names = collectionImages(proof);
+  const entries = records(proof);
+  if (proof.version === 1) {
+    for (const name of settingImages(proof.settings)) {
+      if (!Object.hasOwn(content, "settingsRef")) names.add(name); // full legacy import
+      else {
+        assert(Object.hasOwn(seed.media, name));
+        entries["media/" + name] = seed.media[name];
+      }
     }
-  };
-  visit(content.settings);
-  visit(content.events);
-  assert.equal(content.settings.giving.qr_image, "/images/giving-zelle.webp");
-  for (const file of bulletinFiles(content.sermons.items).keys()) names.add(basename(file));
+  }
   const media = Object.fromEntries([...names].sort().map(name => [name, read(name)]));
-  const entries = records(content);
   for (const [name, bytes] of Object.entries(media)) entries["media/" + name] = digest(bytes);
   return { content, media, entries, contentRevision: digest(canonical(entries)) };
 }
@@ -96,6 +162,7 @@ export function writeInput(dir, data, legacy = false) {
   mkdirSync(join(dir, "content"), { recursive: true });
   mkdirSync(join(dir, "src/_data"), { recursive: true });
   for (const [key, path] of Object.entries(paths)) {
+    if (key.startsWith("settings.") && data.content.version === 2) continue;
     const dataValue = key.startsWith("settings.") ? data.content.settings[key.slice(9)] : data.content[key];
     // JSON is valid YAML and keeps ISO dates and numeric-looking copy as strings.
     writeFileSync(join(dir, path), canonical(dataValue) + "\n");
@@ -103,29 +170,43 @@ export function writeInput(dir, data, legacy = false) {
 }
 
 export function rendererFingerprint(dir) {
+  const fixed = new Set(staticFiles().keys());
   return digest(canonical({
     inputs: Object.fromEntries(Object.entries(describe(dir)).filter(([path]) =>
-      !path.startsWith("content/") && !path.endsWith(".yml") && !path.startsWith("src/images/"))),
+      fixed.has(path) || (!path.startsWith("content/") && !path.endsWith(".yml") && !path.startsWith("src/images/")))),
     versions: { node: process.version, arch: process.arch, platform: process.platform },
     lock: digest(readFileSync(new URL("package-lock.json", root))),
-    google: Object.fromEntries(["workspace.mjs", "prepare.mjs", "posters.mjs", "release.mjs", "fields.mjs", "../.pages.yml"].map(name =>
+    google: Object.fromEntries(["workspace.mjs", "prepare.mjs", "posters.mjs", "release.mjs", "fields.mjs", "legacy-settings.mjs", "../.pages.yml"].map(name =>
       [name, digest(readFileSync(new URL(name, import.meta.url)))])),
   }));
 }
 
-export function withRenderer(data, action) {
+export function withRenderer(data, action, gitSettings = true) {
   const dir = mkdtempSync(join(tmpdir(), "pcbc-render-"));
   try {
-    for (const path of ["src", "lib", "scripts", "schemas", ".pages.yml", "eleventy.config.js", "package.json"]) {
-      cpSync(new URL(path, root), join(dir, path), {
-        recursive: true, filter: name => !name.endsWith("/src/images") && (!name.endsWith(".yml") || name.endsWith(".pages.yml")),
-      });
-    }
-    for (const name of ["favicon.svg", "logo-pillar.svg", "church-logo-white.png"]) {
-      cpSync(new URL("src/images/" + name, root), join(dir, "src/images", name));
+    for (const path of ["lib", "scripts", "schemas", ".pages.yml", "eleventy.config.js", "package.json"]) {
+      cpSync(new URL(path, root), join(dir, path), { recursive: true });
     }
     symlinkSync(new URL("node_modules", root), join(dir, "node_modules"), "dir");
-    writeInput(dir, data, true);
+    if (gitSettings || data.content.version === 2 || Object.hasOwn(data.content,"settingsRef")) {
+      const files = packageStatic(dir);
+      const media = {};
+      for (const name of collectionImages(data.content)) {
+        const fixed = files.get("src/images/" + name);
+        assert(!fixed || fixed.equals(data.media[name]), "Static and Portal image collision");
+        media[name] = data.media[name];
+      }
+      writeInput(dir, { content: editorial(data.content), media }, true);
+    } else {
+      // Historical import rehearsal only. No direct publisher uses this path.
+      cpSync(new URL("src", root), join(dir, "src"), {
+        recursive: true, filter: name => !name.endsWith("/src/images") && !name.endsWith(".yml"),
+      });
+      for (const name of fixedArtwork) {
+        cpSync(new URL("src/images/" + name, root), join(dir, "src/images", name));
+      }
+      writeInput(dir, data, true);
+    }
     return action(dir);
   } finally {
     rmSync(dir, { recursive: true, force: true });

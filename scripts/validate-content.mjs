@@ -32,7 +32,6 @@ function inspect(value, location) {
 }
 // Only required copy is constrained here; optional introductions/notes may stay empty.
 const required = {
-  "weekly.json": ["study.image", "study.text"],
   "site.yml": ["name", "address", "map_link", "email", "sunday.time", "sunday.place", "sunday.note"],
   "homepage.yml": ["life.heading", "hero.title", "hero.subtitle", "hero.button", "hero.about_button", "hero.image", "hero.image_alt", "sunday.heading", "sunday.image", "sunday.image_alt", "week.heading", "verse.text", "verse.reference", "values.heading", "values.button"],
   "about.yml": ["title", "intro", "mission.heading", "mission.text", "mission.welcome", "pastor.name", "pastor.bio", "pastor.email", "pastor.image", "pastor.image_alt"],
@@ -42,7 +41,6 @@ const required = {
   "giving.yml": ["title", "intro", "payee", "zelle_email", "office_email", "qr_image", "qr_alt", "methods_heading"],
 };
 const lists = {
-  "weekly.json": { gatherings: ["name", "place"] },
   "homepage.yml": { "week.gatherings": ["name"], "life.rows": ["title", "text", "image", "image_alt"] },
   "beliefs.yml": { items: ["title", "text", "refs"] },
   "values.yml": { items: ["title", "summary", "text", "refs"] },
@@ -64,10 +62,9 @@ export function assertRequiredContent(value, name) {
     if (!Array.isArray(items)) throw new Error(`${name}.${key}: expected a list`);
     items.forEach((item, index) => fields.forEach(field => requireField(item, field, `${name}.${key}[${index}]`)));
   }
-  if (name === "homepage.yml" || name === "weekly.json") {
-    const key = name === "weekly.json" ? "gatherings" : "week.gatherings";
-    at(value, key).forEach(({ weekday, time }, index) => {
-      const location = `${name}.${key}[${index}]`;
+  if (name === "homepage.yml") {
+    value.week.gatherings.forEach(({ weekday, time }, index) => {
+      const location = `${name}.week.gatherings[${index}]`;
       if (!gatheringWeekdays.includes(weekday)) throw new Error(`${location}.weekday: expected a weekday from mon through sun`);
       if (typeof time !== "string" || time.length !== 5 || !gatheringTimePattern.test(time)) throw new Error(`${location}.time: expected a 24-hour start time (HH:mm)`);
     });
@@ -77,18 +74,10 @@ export function validateContent() {
   const items = checkEventContract();
   console.log(`Portal compatibility passed for ${items.length} event records.`);
   for (const name of new Set([...Object.keys(required), ...Object.keys(lists), ...fs.readdirSync("src/_data").filter(name => name.endsWith(".yml"))])) {
-    const file = path.join("src/_data", name);
-    const value = name.endsWith(".json") ? JSON.parse(fs.readFileSync(file, "utf8")) : readYaml(file);
+    const value = readYaml(path.join("src/_data", name));
     assertRequiredContent(value, name);
     assertLocalizedContent(value, name);
     inspect(value, name);
-    if (name === "weekly.json") {
-      // The frozen homepage rows have no IDs. Fail if the study section can no longer be identified.
-      const { life } = readYaml("src/_data/homepage.yml");
-      if (life.rows.filter(row => row.image === value.study.image).length !== 1) {
-        throw new Error("weekly.json: study.image must identify exactly one Church Life row");
-      }
-    }
   }
   readLessons();
   assertInterfaceTranslations(lessonUi, "lessonUi");
