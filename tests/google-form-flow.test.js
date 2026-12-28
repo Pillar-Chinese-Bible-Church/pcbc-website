@@ -104,3 +104,61 @@ test("direct pages never collect fields with stale verification-only config or a
     assert.deepEqual(result,{enabled:false,reads:0,resets:0,tokens:0,posts:[],status:"unavailable"});
   }
 });
+
+test("topic follows language links and pending delivery locks only the submitted controls",async()=>{
+  const {document,window:{Event}}=parseHTML(`<html><body>
+    <a data-lang href="/en/contact/?lang=en">EN</a>
+    <form id="contact-form" action="/api/contact" data-language="en" data-contact-mode="production"
+        data-recaptcha-site-key="${siteKey}" data-success="sent" data-error="try later">
+      <select id="contact-topic"><option value="">Choose</option>
+        <option value="visit" selected>Visit</option><option value="other">Other</option></select>
+      <textarea id="contact-message">An example message.</textarea><input disabled>
+      <span id="message-count"></span><button type="submit" disabled>Send</button>
+    </form><button id="contact-retry"></button><div id="contact-status"></div>
+  </body></html>`);
+  const link=document.querySelector("a"),form=document.querySelector("form"),topic=form.querySelector("select");
+  const message=form.querySelector("textarea"),button=form.querySelector("button");
+  link.href=live+link.href;
+  form.reportValidity=()=>true;
+  form.reset=()=>{message.value="";topic.options[0].selected=true;};
+  const submit=()=>form.dispatchEvent(new Event("submit",{cancelable:true}));
+  let finish,posts=0;
+  const window={location:{origin:live,search:"?regarding=Sunday"},setTimeout,clearTimeout,
+    grecaptcha:{enterprise:{ready:fn=>fn(),execute:()=>new Promise(resolve=>{finish=resolve;})}}};
+  const context=document.createElement("div");
+  context.className="contact-context";
+  context.id="contact-context";
+  document.body.appendChild(context);
+  runInNewContext(script,{window,document,URL,URLSearchParams,AbortSignal,
+    FormData:class {
+      constructor(){assert.ok(!topic.disabled && !message.disabled);}
+      get(name){return name==="message"?message.value:topic.value;}
+    },
+    fetch:async(_,options)=>{
+      if(options.method!=="POST")return Response.json({siteKey,mode:"production",code:"ready"});
+      assert.ok(topic.disabled && message.disabled);
+      assert.equal(JSON.parse(options.body).topic,"other");
+      return (++posts===1 ? Response.json({code:"unavailable"},{status:503}):Response.json({code:"accepted"}));
+    },
+  });
+  await setImmediate();
+  topic.options[2].selected=true;
+  topic.dispatchEvent(new Event("change"));
+  assert.equal(link.href,live+"/en/contact/?lang=en&topic=other&regarding=Sunday");
+  submit();submit();
+  assert.ok(button.disabled && message.disabled && topic.disabled);
+  finish("token");
+  await setImmediate();
+  assert.equal(posts,1);
+  assert.equal(message.value,"An example message.");
+  assert.ok(!button.disabled && !message.disabled && !topic.disabled);
+  submit();
+  finish("fresh-token");
+  await setImmediate();
+  assert.equal(posts,2);
+  assert.equal(message.value,"");
+  assert.ok(!button.disabled && !message.disabled && !topic.disabled);
+  assert.ok(form.querySelector("input").disabled);
+  assert.equal(document.querySelector("#contact-status").textContent,"sent");
+  assert.equal(link.href,live+"/en/contact/?lang=en&regarding=Sunday");
+});

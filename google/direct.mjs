@@ -4,6 +4,7 @@ import { mkdtemp,rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { canonical,digest,id,sha } from "./release.mjs";
+import { eventRetention } from "../lib/events.js";
 import { editorial } from "./workspace.mjs";
 import { packaged } from "./packaged.mjs";
 import { productionConfig } from "./canonical.mjs";
@@ -102,6 +103,11 @@ export function publisher({env=process.env,store=googleStore(),clock=Date.now,bu
       requireInput(pointer.fields.websiteBuild?.stringValue===build,409,"buildChanged");
       if(!expireOnly)requireInput(request.baseReleaseId===baseReleaseId,409,"stale");
     }
+    // The release and editorial index are verified above. An expiry with
+    // nothing due needs no original uploads. Preview sweeping and normal
+    // release retention still run in the outer handlers.
+    if(expireOnly && !eventRetention(view.content.events.items,clock()).expired.length)
+      return {...view.summary,unchanged:true};
     const original=await hydrate(store,view);
     const now=clock();
     const data=rebuild?original:expireOnly?expire(original,baseReleaseId,now,build):candidate(original,request,now,build);

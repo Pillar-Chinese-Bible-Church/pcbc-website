@@ -162,3 +162,53 @@ test("expanding Sunday Resources keeps the other mobile links tappable", async (
   await page.locator('#nav [data-lang="zh-Hant"]').click();
   await expect(page).toHaveURL(origin + "/zh-hant/about/");
 });
+
+test("Google delivery preserves the current topic and locks edits until the server responds",async({page})=>{
+  // Match the delivery origin without making an external request. The shared
+  // route above aborts every request not explicitly served by these fixtures.
+  const live="https://pillarcbc.org",form="https://pcbc-website-form-562809889891.us-west1.run.app/api/contact";
+  const { readFile }=await import("node:fs/promises");
+  const html=(await readFile(path.join(output,"en/contact/index.html"),"utf8"))
+    .replace('data-language="en"','data-language="en" data-contact-mode="production" data-recaptcha-site-key="offline"')
+    .replace('<link rel="preconnect" href="https://challenges.cloudflare.com">',"");
+  await page.route(live+"/en/contact/**",route=>route.fulfill({contentType:"text/html",body:html}));
+  await page.route(live+"/assets/contact.js**",route=>route.fulfill({
+    path:path.resolve("google/review-contact.js"),contentType:"application/javascript",
+  }));
+  await page.route("https://www.google.com/recaptcha/enterprise.js**",route=>route.fulfill({
+    contentType:"application/javascript",
+    body:"window.grecaptcha={enterprise:{ready:f=>f(),execute:async()=>'fixture-token'}};",
+  }));
+  let release;
+  const pending=new Promise(resolve=>{release=resolve;});
+  const headers={"Access-Control-Allow-Origin":live,"Access-Control-Allow-Methods":"GET, POST, OPTIONS",
+    "Access-Control-Allow-Headers":"Content-Type"};
+  let posts=0;
+  await page.route(form,async route=>{
+    const request=route.request();
+    if(request.method()==="OPTIONS")return route.fulfill({status:204,headers});
+    if(request.method()==="GET")return route.fulfill({headers,json:{code:"ready",mode:"production",siteKey:"offline"}});
+    posts++;
+    expect(request.postDataJSON()).toMatchObject({topic:"visit",message:"This is fictional.",token:"fixture-token"});
+    await pending;
+    return route.fulfill({headers,json:{code:"accepted"}});
+  });
+  await page.goto(live+"/en/contact/?regarding=Sunday");
+  const message=page.locator("#contact-message"),topic=page.locator("#contact-topic");
+  await page.locator("#contact-name").fill("Example");
+  await page.locator("#contact-email").fill("example@example.test");
+  await topic.selectOption("visit");
+  const link=page.locator('[data-lang="zh-Hans"]').first();
+  expect(new URL(await link.evaluate(a=>a.href)).searchParams.get("topic")).toBe("visit");
+  await message.fill("This is fictional.");
+  await page.locator("#contact-form [type=submit]").click();
+  try{
+    await expect(message).toBeDisabled();
+    await expect(topic).toBeDisabled();
+  }finally{release();}
+  await expect(message).toBeEnabled();
+  await expect(message).toHaveValue("");
+  await expect(topic).toBeEnabled();
+  expect(new URL(await link.evaluate(a=>a.href)).searchParams.get("topic")).toBeNull();
+  expect(posts).toBe(1);
+});

@@ -3,9 +3,7 @@
 The canonical event schema lives at `schemas/event-v1.schema.json` in this public
 website repository. The portal vendors an exact copy at
 `Pillar-Chinese-Bible-Church/pcbc-dashboard/src/features/website/event-v1.schema.json`.
-Its GitHub adapter compares `JSON.stringify(JSON.parse(schema))` before reading any
-event. A different required-field list or even reordered keys blocks the entire
-listing with `schemaMismatch`. This guard also protects preview and apply actions.
+The compatibility checks compare `JSON.stringify(JSON.parse(schema))`. A different required-field list or even reordered keys can break the contract. Retain the exact schema guard across both repositories. The production publisher reads approved events from Firestore.
 
 ## Checks
 
@@ -15,7 +13,7 @@ listing with `schemaMismatch`. This guard also protects preview and apply action
   against the portal rules below. After `npm ci` it runs offline without portal credentials.
 - `npm run validate`, `npm test`, and `npm run check` also enforce compatibility.
   Content validation rejects missing required event fields, including `joining`.
-  Both PR checks and the manual publish workflow run `npm run check`.
+  Both PR checks and qualifying main code builds run `npm run check`.
 - The portal's `npm run check:contract` reads one immutable website-main revision
   through the public GitHub API and compares the actual schema with its local copy
   and this lock. API/read failures fail the check, with no silent skip.
@@ -29,16 +27,15 @@ website PR workflows.
 
 The required **check** job runs `npm run check`, which calls the same event
 validation as `npm run check:contract` before building either site. This covers
-every entry in `content/events.yml`, including drafts, samples and past events.
-One invalid entry can prevent the portal from listing any events.
+every entry in the local `content/events.yml` fixture, including drafts, samples and past events. A fixture check cannot attest live data. The private publisher validates editorial input separately. One invalid collection entry can prevent a reader from listing events.
 
-- Keep the collection at or below 8 MiB. The website and portal YAML parsers must
+- Keep the Git fixture at or below 8 MiB. The [private API](DIRECT-PUBLISHING.md#json-api) has a separate, smaller production content limit. The website and portal YAML parsers must
   read the same values. Quote ambiguous text such as `"001"` or `"True"`.
 - Use a unique slug of up to 80 characters. Start and end timestamps allow 40
   characters each, addresses 500, each URL 2,000 and image paths 200.
 - Each translation of title, summary, location, joining, details and image alt
   text allows 12,000 UTF-16 code units. All text limits use JavaScript string length.
-- Referenced images must exist under `src/images`, have JPEG, PNG or WebP file
+- Referenced fixture images must exist under `src/images`, have JPEG, PNG or WebP file
   signatures and be at most 5 MiB.
 
 The shared schema does not encode all of these rules. When the portal changes,

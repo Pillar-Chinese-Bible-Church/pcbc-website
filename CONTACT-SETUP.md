@@ -1,108 +1,32 @@
 # Contact form delivery
 
-The contact form sends through **Resend**, with Cloudflare Pages hosting its
-`/api/contact` endpoint. Google Workspace continues to handle incoming church mail.
-Cloudflare Email Routing is unnecessary. The D1 limiter can run on the free tier.
+Visitors use the localized [contact page](https://pillarcbc.org/contact/). Every topic goes to **info@pillarcbc.org**. The server sends through Resend from `website@pillarcbc.org` and uses the visitor’s validated email for Reply-To. Google Workspace receives the mail. Resend processes the message for delivery.
 
-- From: `website@pillarcbc.org`
-- To: `info@pillarcbc.org` (fixed on the server)
-- Reply-To: the visitor's validated email address
+## Production boundary
 
-The verified Resend domain authorizes this sender; it does not require creating a
-Google mailbox for `website@pillarcbc.org`. Resend processes email contents for
-delivery. The application does not log or store message contents or email addresses.
+Firebase Hosting and the website reader serve the page. The browser checks readiness and submits directly to the regional HTTPS endpoint defined in [form-ingress.mjs](google/form-ingress.mjs). Keep `/api/contact` on the dedicated `pcbc-website-form` service. A bare browser GET to that endpoint can return 403 because the request lacks the required origin.
 
-## Account setup
+| Setting | Expected value |
+| --- | --- |
+| Cloud Run identity and image target | `run-website-form`, `delivery` |
+| `CONTACT_MODE`, `WEBSITE_ORIGIN` | `production`, `https://pillarcbc.org` |
+| `RECAPTCHA_SITE_KEY` | Same public key in the website render, reader and form, restricted to the production hostname |
+| `RESEND_API_KEY` | Pinned Secret Manager version of a sending-only key limited to the church domain |
+| `LIMITER_SALT` | Separate pinned private secret of at least 32 characters |
 
-The following were observed in the dashboard during setup:
+Keep both secrets on the delivery service only. The form needs assessment permission and narrowly scoped counter access. Do not grant writes to website content, Contacts or Dashboard. Keep secret values and visitor data out of source, diagnostics and support requests.
 
-- `pillarcbc.org` is Verified in Resend, with Sending enabled and Receiving disabled.
-- Resend's `resend._domainkey` TXT and `rsend`/`send` CNAME records are verified and
-  present in Cloudflare. Use the actual records Resend provides, not generic examples.
-- Google MX (`smtp.google.com`), SPF and DKIM records remain present.
-- `RESEND_API_KEY` is saved as a Secret in the `pillarcbc` Pages Production settings.
-  Its value has not been read back or used in a deployed delivery test.
+- The [ingress check](google/form-ingress.mjs) requires the exact origin and consistent single-hop client address evidence. Do not proxy submissions through Hosting or relax address checks to compensate for routing changes.
+- The [limiter](google/contact.mjs) reserves up to five attempts in a one-minute window using conditional writes. `pcbc-website-form-limits/contactAttempts` uses daily keyed hashes of normalized addresses as record IDs. Only counts and expiration times are stored. The application checks expiry immediately. Firestore TTL on `expiresAt` removes old counters later.
+- [Google reCAPTCHA](google/assessment.mjs) must return a valid token for `pillarcbc.org`, action `contact` and score from 0.5 to 1. Verification, rate limits and the fixed recipient are server enforced.
+- Keep the Resend sending domain verified and preserve its DNS records alongside Google mail records. The domain's DNS provider does not deliver form mail.
 
-Keep Google's existing email DNS records. Do not enable Cloudflare routing on the
-root domain. Use a Resend key with Sending access restricted to `pillarcbc.org`.
+## Test and recover
 
-## Remaining Cloudflare configuration
+1. Run `npm run check`, `node --test tests/google-form-flow.test.js tests/google-form-ingress.test.js` and `npm run test:browser` with simulated providers. Never put real credentials in a local build.
+2. Follow the [release procedure](AUTOMATIC-RELEASE.md). Open each language on the canonical site. Check mobile layout, direct-email fallback, browser readiness and the loaded reCAPTCHA client without submitting. Confirm the reader and form use the same approved key. Check the redirect from www.
+3. A live submission delivers real mail. Obtain explicit approval for a single labeled test and coordinate with the church inbox owner. Check the inbox, spam folder and Reply-To. Provider acceptance alone cannot prove arrival.
+4. For a 403, check origin and forwarding evidence. For a 429, wait for the limit to expire. For an unavailable form, verify the current revision, service identity, key restrictions, counter database, secret version access and Resend domain status. Never log a message, address, token or secret. A timeout can occur after acceptance. Check delivery status before a retry.
+5. Recover with a mutually compatible Google reader, rendered client and form service. Preserve the counter database and mail DNS. Verify readiness again before resuming use.
 
-### Turnstile
-
-Create a Managed widget named `Church contact form` with hostnames `pillarcbc.org`
-and `www.pillarcbc.org`. Save the public site key and secret key in the Pages
-Production settings below. The server verifies hostname and the `contact` action.
-Never put either API credentials or Turnstile secret keys in source code or chat.
-
-### Submission throttling
-
-In Cloudflare, create a D1 database named `pillarcbc-contact-rate-limit`. Apply
-[`migrations/contact/0001_rate_limits.sql`](migrations/contact/0001_rate_limits.sql)
-in its SQL console, then add a D1 binding named **CONTACT_RATE_LIMIT** under
-**Workers & Pages → pillarcbc → Settings → Bindings → Production**. Complete
-these steps before publishing the first revision that uses D1. Keep the old KV
-binding through the rollback window so the previous deployment can still use it.
-
-The database stores daily-salted IP hashes, counts and one-minute expiration
-times. Each valid submission atomically deletes expired counters and reserves
-one attempt from that IP's quota. A sixth attempt in the window receives a
-`429` before calling Turnstile or Resend. Names, email addresses, raw IPs and
-message contents are never stored in D1. Turnstile is always required.
-
-### Production variables and secrets
-
-Under **Workers & Pages → pillarcbc → Settings → Variables and Secrets**, select
-**Production** and configure:
-
-| Name | Type | Value |
-| --- | --- | --- |
-| `RESEND_API_KEY` | Secret | Already saved; Resend Sending access key |
-| `TURNSTILE_SITE_KEY` | Text | Production widget's public site key |
-| `TURNSTILE_SECRET_KEY` | Secret | Production widget's secret key |
-| `CONTACT_ALLOWED_HOSTNAMES` | Text | `pillarcbc.org,www.pillarcbc.org` |
-| `CONTACT_FORM_ENABLED` | Text | `true` only when setup and publication are ready |
-
-`CONTACT_RATE_LIMIT` is a D1 binding. No `CF_ACCOUNT_ID` or
-`CF_EMAIL_API_TOKEN` is used by this endpoint. Missing settings leave the form
-unavailable with direct-email links in all three languages. Disable submissions
-by setting `CONTACT_FORM_ENABLED=false` and redeploying.
-
-Bindings and secrets take effect on a subsequent deployment. Keep the production
-branch set to `live`, build command `npm run build`, output directory `_site`.
-Pages discovers the root `functions/` directory. `_routes.json` limits Function
-invocations to `/api/contact` and the three localized weekly bulletin routes.
-
-## Preview and publication
-
-Production secrets are separate from Preview. Leave previews disabled by default.
-For a deliberately enabled feature preview, configure its exact hostname, a
-separate Turnstile widget and D1 database, and a separate domain-scoped Resend
-key in Preview. Preview settings may be shared across branches; authorize only
-the exact preview hostname being tested. Do not use production Turnstile test
-keys to bypass verification. Enabled previews send real notifications to the fixed
-church inbox, so coordinate the test with its administrator.
-
-1. Run `npm run check`: tests, content validation, production/preview builds and
-   generated-site checks. API tests mock all delivery calls; they send no email.
-2. Review the feature preview in all three languages, including mobile layout,
-   unavailable states and failed submissions. With enabled preview configuration,
-   have an administrator submit a clearly labeled test message and verify the
-   actual inbox, spam folder and Reply-To behavior.
-3. Merge the reviewed PR to `main`. Publish the exact reviewed commit using the
-   existing **Publish website** workflow; never push directly to `live`.
-4. Confirm the Cloudflare deployment succeeded, `/api/contact` returns `ready`
-   without revealing secrets, and an administrator test reaches the Google inbox.
-   A Resend message ID means accepted for delivery, not confirmed inbox arrival.
-
-Failed sends preserve the entered fields. Sends are not automatically retried:
-a timed-out request may already have been accepted. The browser blocks duplicate
-clicks during sending and after acceptance. Repeated intentional submissions or
-a manual retry after an ambiguous timeout can still produce duplicate emails.
-
-## References
-
-- [Resend send API](https://resend.com/docs/api-reference/emails/send-email)
-- [Resend Cloudflare DNS guide](https://resend.com/docs/guides/dns/cloudflare)
-- [Cloudflare Pages secrets and bindings](https://developers.cloudflare.com/pages/functions/bindings/)
-- [Turnstile server validation](https://developers.cloudflare.com/turnstile/get-started/server-side-validation/)
+The former hosting provider’s form, widget and counter database have been retired. Historical rehearsal code cannot be used as a delivery fallback.
