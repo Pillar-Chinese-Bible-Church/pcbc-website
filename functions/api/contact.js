@@ -15,8 +15,9 @@ const reserveAttempt = `
 function reply(status, code, extra = {}, headers = {}) {
   return Response.json({ code, ...extra }, { status, headers: { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", ...headers } });
 }
-function configured(env) {
-  return env.CONTACT_FORM_ENABLED === "true" && env.RESEND_API_KEY && env.TURNSTILE_SITE_KEY && env.TURNSTILE_SECRET_KEY && env.CONTACT_RATE_LIMIT;
+function configured(env, assessment) {
+  return env.CONTACT_FORM_ENABLED === "true" && env.RESEND_API_KEY && env.CONTACT_RATE_LIMIT &&
+    (assessment ? assessment.siteKey && typeof assessment.verify === "function" : env.TURNSTILE_SITE_KEY && env.TURNSTILE_SECRET_KEY);
 }
 function allowedHost(hostname, env) {
   return (env.CONTACT_ALLOWED_HOSTNAMES || "pillarcbc.org,www.pillarcbc.org").split(",").map(s => s.trim()).includes(hostname);
@@ -58,11 +59,17 @@ async function allowAttempt(env, ip) {
 }
 
 // No visitor fields, email credentials or provider error bodies are logged or persisted.
-export async function onRequest({ request, env }) {
+export const onRequest = ({ request, env }) => handleContact(request, env, {
+  address: () => request.headers.get("CF-Connecting-IP"),
+  reserve: ip => allowAttempt(env, ip),
+  send: fetch,
+});
+
+export async function handleContact(request, env, { address, reserve, send, assessment }) {
   const url = new URL(request.url);
   if (!["GET", "POST"].includes(request.method)) return new Response(null, { status: 405, headers: { Allow: "GET, POST" } });
-  if (!configured(env) || !allowedHost(url.hostname, env)) return reply(503, "unavailable");
-  if (request.method === "GET") return reply(200, "ready", { siteKey: env.TURNSTILE_SITE_KEY });
+  if (!configured(env, assessment) || !allowedHost(url.hostname, env)) return reply(503, "unavailable");
+  if (request.method === "GET") return reply(200, "ready", { siteKey: assessment?.siteKey ?? env.TURNSTILE_SITE_KEY });
   if (request.headers.get("origin") !== url.origin) return reply(403, "forbidden");
   if (request.headers.get("content-type")?.split(";")[0].trim() !== "application/json") return reply(415, "invalid");
 
@@ -76,15 +83,15 @@ export async function onRequest({ request, env }) {
       typeof topic !== "string" || !Object.hasOwn(TOPICS, topic) ||
       typeof message !== "string" || message.trim().length < 10 || message.length > 4000 || message.includes("\0") ||
       typeof regarding !== "string" || regarding.length > 160 || /[\r\n\x00-\x1f\x7f]/.test(regarding) ||
-      typeof token !== "string" || !token || token.length > 2048 ||
+      typeof token !== "string" || !token || (assessment ? !token.trim() || token.length > 3500 : token.length > 2048) ||
       !["en", "zh-Hans", "zh-Hant"].includes(language)) return reply(400, "invalid");
 
   try {
-    const ip = request.headers.get("CF-Connecting-IP");
+    const ip = address();
     if (!ip) return reply(403, "forbidden");
-    if (!await allowAttempt(env, ip)) return reply(429, "rate_limited", {}, { "Retry-After": String(RATE_LIMIT_SECONDS) });
+    if (!await reserve(ip)) return reply(429, "rate_limited", {}, { "Retry-After": String(RATE_LIMIT_SECONDS) });
 
-    const verification = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
+    const verification = assessment ? await assessment.verify(token) : await send("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ secret: env.TURNSTILE_SECRET_KEY, response: token, remoteip: ip }),
       signal: AbortSignal.timeout(10000),
@@ -93,7 +100,7 @@ export async function onRequest({ request, env }) {
     const challenge = await verification.json();
     if (!challenge.success || challenge.hostname !== url.hostname || challenge.action !== "contact") return reply(403, "verification_failed");
 
-    const response = await fetch("https://api.resend.com/emails", {
+    const response = await send("https://api.resend.com/emails", {
       method: "POST",
       headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, "Content-Type": "application/json" },
       body: JSON.stringify({

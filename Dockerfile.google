@@ -1,0 +1,94 @@
+FROM node:22-bookworm-slim AS base
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN chmod a+r /app/*.json
+FROM base AS dependencies
+RUN npm ci --no-audit --no-fund
+
+FROM dependencies AS renderer
+COPY .pages.yml eleventy.config.js ./
+COPY lib/ lib/
+COPY scripts/ scripts/
+COPY schemas/ schemas/
+COPY src/ src/
+COPY google/ google/
+USER node
+ENTRYPOINT ["node", "google/prepare.mjs", "render"]
+
+FROM base AS contact
+COPY functions/api/contact.js functions/api/
+COPY google/server.mjs google/contact.mjs google/credentials.mjs google/
+RUN chmod -R a+rX /app/functions /app/google
+USER node
+CMD ["node", "google/contact.mjs"]
+
+FROM dependencies AS reader
+COPY lib/weekly-bulletin.js lib/security-headers.js lib/sermon-archive.js lib/sermon-calendar.js lib/locales.js lib/
+COPY google/review-headers.mjs google/storage.mjs google/reader.mjs google/credentials.mjs google/server.mjs google/release.mjs google/
+RUN chmod -R a+rX /app/google /app/lib
+USER node
+CMD ["node", "google/reader.mjs"]
+
+FROM base AS verification
+COPY google/assessment.mjs google/review-assessment.mjs google/server.mjs google/credentials.mjs google/
+RUN chmod -R a+rX /app/google
+USER node
+CMD ["node", "google/review-assessment.mjs"]
+
+FROM base AS delivery
+COPY functions/api/contact.js functions/api/
+COPY google/assessment.mjs google/contact.mjs google/server.mjs google/credentials.mjs google/website-form.mjs google/form-ingress.mjs google/delivery.mjs google/
+RUN chmod -R a+rX /app/functions /app/google
+USER node
+CMD ["node", "google/delivery.mjs"]
+
+FROM renderer AS mirror
+USER root
+RUN chmod -R a+rX /app
+USER node
+ENTRYPOINT ["node", "google/mirror-job.mjs"]
+
+# Job only. The release planner and tests come from the pinned infrastructure checkout.
+FROM mirror AS mirror-retention
+USER root
+# Require the immutable source fingerprint prepared from the reviewed Git commit.
+RUN grep -Eq '^[a-f0-9]{64}$' /app/google/deployed-source.sha256
+RUN apt-get update && apt-get install --no-install-recommends -y python3 ca-certificates && rm -rf /var/lib/apt/lists/*
+COPY retention/ retention/
+RUN chmod -R a+rX /app/retention
+USER node
+RUN cd /app/retention && /usr/bin/python3 -B -m unittest -q
+
+FROM reader AS benchmark
+USER root
+COPY google/benchmark.mjs google/
+COPY .cache/benchmark/manifest.json /published/manifest.json
+COPY .cache/benchmark/files/ /published/files/
+RUN chmod -R a+rX /published /app/google
+USER node
+ARG RELEASE_ID
+ENV RELEASE_DIR=/published RELEASE_ID=${RELEASE_ID}
+RUN node google/benchmark.mjs --verify-only
+CMD ["node", "google/benchmark.mjs"]
+
+# Frozen production release. No shared pointer, database, storage or mail access.
+FROM reader AS canonical
+USER root
+COPY google/canonical.mjs google/canonical-reader.mjs google/review-contact.js google/
+COPY .cache/canonical/manifest.json /published/manifest.json
+COPY .cache/canonical/files/ /published/files/
+RUN chmod -R a+rX /app/google /published
+USER node
+ARG RELEASE_ID
+ARG RECAPTCHA_SITE_KEY
+ENV RELEASE_DIR=/published RELEASE_ID=${RELEASE_ID} RECAPTCHA_SITE_KEY=${RECAPTCHA_SITE_KEY}
+RUN node google/canonical-reader.mjs --verify-only
+CMD ["node", "google/canonical-reader.mjs"]
+
+# Dual publishing. No frozen files, mail secrets or publisher code in the reader.
+FROM reader AS canonical-active
+USER root
+COPY google/canonical.mjs google/canonical-reader.mjs google/canonical-active.mjs google/review-contact.js google/
+RUN chmod -R a+rX /app/google
+USER node
+CMD ["node", "google/canonical-active.mjs"]

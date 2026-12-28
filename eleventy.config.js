@@ -49,10 +49,11 @@ export default function (eleventyConfig) {
   let sermons;
   let sermonPreviews;
   let archiveWeeks;
-  const getSermons = () => sermons ||= sermonData(readSermons());
+  const renderTime = process.env.PCBC_RENDER_TIME ? Number(process.env.PCBC_RENDER_TIME) : undefined;
+  const getSermons = () => sermons ||= sermonData(readSermons(), renderTime);
   const getArchiveWeeks = () => archiveWeeks ||= sermonArchiveWeeks(getSermons());
   const getSermonPreviews = () => sermonPreviews ||= previewAllowed() ? sermonPreviewPages() : [];
-  const getEvents = () => events ||= eventData({ items: readEvents() });
+  const getEvents = () => events ||= eventData({ items: readEvents() }, process.env, renderTime);
   eleventyConfig.on("eleventy.before", async () => {
     events = undefined;
     sermons = undefined;
@@ -134,7 +135,8 @@ export default function (eleventyConfig) {
   eleventyConfig.addFilter("sermonArchiveReturn", sermonArchiveReturn);
   eleventyConfig.addFilter("eventDetails", (field, lang) =>
     lang === "zh-Hant" && !field.hant ? eventDetails(field.zh, toHant) : eventDetails(pick(field, lang)));
-  eleventyConfig.addFilter("eventCalendar", eventCalendar);
+  eleventyConfig.addFilter("eventCalendar", renderTime === undefined ? eventCalendar :
+    (event, origin) => eventCalendar(event, origin, new Date(renderTime)));
   eleventyConfig.addFilter("eventDate", (s, lang) => formatEventDate(s, lang));
   eleventyConfig.addFilter("eventTime", (s, lang) => formatEventDate(s, lang, true));
   eleventyConfig.addFilter("weeklySchedule", weeklySchedule);
