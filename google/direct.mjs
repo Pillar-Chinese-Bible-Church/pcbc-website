@@ -4,9 +4,9 @@ import { mkdtemp,rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { canonical,digest,id,sha } from "./release.mjs";
-import { packaged } from "./mirror-source.mjs";
+import { packaged } from "./packaged.mjs";
 import { productionConfig } from "./canonical.mjs";
-import { releaseStore } from "./mirror-job.mjs";
+import { googleStore } from "./release-store.mjs";
 import { serve } from "./server.mjs";
 import { candidate,expire,historical,hydrate,image,keys,mediaIndex,readPublished,Rejection,requireInput,uuid } from "./direct-content.mjs";
 import { render,retain } from "./direct-render.mjs";
@@ -38,7 +38,14 @@ async function receipt(store,approvalId,requestHash){
   return record.result;
 }
 
-export function publisher({env=process.env,store=releaseStore(fetch,env),clock=Date.now,build=packaged,
+function cleanup(env){
+  if(!env.RELEASE_CLEANUP)return;
+  const report=execFileSync("/usr/bin/python3",["-I","-B","/app/google/direct_retention.py"],{
+    env:{RELEASE_CLEANUP:env.RELEASE_CLEANUP,RELEASE_PINS:env.RELEASE_PINS},
+    timeout:180000,stdio:"pipe",encoding:"utf8"});
+  console.log(JSON.stringify({retention:JSON.parse(report)}));
+}
+export function publisher({env=process.env,store=googleStore(),clock=Date.now,build=packaged,
     renderer=render,retention=retain}={}){
   productionConfig(env);
   assert.match(build||"",id);
@@ -145,7 +152,9 @@ export function publisher({env=process.env,store=releaseStore(fetch,env),clock=D
       if(route&&(route==="expire"?mode==="expire":mode==="portal")){
         const value=await body(request);
         requireInput(value&&typeof value==="object"&&!Array.isArray(value));
-        return execute(route,value);
+        const result=await execute(route,value);
+        if(mode==="expire")cleanup(env);
+        return result;
       }
     }
     throw new Rejection(404,"route");
@@ -166,9 +175,7 @@ if(import.meta.main){
     if(process.env.PUBLISHER_MODE==="rebuild"){
       const result=await app.rebuild();
       console.log(JSON.stringify({releaseId:result.releaseId,sourceSha:result.sourceSha,contentRevision:result.contentRevision}));
-      if(process.env.RELEASE_CLEANUP)console.log(execFileSync("/usr/bin/python3",["-I","-B","/app/google/direct_retention.py"],{
-        env:{RELEASE_CLEANUP:process.env.RELEASE_CLEANUP,RELEASE_PINS:process.env.RELEASE_PINS},
-        timeout:180000,stdio:"pipe",encoding:"utf8"}).trim());
+      cleanup(process.env);
     }else serve(app.handle);
   }catch{console.error("Private website operation failed");process.exitCode=1;}
 }

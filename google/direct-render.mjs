@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseHTML } from "linkedom";
-import { prepare } from "./mirror-input.mjs";
+import { prepare } from "./render-process.mjs";
 import { productionContact } from "./review-contact.mjs";
 import { inspect } from "./canonical.mjs";
 import { writeInput } from "./workspace.mjs";
@@ -36,7 +36,7 @@ export function inert(html,css,content,path) {
   }
   const style=d.createElement("style");
   assert(!/<\/style/i.test(css));
-  style.textContent=css;
+  style.textContent=css.replace(/url\([^)]*\)/gi,"none");
   d.head.appendChild(style);
   return d.toString();
 }

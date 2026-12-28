@@ -7,7 +7,8 @@ import { publisher,verifySeed } from "../google/direct.mjs";
 import { candidate,seed,expire } from "../google/direct-content.mjs";
 import { inert,render } from "../google/direct-render.mjs";
 import { importPublic } from "../google/workspace.mjs";
-import { releaseStore,sync } from "../google/mirror-job.mjs";
+import { sync } from "../google/mirror-job.mjs";
+import { googleStore } from "../google/release-store.mjs";
 import { canonical,digest,marker } from "../google/release.mjs";
 
 const at=Date.parse("2026-12-28T10:00:00Z");
@@ -65,7 +66,7 @@ function fake(){
     const data=docs.get(url.split(db+"/")[1]);
     return data?Response.json(data):new Response(null,{status:404});
   }
-  const store=releaseStore(request,config);
+  const store=googleStore(request);
   function app(mode,options={}){
     return publisher({store,env:{...config,PUBLISHER_MODE:mode},clock:()=>at,build,...options});
   }
@@ -219,4 +220,40 @@ test("offline real renderer stages no drafts, verifies full bundles, retries fai
     for(const name of Object.keys(data.media).filter(n=>n.startsWith("bulletin-")))
       assert.deepEqual(f.objects.get("releases/"+later.releaseId+"/files/images/"+name),data.media[name]);
   }finally{rmSync(dir,{force:true,recursive:true});}
+});
+
+test("bulletin edits preserve other rows and cover identity, missing unpublished samples never enter history",async()=>{
+  const f=await fixture();
+  const active=await call(f.portal,"active");
+  const row=structuredClone(active.content.sermons.items[0]);
+  const original=structuredClone(row);
+  row.title.en="Reviewed bulletin update";
+  const edit={baseReleaseId:active.releaseId,collection:"sermons",key:row.date,row,media:{}};
+  const preview=await call(f.portal,"preview",edit);
+  const result=await call(f.portal,"publish",{...edit,approvalId,previewDigest:preview.previewDigest});
+  const entry=await call(f.portal,"revision/"+result.sourceSha);
+  assert.deepEqual(entry.content.sermons.items[0],row);
+  assert.deepEqual(entry.content.sermons.items[0].bulletin,original.bulletin);
+  assert.deepEqual(entry.content.sermons.items.slice(1),active.content.sermons.items.slice(1));
+  assert.deepEqual(entry.content.lessons,active.content.lessons);
+  const removal={...edit,baseReleaseId:result.releaseId,row:null};
+  const proof=await call(f.portal,"preview",removal);
+  await call(f.portal,"publish",{...removal,approvalId:uuid2,previewDigest:proof.previewDigest});
+  assert.deepEqual((await call(f.portal,"active")).content.sermons.items,active.content.sermons.items.slice(1));
+  assert.equal((await call(f.portal,"revision/"+result.sourceSha)).content.sermons.items[0].title.en,row.title.en);
+});
+
+test("handoff cannot silently seed from a different source or restore the image's old collection",async()=>{
+  const f=fake(),data=body();
+  data.content.sourceSha="a".repeat(40);
+  init(f,data,simple(data).manifest);
+  await assert.rejects(f.app("rebuild").rebuild());
+  assert.equal(f.commits.length,0);
+  assert.equal(f.objects.size,1);
+  const g=await fixture();
+  const root=await call(g.portal,"active");
+  g.docs.delete("websiteRevisions/"+root.sourceSha);
+  await call(g.portal,"active",undefined,503);
+  await assert.rejects(g.app("rebuild",g.options).rebuild());
+  assert.equal(g.commits.length,1);
 });

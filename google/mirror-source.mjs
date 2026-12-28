@@ -3,7 +3,7 @@
 // archive into the renderer directory or evaluate any downloaded module.
 import assert from "node:assert/strict";
 import { gunzipSync } from "node:zlib";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { sha, digest } from "./release.mjs";
 
 export const baseline = "c6585dc44d612adaa406996ca64bfa40ed92676a";
@@ -70,8 +70,8 @@ export function sourceInventory(files) {
 }
 // The trusted build context supplies this file, never the downloaded tree.
 // Keep the historical inventory for isolated rehearsals without a packaged build.
-const pin = new URL("deployed-source.sha256", import.meta.url);
-export const packaged = existsSync(pin) ? readFileSync(pin,"utf8").trim() : undefined;
+import { packaged } from "./packaged.mjs";
+export { packaged };
 export function buildFingerprint(files) {
   return digest(JSON.stringify(sourceInventory(files)));
 }

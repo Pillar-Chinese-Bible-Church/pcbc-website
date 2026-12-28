@@ -14,8 +14,6 @@ PROJECT = "pcbc-production"
 REGION = "us-west1"
 REGISTRY = REGION + "-docker.pkg.dev/" + PROJECT + "/website/"
 APEX = "https://pillarcbc.org"
-PAGES = "https://pillarcbc.pages.dev"
-REVIEW = "https://pcbc-web-review-562809889891.web.app"
 GOOGLE = "https://pcbc-web-live-562809889891.web.app"
 FORM = "https://pcbc-website-form-562809889891.us-west1.run.app/api/contact"
 DIGEST = r"sha256:[a-f0-9]{64}"
@@ -29,10 +27,13 @@ FILES = {
     "test_plan.py": "2960db89074580c098aa6544f8e0338e69f5910270cbd1a2e490ae2e28e22f3e",
 }
 READER, DELIVERY, JOB = "pcbc-website-live", "pcbc-website-form", "website-mirror"
+PRIVATE = {"pcbc-website-publisher": "portal", "pcbc-website-history": "history",
+           "pcbc-website-expiry": "expire", JOB: "rebuild"}
 TARGETS = {
     READER: ("phase7-site", "canonical-active", "run-website", "canonical-active.mjs"),
     DELIVERY: ("phase7-form", "delivery", "run-website-form", "delivery.mjs"),
-    JOB: ("website-mirror", "mirror-retention", "run-publisher", "mirror-job.mjs"),
+    **{name: ("website-mirror", "direct", "run-website" if mode == "history" else "run-publisher",
+              "direct.mjs") for name, mode in PRIVATE.items()},
 }
 
 
@@ -49,11 +50,9 @@ def cloud(*args):
     return run("gcloud", *args, "--project=" + PROJECT, "--quiet")
 
 
-def guard(base, target):
-    refs = dict(line.split()[::-1] for line in run("git", "ls-remote", "origin",
-                "refs/heads/main", "refs/heads/live").splitlines())
-    require(refs.get("refs/heads/live") == base and refs.get("refs/heads/main") == target,
-            "Head changed. A newer release must recheck the full range.")
+def guard(target):
+    line = run("git", "ls-remote", "origin", "refs/heads/main")
+    require(line.split() == [target, "refs/heads/main"], "Head changed. Defer to newer main push.")
 
 
 def describe(name):
@@ -88,7 +87,8 @@ def state(name, resource):
     require(env["CONTACT_MODE"]["value"] == "production" and env["WEBSITE_ORIGIN"]["value"] == APEX,
             "Wrong website origin or mode")
     previous = None
-    if name == JOB:
+    if name in PRIVATE:
+        require(env["PUBLISHER_MODE"]["value"] == PRIVATE[name], "Unexpected publisher mode")
         require(env.pop("MIRROR_BUILD")["value"] == image.split("@")[1], "Mirror build mismatch")
     if name == READER:
         previous = env.pop("PREVIOUS_CONTACT_SHA", {}).get("value")
@@ -148,19 +148,23 @@ def build_all(fingerprint, target):
         run("docker", "rm", cid)
     with open("google/deployed-source.sha256", "x") as out:
         print(fingerprint, file=out)
-    images = {}
+    images, built = {}, {}
     for name, (package, stage, _, module) in TARGETS.items():
+        if package in built:
+            images[name] = built[package]
+            continue
         print("Building", name, flush=True)
         repo = REGISTRY + package
         image = repo + ":main-" + target + "-" + os.environ["GITHUB_RUN_ID"] + "-" + os.environ["GITHUB_RUN_ATTEMPT"]
         subprocess.run(["docker", "build", "-f", "Dockerfile.google", "--target", stage, "-t", image, "."], check=True)
         check = "await import('./google/" + module + "');"
-        if name == JOB:
-            check += "if((await import('./google/mirror-source.mjs')).packaged!==" + json.dumps(fingerprint) + ")process.exit(1)"
+        if name in PRIVATE:
+            check += "if((await import('./google/packaged.mjs')).packaged!==" + json.dumps(fingerprint) + ")process.exit(1)"
         run("docker", "run", "--rm", "--network=none", "--entrypoint=node", image, "--input-type=module", "-e", check)
         pushed = run("docker", "push", image)
         digest, = re.findall(r"digest: (" + DIGEST + r")", pushed)
         images[name] = repo + "@" + digest
+        built[package] = images[name]
         tag(name, images[name], "incoming")
     return images
 
@@ -168,7 +172,7 @@ def build_all(fingerprint, target):
 def update(name, image, previous):
     kind = "jobs" if name == JOB else "services"
     args = ["run", kind, "update", name, "--region="+REGION, "--image="+image]
-    if name == JOB:
+    if name in PRIVATE:
         args.append("--update-env-vars=MIRROR_BUILD=" + image.split("@")[1])
     if name == READER:
         args.append("--update-env-vars=PREVIOUS_CONTACT_SHA="+previous if previous else "--remove-env-vars=PREVIOUS_CONTACT_SHA")
@@ -178,9 +182,9 @@ def update(name, image, previous):
     return state_after
 
 
-def install(old, images, base, target, previous):
+def install(old, images, target, previous):
     for name in TARGETS:
-        guard(base, target)
+        guard(target)
         require(current(name) == old[name], "Concurrent deployment")
         if old[name]["image"] != images[name]:
             tag(name, old[name]["image"], "rollback")
@@ -190,16 +194,15 @@ def install(old, images, base, target, previous):
         print("Ready", name, images[name], flush=True)
 
 
-def restore(record, base):
-    # Only undo this run's changes, before promotion. A failed copy after
-    # promotion is recovered separately against the exact approved SHA.
-    require(run("git", "ls-remote", "origin", "refs/heads/live").split()[0] == base, "Live moved, stop rollback")
+def restore(record):
+    require(proof() == record["proof"], "Active release changed, hold rollback")
     for name in reversed(TARGETS):
         before = record["old"][name]
         now = current(name)
         if now["image"] == before["image"]:
             continue
         require(now["image"] == record["images"][name] and now["config"] == before["config"], "Concurrent change")
+        require(proof() == record["proof"], "Active release changed, hold rollback")
         update(name, before["image"], before["previous"])
         tag(name, before["image"], "live")
 
@@ -214,19 +217,35 @@ def get(url, origin=None):
         return json.loads(response.read(2049)), response.headers
 
 
-def marker(host, target):
+def marker(host):
     body, headers = get(host+"/assets/release.json?check="+str(time.time_ns()))
-    require(body == dict(version=1, branch="live", revision=target), "Stale marker at "+host)
-    return headers
+    require(body.get("version") == 1 and body.get("branch") == "live" and
+            re.fullmatch("[0-9a-f]{40}", body.get("revision", "")), "Stale marker at "+host)
+    release, build = headers["X-PCBC-Release"], headers["X-PCBC-Build"]
+    require(all(re.fullmatch("[0-9a-f]{64}", value or "") for value in (release, build)), "Google proof missing")
+    return dict(revision=body["revision"], release=release, build=build)
+
+
+def proof():
+    active = marker(APEX)
+    require(marker(GOOGLE) == active, "Google origin and public apex disagree")
+    return active
+
+
+def client_hash():
+    url = APEX + "/assets/contact.js"
+    with urlopen(url, timeout=20) as page:
+        data = page.read(262145)
+        require(page.status == 200 and page.geturl() == url and len(data) < 262145 and b"grecaptcha" in data
+                and "no-store" in page.headers.get("Cache-Control", ""), "Invalid production form client")
+        return hashlib.sha256(data).hexdigest()
 
 
 def verify(target, fingerprint=None):
-    proof = marker(GOOGLE, target)
-    v2, _ = get(REVIEW+"/assets/release.json?check="+str(time.time_ns()))
-    require(v2["version"] == 2 and v2["sourceSha"] == target and re.fullmatch("[a-f0-9]{64}", v2["releaseId"])
-            and proof["X-PCBC-Release"] == v2["releaseId"], "Different Google releases")
+    active = proof()
+    require(active["revision"] == target, "Editorial revision changed during deployment")
     if fingerprint:
-        require(proof["X-PCBC-Build"] == fingerprint, "Wrong active build")
+        require(active["build"] == fingerprint, "Wrong active build")
     form, headers = get(FORM, APEX)
     require(form["code"] == "ready" and form["mode"] == "production" and
             headers["Access-Control-Allow-Origin"] == APEX, "Form readiness failed")
@@ -234,9 +253,9 @@ def verify(target, fingerprint=None):
         url = GOOGLE + "/" + lang + "contact/"
         with urlopen(url, timeout=20) as page:
             require(page.status == 200 and page.geturl() == url and "noindex" in page.headers["X-Robots-Tag"] and
-                    page.headers["X-PCBC-Release"] == v2["releaseId"] and
+                    page.headers["X-PCBC-Release"] == active["release"] and
                     ('data-recaptcha-site-key="'+form["siteKey"]+'"').encode() in page.read(), "Contact mismatch")
-    print("Verified Google release", v2["releaseId"], target, flush=True)
+    print("Verified Google release", active["release"], target, flush=True)
 
 
 def wait_for(check):
@@ -249,58 +268,52 @@ def wait_for(check):
             time.sleep(8)
 
 
-def live_guard(target):
-    # A newer main push waits in the same queue. Finish this already-promoted
-    # copy before allowing its successor to start.
-    require(run("git", "ls-remote", "origin", "refs/heads/live").split()[0] == target,
-            "Live moved after promotion")
-
-
-def copy_once(target, fingerprint):
-    live_guard(target)
-    wait_for(lambda: marker(PAGES, target))
-    live_guard(target)
-    current(JOB)
+def rerender(record, target, fingerprint):
+    guard(target)
+    require(proof() == record["proof"], "Publication changed. Rerun from the current snapshot")
+    for name in TARGETS:
+        state_now = current(name)
+        require(state_now["image"] == record["images"][name] and
+                state_now["config"] == record["old"][name]["config"], "Runtime changed")
     prior = describe(JOB)["status"].get("latestCreatedExecution", {}).get("name")
+    guard(target)
     cloud("run", "jobs", "execute", JOB, "--region="+REGION, "--async")
+
     def finished():
         execution = describe(JOB)["status"]["latestCreatedExecution"]
-        require(execution["name"] != prior and execution.get("completionTimestamp"), "Copy still in progress")
+        require(execution["name"] != prior and execution.get("completionTimestamp"), "Rebuild still in progress")
         return execution
+
     result = wait_for(finished)
-    print("Mirror execution", result["name"], flush=True)
-    require(result["completionStatus"] == "EXECUTION_SUCCEEDED", "Mirror failed")
-    wait_for(lambda: verify(target, fingerprint))
-    wait_for(lambda: marker(APEX, target))
-    marker(PAGES, target)
-    live_guard(target)
+    print("Re-render execution", result["name"], flush=True)
+    require(result["completionStatus"] == "EXECUTION_SUCCEEDED", "Re-render failed")
+    wait_for(lambda: verify(record["proof"]["revision"], fingerprint))
 
 
 def main():
-    target, base, fingerprint, previous = (os.environ[key] for key in ("GITHUB_SHA","BASE","FINGERPRINT","PREVIOUS"))
+    target, fingerprint = os.environ["GITHUB_SHA"], os.environ["FINGERPRINT"]
     require(os.environ["GITHUB_REPOSITORY"] == "Pillar-Chinese-Bible-Church/pcbc-website" and
             os.environ["GITHUB_REF"] == "refs/heads/main" and os.environ["GITHUB_EVENT_NAME"] == "push", "Wrong origin")
-    require(all(re.fullmatch("[0-9a-f]{40}", v) for v in (base, target)) and
-            all(re.fullmatch("[0-9a-f]{64}", v) for v in (fingerprint,previous)), "Bad release input")
+    require(re.fullmatch("[0-9a-f]{40}", target) and re.fullmatch("[0-9a-f]{64}", fingerprint), "Bad release input")
     record = Path(os.environ["RUNNER_TEMP"]) / "website-release.json"
     command = sys.argv[1]
     if command == "stage":
-        guard(base, target)
-        old = {name:current(name) for name in TARGETS}
-        marker(PAGES, base)
-        marker(APEX, base)
-        verify(base)
+        guard(target)
+        old = {name: current(name) for name in TARGETS}
+        require(len({old[n]["image"] for n in PRIVATE}) == 1, "Private services need coordinated recovery")
+        baseline = proof()
+        verify(baseline["revision"])
+        previous = client_hash()
         images = build_all(fingerprint, target)
-        record.write_text(json.dumps(dict(images=images,old=old)))
-        install(old, images, base, target, previous)
-        verify(base)
-    elif command == "guard":
-        guard(base, target)
+        require(proof() == baseline, "Publication during build, rerun safely")
+        record.write_text(json.dumps(dict(images=images, old=old, proof=baseline)))
+        install(old, images, target, previous)
+        verify(baseline["revision"])
     elif command == "restore":
         if record.exists():
-            restore(json.loads(record.read_text()), base)
+            restore(json.loads(record.read_text()))
     elif command == "verify":
-        copy_once(target, fingerprint)
+        rerender(json.loads(record.read_text()), target, fingerprint)
     else:
         raise ValueError(command)
 

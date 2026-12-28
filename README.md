@@ -5,20 +5,19 @@ The website of Pillar Chinese Bible Church, in Simplified Chinese, Traditional C
 | | Address |
 | --- | --- |
 | Live site | https://pillarcbc.org |
-| Shared preview after merging to `main` | https://main.pillarcbc.pages.dev |
-| Edit content | https://app.pagescms.org |
 | Code | https://github.com/Pillar-Chinese-Bible-Church/pcbc-website |
 
-Church volunteers change the text and photos through **Pages CMS**, which shows web forms and needs no coding.
-Use an editing branch in Pages CMS and open a PR to `main`; direct saves to protected `main` are blocked.
-Pages CMS changes appear on the branch preview, then the shared main preview after
-merging, and reach the live site through **Publish website**. Portal event updates
-can instead use the reviewed **Approve and publish** flow described below.
+## Google production workflow
 
-Editors who just want to change content can read the Chinese guide in [EDITING.md](EDITING.md).
-This README is for whoever looks after the site.
+- Editors save drafts, preview and approve events, sermons, bulletins and Sunday School lessons in the [Portal](PORTAL-PUBLISHING.md). Draft previews require Portal access.
+- Maintainers merge reviewed code changes to main under the [release runbook](AUTOMATIC-RELEASE.md). The deployed code uses the active approved content in Firestore. A checkout cannot replace that content.
+- The [private API and packaging guide](DIRECT-PUBLISHING.md) describes the publisher, source media, expiry and subscriber history. Verify the handoff before enabling the new path. Previously published content and image URLs survive code upgrades.
+- For local builds use Node 22, `npm ci`, `npm run check:contract` and `npm run check`. Local content is a development fixture. Follow the [event contract](EVENT-CONTRACT.md) for coordinated schema changes.
 
----
+<details>
+<summary>Historical Pages operations and local design notes before direct publishing</summary>
+
+The following describes the retired workflow. Use the Google runbooks above for production. Do not invoke old publication, expiry or subscriber commands.
 
 ## Contents
 
@@ -668,3 +667,5 @@ builds omit them unless `SERMONS_PREVIEW=1` is set. `main` and `live` always omi
 even with that override. They are noindex, excluded from the sitemap, and never
 mixed into the empty canonical collection. `npm run check` checks real/preview
 links and production isolation, alongside the existing website checks.
+
+</details>

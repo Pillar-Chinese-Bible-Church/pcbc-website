@@ -5,7 +5,7 @@ Server-to-server HTTPS only. Use a Google identity token for the exact Cloud Run
 | Private Cloud Run resource | PUBLISHER_MODE | Runtime | Only invoker |
 |---|---|---|---|
 | pcbc-website-publisher service | portal | run-publisher | run-portal |
-| pcbc-website-history service | history | run-website or separate read-only identity | run-subscriber |
+| pcbc-website-history service | history | run-website | run-subscriber |
 | pcbc-website-expiry service | expire | run-publisher | dedicated scheduler identity |
 | website-mirror job repurposed for re-render only | rebuild | run-publisher | website-releaser |
 
@@ -26,7 +26,7 @@ Each service uses the same publisher image. The history mode rejects all writes.
 
 Use Node 22. From the checked-out committed source run `node google/check-source.mjs --print > google/deployed-source.sha256`. Supply the existing four hash-checked retention files as in google/deploy.py. Build `docker build -f Dockerfile.google --target direct -t IMAGE .`. Use the website-mirror registry package, digest-pinned, without command overrides. Keep the canonical-active and delivery images as the public reader and form. Only the private services and job use direct.
 
-Set PUBLISHER_MODE per table, CONTACT_MODE=production, WEBSITE_ORIGIN=https://pillarcbc.org, RECAPTCHA_SITE_KEY to the current public key, MIRROR_BUILD to the full sha256 image digest including prefix. Use the existing named Firestore database pcbc-website and published bucket pcbc-production-published-562809889891. Grant run-publisher read, create and compare-and-swap writes in that database, and read plus create-only under releases/ and publisher-media/ in that bucket. Retention uses existing guarded permissions. History requires read-only access to the same database and media prefix. No new secrets. Give each rendering instance 2 CPUs, 2 GiB or more, concurrency 1, and 900s timeout. Preserve existing RELEASE_CLEANUP and RELEASE_PINS only on the job or approved retention runner.
+Set PUBLISHER_MODE per table, CONTACT_MODE=production, WEBSITE_ORIGIN=https://pillarcbc.org, RECAPTCHA_SITE_KEY to the current public key, MIRROR_BUILD to the full sha256 image digest including prefix. Use the existing named Firestore database pcbc-website and published bucket pcbc-production-published-562809889891. Grant run-publisher read, create and compare-and-swap writes in that database, and read plus create-only under releases/ and publisher-media/ in that bucket. Retention uses existing guarded permissions. History requires read-only access to the same database and media prefix. The release workflow expects run-website on history, with read-only access. Scope service invocation to the principals in the table. No new secrets. Give each rendering instance 2 CPUs, 2 GiB or more, concurrency 1, and 900s timeout. Preserve existing RELEASE_CLEANUP and RELEASE_PINS only on the job or the approved expiry service.
 
 First close old publishers and freeze Portal writes. Verify the active release against the final handoff. Stage the private services and new job with old direct publishing disabled. Run the rebuild job once, compare active contentRevision and sourceSha, archives, media, public reader and form readiness before enabling portal mode and scheduling expiry. No stale editorial data is imported from a Git checkout. Preserve the last good release, image digests and old job configuration until the new path is proven.
 

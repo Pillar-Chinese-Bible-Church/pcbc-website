@@ -33,7 +33,7 @@ test("the shared queue only deploys main pushes and the deploy identity cannot b
   assert.equal(auth.service_account,"website-releaser@pcbc-production.iam.gserviceaccount.com");
   const deploy=readFileSync("google/deploy.py","utf8");
   assert.doesNotMatch(deploy+JSON.stringify(data),/subscriber-worker|subscriber-wake|resend\.com|--force|--allow-unauthenticated/);
-  assert.deepEqual(data.jobs.release.steps.filter(s=>s.run?.includes("deploy.py")).map(s=>s.run.split("deploy.py ")[1].split("\n")[0]),["stage","guard","restore","verify"]);
+  assert.deepEqual(data.jobs.release.steps.filter(s=>s.run?.includes("deploy.py")).map(s=>s.run.split("deploy.py ")[1].split("\n")[0]),["stage","restore","verify"]);
 });
 
 test("only an uncached Google marker can attest the active build",async()=>{

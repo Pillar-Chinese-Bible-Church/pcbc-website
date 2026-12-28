@@ -1,24 +1,16 @@
 // Read-only source adapter. No publishing, active pointer, editor or email access.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { prepare } from "./render-process.mjs";
 import { parseArgs } from "node:util";
 import { join, dirname, resolve } from "node:path";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { importPublic, root, writeInput } from "./workspace.mjs";
+import { importPublic, writeInput } from "./workspace.mjs";
 import { canonical, digest, id, marker, sha, verifyManifest } from "./release.mjs";
 import { confirmLive, githubSource } from "./mirror-source.mjs";
 import { reviewDelivery } from "./review-headers.mjs";
 import { productionConfig, inspect } from "./canonical.mjs";
 import { productionContact, reviewContact, reviewDeliveryContact } from "./review-contact.mjs";
 
-export function prepare(...args) {
-  // Always execute our reviewed image code with a minimal child environment.
-  const stdout=execFileSync(process.execPath,["google/prepare.mjs",...args],{
-    cwd:root, env:{PATH:process.env.PATH,TZ:"UTC"}, timeout:300000,
-    encoding:"utf8", stdio:["ignore","pipe","pipe"],
-  });
-  return JSON.parse(stdout);
-}
 function retainedSource(spec) {
   const pin=spec.slice(0,64);
   assert.ok(id.test(pin) && spec[64]==="=" && spec.length>65, "Expected RELEASE_ID=directory");
