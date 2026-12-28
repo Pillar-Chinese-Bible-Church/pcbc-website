@@ -43,7 +43,7 @@ test("the private image loads from selected source and excludes retired publishi
       }
     }
   }
-  for(const path of ["src/assets/contact.js","google/direct_retention.py","scripts/check-site.mjs"])
+  for(const path of ["src/assets/contact.js","google/contact-render.mjs","google/direct_retention.py","scripts/check-site.mjs"])
     assert.ok(existsSync(join(dir,path)),path);
   for(const path of ["google/mirror-job.mjs","google/mirror-input.mjs","google/mirror-source.mjs",
     "google/website_release","google/deploy.py","lib/portal-publication.js","lib/lesson-publication.js",

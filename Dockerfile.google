@@ -13,7 +13,7 @@ COPY schemas/ schemas/
 COPY google/fields.mjs google/legacy-settings.mjs google/legacy-settings.json google/direct-seed.json google/
 COPY google/workspace.mjs google/prepare.mjs google/posters.mjs google/release.mjs google/
 COPY google/render-process.mjs google/credentials.mjs google/release-store.mjs google/writer-lease.mjs google/
-COPY google/canonical.mjs google/form-ingress.mjs google/review-headers.mjs google/review-contact.js google/review-contact.mjs google/
+COPY google/canonical.mjs google/form-ingress.mjs google/review-headers.mjs google/contact-render.mjs google/
 COPY google/packaged.mjs google/
 
 FROM renderer-base AS static-inputs
@@ -26,11 +26,10 @@ USER node
 ENTRYPOINT ["node", "google/prepare.mjs", "render"]
 
 FROM base AS contact
-COPY functions/api/contact.js functions/api/
-COPY google/server.mjs google/contact.mjs google/credentials.mjs google/
-RUN chmod -R a+rX /app/functions /app/google
+COPY google/server.mjs google/contact.mjs google/contact-message.mjs google/capture.mjs google/credentials.mjs google/
+RUN chmod -R a+rX /app/google
 USER node
-CMD ["node", "google/contact.mjs"]
+CMD ["node", "google/capture.mjs"]
 
 FROM dependencies AS reader
 COPY lib/weekly-bulletin.js lib/security-headers.js lib/sermon-archive.js lib/sermon-calendar.js lib/locales.js lib/
@@ -46,9 +45,8 @@ USER node
 CMD ["node", "google/review-assessment.mjs"]
 
 FROM base AS delivery
-COPY functions/api/contact.js functions/api/
-COPY google/assessment.mjs google/contact.mjs google/server.mjs google/credentials.mjs google/website-form.mjs google/form-ingress.mjs google/delivery.mjs google/
-RUN chmod -R a+rX /app/functions /app/google
+COPY google/assessment.mjs google/contact-message.mjs google/contact.mjs google/server.mjs google/credentials.mjs google/website-form.mjs google/form-ingress.mjs google/delivery.mjs google/
+RUN chmod -R a+rX /app/google
 USER node
 CMD ["node", "google/delivery.mjs"]
 
@@ -90,10 +88,11 @@ CMD ["node", "google/benchmark.mjs"]
 # Frozen production release. No shared pointer, database, storage or mail access.
 FROM reader AS canonical
 USER root
-COPY google/canonical.mjs google/canonical-reader.mjs google/review-contact.js google/
+COPY google/canonical.mjs google/canonical-reader.mjs google/
+COPY src/assets/contact.js src/assets/
 COPY .cache/canonical/manifest.json /published/manifest.json
 COPY .cache/canonical/files/ /published/files/
-RUN chmod -R a+rX /app/google /published
+RUN chmod -R a+rX /app/google /app/src /published
 USER node
 ARG RELEASE_ID
 ARG RECAPTCHA_SITE_KEY
@@ -104,8 +103,9 @@ CMD ["node", "google/canonical-reader.mjs"]
 # Dual publishing. No frozen files, mail secrets or publisher code in the reader.
 FROM reader AS canonical-active
 USER root
-COPY google/canonical.mjs google/canonical-reader.mjs google/canonical-active.mjs google/review-contact.js google/
-RUN chmod -R a+rX /app/google
+COPY google/canonical.mjs google/canonical-reader.mjs google/canonical-active.mjs google/
+COPY src/assets/contact.js src/assets/
+RUN chmod -R a+rX /app/google /app/src
 USER node
 CMD ["node", "google/canonical-active.mjs"]
 

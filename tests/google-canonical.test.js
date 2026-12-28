@@ -7,13 +7,15 @@ import { canonical,changes,describe,digest } from "../google/release.mjs";
 import { apex,freeze,inspect,locales,publicRobots } from "../google/canonical.mjs";
 import { canonicalReader } from "../google/canonical-reader.mjs";
 import { canonicalHosting,writeCanonicalHosting } from "../google/canonical-hosting.mjs";
-import { reviewDeliveryContact } from "../google/review-contact.mjs";
-import { directEndpoint } from "../google/review-headers.mjs";
+import { directEndpoint, deliveryPolicy } from "../google/review-headers.mjs";
 import { website,captions } from "../google/reader.mjs";
 import { localSource } from "../google/storage.mjs";
 
 const site="pcbc-web-live-562809889891",reader="pcbc-website-live";
 const key="fixture-canonical",reviewKey="fixture-review";
+const browser=readFileSync("src/assets/contact.js");
+const version=digest(browser).slice(0,16);
+const meta=deliveryPolicy(directEndpoint).contactPolicy;
 const source="a".repeat(40),content=digest("content");
 const oldCover="images/bulletin-"+digest("cover")+".jpg";
 const poster="images/event-example-"+digest("poster").slice(0,16)+".jpg";
@@ -34,23 +36,24 @@ function fixture(t){
     const form=slug==="contact/";
     put(page+(page.endsWith(".html")?"":"index.html"),`<!doctype html><html lang="${lang}"><head><meta charset="utf-8">
       <link rel="canonical" href="${url}"><meta property="og:url" content="${url}">${links}
-      ${form?'<link rel="preconnect" href="https://challenges.cloudflare.com">':""}
+      ${form?`<meta http-equiv="Content-Security-Policy" content="${meta}">`:""}
       ${slug==="404.html"?'<meta name="robots" content="noindex">':""}</head>
-      <body>${form?`<form id="contact-form" action="/api/contact" data-language="${lang}" data-verification="Cloudflare">
-      <div id="contact-verification"></div></form><script src="/assets/contact.js?v=0000000000000000" defer></script>
+      <body>${form?`<form id="contact-form" action="/api/contact" data-language="${lang}" data-contact-mode="review-delivery" data-recaptcha-site-key="${reviewKey}">
+      </form><script src="/assets/contact.js?v=${version}" defer></script>
       <a href="mailto:info@pillarcbc.org">Email</a>`:"Page"}</body></html>`);
   }
   put("sitemap.xml",'<urlset><url><loc>'+apex+'/</loc></url></urlset>');
   put("robots.txt",publicRobots);
   put("assets/sermon-weeks.json",JSON.stringify({version:1,weeks:["2026-12-20"],dates:["2026-12-27"]}));
   put("assets/bulletins.json",JSON.stringify({version:1,preview:false,dates:["2026-12-27"]}));
-  for(const f of ["assets/contact.js","assets/site.css","images/giving-zelle.webp"])put(f,"fixture");
+  put("assets/contact.js",browser);
+  for(const f of ["assets/site.css","images/giving-zelle.webp"])put(f,"fixture");
   put(oldCover,"cover"); put(poster,"poster");
   const body={version:2,sourceSha:source,contentRevision:content,rendererDigest:digest("renderer"),
     eventEnds:{},files:describe(join(input,"files"))};
   const initial=digest(canonical(body));
   writeFileSync(join(input,"manifest.json"),canonical({...body,releaseId:initial}));
-  const pin=reviewDeliveryContact(input,initial,reviewKey);
+  const pin=initial;
   return {dir,args:{input,out,pin,source,content}};
 }
 function prepared(t){
@@ -78,7 +81,7 @@ test("immutable conversion binds source and content, changes only three forms an
     assert.equal(response.status,200);
     assert.equal(response.headers.get("x-robots-tag"),null);
     assert.equal(response.headers.get("cache-control"),"no-store");
-    assert.ok(response.headers.get("content-security-policy-report-only").includes(directEndpoint));
+    assert.ok(response.headers.get("content-security-policy").includes(directEndpoint));
     const html=await response.text();
     assert.ok(html.includes('data-contact-mode="production" data-recaptcha-site-key="'+key+'"'));
     assert.doesNotMatch(html,/fixture-review|review-delivery|cloudflare/i);
@@ -105,7 +108,7 @@ test("apex v1 live marker, indexable SEO, weekly redirects, captions and query-p
     const r=await get(path);
     assert.equal(r.status,200);
     assert.equal(r.headers.has("x-robots-tag"),false);
-    assert.doesNotMatch(r.headers.get("content-security-policy-report-only"),/cloudflare/i);
+    assert.doesNotMatch(r.headers.get("content-security-policy"),/cloudflare|recaptcha|run\.app/i);
   }
   assert.equal((await get("/en/bulletin/")).headers.get("location"),"/en/sermons/2026-12-27/bulletin/");
   assert.equal((await get("/captions/")).headers.get("location"),captions);
@@ -161,7 +164,7 @@ test("strict production target and independent emergency release omit form rewri
   const config=JSON.parse(read(cfg.out,"firebase.json")).hosting[0];
   assert.equal(config.target,"pcbc-live");
   assert.deepEqual(config.rewrites,[{source:"**",run:{serviceId:reader,region:"us-west1"}}]);
-  assert.doesNotMatch(JSON.stringify(config),/noindex|phase7-form/);
+  assert.doesNotMatch(JSON.stringify(config),/noindex|phase7-form|Content-Security-Policy/);
   assert.deepEqual(JSON.parse(read(cfg.out,".firebaserc")).targets["pcbc-production"].hosting["pcbc-live"],[site]);
   assert.deepEqual(readdirSync(join(cfg.out,"public")),[".gitkeep"]);
   const out=join(dir,"fallback");
@@ -169,6 +172,8 @@ test("strict production target and independent emergency release omit form rewri
   const emergency=JSON.parse(read(out,"firebase.json")).hosting[0];
   assert.deepEqual(emergency.rewrites,[]);
   assert.match(JSON.stringify(emergency),/noindex/);
+  assert.match(JSON.stringify(emergency),/Content-Security-Policy/);
+  assert.doesNotMatch(JSON.stringify(emergency),/recaptcha|run\.app/);
   for(const [prefix] of locales){
     const html=read(out,"public/"+prefix+"index.html");
     assert.doesNotMatch(html,/<form|<script|data-contact-mode/);

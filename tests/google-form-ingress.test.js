@@ -62,7 +62,7 @@ test("only production contact connect-src adds the exact delivery origin",()=>{
   assert.throws(()=>deliveryPolicy("https://other.run.app"));
   assert.ok(!contactPolicy.includes(formOrigin));
   const prod=deliveryPolicy(formOrigin);
-  for(const value of [prod.contactPolicy,prod.documentHeaders["Content-Security-Policy-Report-Only"]]){
+  for(const value of [prod.contactPolicy,prod.documentHeaders["Content-Security-Policy"],prod.documentHeaders["Content-Security-Policy-Report-Only"]]){
     const changed=value.split("; ").filter(x=>x.includes(formOrigin));
     assert.equal(changed.length,1);
     assert.ok(changed[0].startsWith("connect-src ") && changed[0].endsWith(" "+formOrigin));

@@ -176,7 +176,7 @@ export function rendererFingerprint(dir) {
       fixed.has(path) || (!path.startsWith("content/") && !path.endsWith(".yml") && !path.startsWith("src/images/")))),
     versions: { node: process.version, arch: process.arch, platform: process.platform },
     lock: digest(readFileSync(new URL("package-lock.json", root))),
-    google: Object.fromEntries(["workspace.mjs", "prepare.mjs", "posters.mjs", "release.mjs", "fields.mjs", "legacy-settings.mjs", "../.pages.yml"].map(name =>
+    google: Object.fromEntries(["workspace.mjs", "contact-render.mjs", "prepare.mjs", "posters.mjs", "release.mjs", "fields.mjs", "legacy-settings.mjs", "../.pages.yml"].map(name =>
       [name, digest(readFileSync(new URL(name, import.meta.url)))])),
   }));
 }

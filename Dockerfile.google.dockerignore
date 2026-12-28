@@ -3,7 +3,6 @@
 !package-lock.json
 !eleventy.config.js
 !.pages.yml
-!functions/api/contact.js
 !google/**
 google/*.md
 google/*.pyc

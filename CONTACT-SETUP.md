@@ -21,6 +21,14 @@ Keep both secrets on the delivery service only. The form needs assessment permis
 - [Google reCAPTCHA](google/assessment.mjs) must return a valid token for `pillarcbc.org`, action `contact` and score from 0.5 to 1. Verification, rate limits and the fixed recipient are server enforced.
 - Keep the Resend sending domain verified and preserve its DNS records alongside Google mail records. The domain's DNS provider does not deliver form mail.
 
+## Rendering and rollout
+
+Eleventy renders [the form](src/contact.njk) and [its browser script](src/assets/contact.js) directly. A local build uses the placeholder public key `offline`. The direct renderer passes the configured public key and includes it in the preview fingerprint. The secret keys stay on the form service.
+
+The public reader enforces a page-specific Content Security Policy. Only the contact pages add the verification and delivery origins. The verification badge may use inline styling, so a stricter style rule there remains report-only. Keep the exact HTML meta policy compatible with the previous reader during rollout.
+
+Stage the reader with `PREVIOUS_CONTACT_SHA` equal to the SHA-256 of the previously served browser script. The reader checks either that exact script or its bundled script alongside the key and localized pages. A mismatch makes the release unavailable. Do not use a generic pin or disable the check.
+
 ## Test and recover
 
 1. Run `npm run check`, `node --test tests/google-form-flow.test.js tests/google-form-ingress.test.js` and `npm run test:browser` with simulated providers. Never put real credentials in a local build.

@@ -43,9 +43,7 @@ test.beforeEach(async ({ page }) => {
     }
     if (url.origin !== origin) return route.abort();
     const file = path.join(root, "_site", url.pathname, url.pathname.endsWith("/") ? "index.html" : "");
-    return route.fulfill({ path: file, headers: {
-      ...documentHeaders, "Content-Security-Policy": documentHeaders["Content-Security-Policy-Report-Only"],
-    } });
+    return route.fulfill({ path: file, headers: documentHeaders });
   });
 });
 

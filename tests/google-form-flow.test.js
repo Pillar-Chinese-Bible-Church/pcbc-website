@@ -4,11 +4,10 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { setImmediate } from "node:timers/promises";
 import { parseHTML } from "linkedom";
-import { verifyOnly } from "../google/review-assessment.mjs";
 import { websiteForm } from "../google/website-form.mjs";
 import { directForm,formOrigin } from "../google/form-ingress.mjs";
 
-const script=readFileSync(new URL("../google/review-contact.js",import.meta.url),"utf8");
+const script=readFileSync(new URL("../src/assets/contact.js",import.meta.url),"utf8");
 const review="https://pcbc-web-review-562809889891.web.app";
 const live="https://pillarcbc.org";
 const siteKey="test-key";
@@ -21,7 +20,7 @@ async function page(origin, language, handle, mode=origin===live?"production":"v
       <select id="contact-topic"><option value="visit">Visit</option></select>
       <textarea id="contact-message"></textarea><span id="message-count"></span>
       <button type="submit" disabled>Send</button>
-    </form><button id="contact-retry"></button><div id="contact-status"></div>
+    </form><button id="contact-another"></button><button id="contact-retry"></button><div id="contact-status"></div>
   </body></html>`);
   const form=document.querySelector("form"), button=form.querySelector("button");
   const posts=[];
@@ -55,7 +54,7 @@ async function page(origin, language, handle, mode=origin===live?"production":"v
 
 test("a missing or mismatched host, mode or key cannot enable submission",async()=>{
   for(const [origin,mode,key] of [
-    [review,"production",siteKey],[live,"verify-only",siteKey],[review,undefined,siteKey],
+    [review,"review-delivery",siteKey],[review,"verify-only",siteKey],[review,"production",siteKey],[live,"verify-only",siteKey],[review,undefined,siteKey],
     [live,undefined,siteKey],[live,"production","wrong"],[live,"production",undefined],
     ["https://other.test","production",siteKey],
   ]) {
@@ -65,16 +64,8 @@ test("a missing or mismatched host, mode or key cannot enable submission",async(
 });
 
 for(const language of ["en","zh-Hans","zh-Hant"]) {
-  test(language+" review passes only the token without reading visitor fields",async()=>{
-    const handler=verifyOnly({siteKey,verify:async token=>Response.json({success:token==="fixture-token"})});
-    const result=await page(review,language,handler);
-    assert.equal(result.enabled,true);
-    assert.equal(result.reads,0);
-    assert.deepEqual(result.posts,[{token:"fixture-token"}]);
-    assert.match(result.status,/No message was sent|未发送留言|未傳送留言/);
-  });
-  for (const [origin,mode] of [[live,"production"],[review,"review-delivery"]])
-  test(language+" "+mode+" frontend reaches the fixed recipient through a simulated transport",async()=>{
+  test(language+" production frontend reaches the fixed recipient through a simulated transport",async()=>{
+    const origin=live,mode="production";
     const captured=[];
     const handler=websiteForm({mode,siteKey,salt:"mock".repeat(10),apiKey:"test-only",
       trustedAddress:ip=>ip,counters:{read:async()=>undefined,replace:async()=>true},
@@ -114,7 +105,7 @@ test("topic follows language links and pending delivery locks only the submitted
         <option value="visit" selected>Visit</option><option value="other">Other</option></select>
       <textarea id="contact-message">An example message.</textarea><input disabled>
       <span id="message-count"></span><button type="submit" disabled>Send</button>
-    </form><button id="contact-retry"></button><div id="contact-status"></div>
+    </form><button id="contact-another"></button><button id="contact-retry"></button><div id="contact-status"></div>
   </body></html>`);
   const link=document.querySelector("a"),form=document.querySelector("form"),topic=form.querySelector("select");
   const message=form.querySelector("textarea"),button=form.querySelector("button");
@@ -157,7 +148,7 @@ test("topic follows language links and pending delivery locks only the submitted
   await setImmediate();
   assert.equal(posts,2);
   assert.equal(message.value,"");
-  assert.ok(!button.disabled && !message.disabled && !topic.disabled);
+  assert.ok(button.disabled && button.hidden && !message.disabled && !topic.disabled);
   assert.ok(form.querySelector("input").disabled);
   assert.equal(document.querySelector("#contact-status").textContent,"sent");
   assert.equal(link.href,live+"/en/contact/?lang=en&regarding=Sunday");

@@ -1,118 +1,87 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import fs from "node:fs";
-import vm from "node:vm";
+import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
+import { setImmediate } from "node:timers/promises";
 import { parseHTML } from "linkedom";
-const tick = () => new Promise(resolve => setImmediate(resolve));
-async function page(result = { code: "accepted" }, available = true, loadScript = true) {
-  const { document } = parseHTML(`<html><head></head><body><form id="contact-form" action="/api/contact" data-language="en" data-sending="Sending" data-success="Success" data-unavailable="Unavailable" data-error="Error" data-verification="Verify" data-rate-limited="Wait" data-loading="Loading" data-verified="Verified" data-retry-verification="Retry" data-verification-retry="Retry verification" data-verification-expired="Expired"><input name="name" value="Visitor"><input name="email" value="visitor@example.com"><select id="contact-topic" name="topic"><option value="visit">Visit</option></select><textarea id="contact-message" name="message">Sunday visit question</textarea><input name="website" value=""><button id="contact-retry" type="button" hidden>Retry</button><div id="contact-verification"></div><p id="contact-status">Verify</p><button type="submit" disabled>Send</button></form><span id="message-count"></span><span id="contact-context"></span><p class="contact-context" hidden></p><a data-lang href="https://pillarcbc.org/zh-hant/contact/">繁</a></body></html>`);
-  const form = document.getElementById("contact-form");
-  form.reportValidity = () => true;
-  form.reset = () => { document.getElementById("contact-message").value = ""; };
-  document.getElementById("contact-status").focus = () => {};
-  let callbacks, posts = 0, resolves = [], renderCount = 0, removed = 0, requests = 0;
-  const timers = new Map();
-  let timerId = 0;
-  const turnstile = { render: (_, options) => { callbacks = options; renderCount++; return renderCount; }, execute: () => { throw new Error("Native widget must not need a custom execute call"); }, remove: () => { removed++; } };
-  const window = { location: { search: "?topic=visit&regarding=Sunday" }, setTimeout: callback => { timers.set(++timerId, callback); return timerId; }, clearTimeout: id => timers.delete(id) };
-  vm.runInNewContext(fs.readFileSync("src/assets/contact.js", "utf8"), {
-    document, URL, URLSearchParams, AbortSignal, AbortController, window,
-    FormData: class { get(key) { return form.querySelector(`[name="${key}"]`).value; } },
-    fetch: async (_, options) => {
-      requests++;
-      if (!options.method) return { ok: available, json: async () => ({ siteKey: "public" }) };
-      posts++;
-      return new Promise(resolve => resolves.push(() => resolve({ ok: result.code === "accepted", json: async () => result })));
-    },
-  });
-  const event = name => new document.defaultView.Event(name, { cancelable: true });
-  const verify = document.getElementById("contact-retry");
-  async function load() {
-    await tick();
-    if (available && loadScript && document.querySelector("script")?.onload) {
-      window.turnstile = turnstile;
-      document.querySelector("script").onload();
-      await tick();
-    }
-  }
-  await load();
-  return {
-    document, form, status: document.getElementById("contact-status"), button: form.querySelector("[type=submit]"), verify,
-    requests: () => requests, posts: () => posts, callbacks: () => callbacks, renders: () => renderCount, removed: () => removed,
-    expire: () => { const pending = [...timers.values()]; timers.clear(); pending.forEach(f => f()); },
-    start: async () => { verify.dispatchEvent(event("click")); await load(); },
-    success: () => callbacks.callback("token"), finish: () => resolves.shift()(), submit: () => form.dispatchEvent(event("submit")),
-  };
+
+const script=readFileSync("src/assets/contact.js","utf8");
+async function page({initial="ready",result="accepted",legacy=false}={}) {
+  const {document,window:{Event}}=parseHTML(`<html><head></head><body>
+    <form id="contact-form" data-language="en" action="/api/contact" data-contact-mode="production"
+      data-recaptcha-site-key="test-key" data-loading="Loading" data-verification="Ready"
+      data-unavailable="Unavailable" data-verification-retry="Retry" data-success="Success"
+      data-error="Error" data-rate-limited="Wait">
+      <select id="contact-topic"><option selected value="visit">Visit</option></select>
+      <textarea id="contact-message">Sunday visit question</textarea><span id="message-count"></span>
+      <p id="contact-status"></p><button type="submit" disabled>Send</button>
+      <button id="contact-retry" hidden>Retry</button>
+      ${legacy?"":'<button id="contact-another" hidden>Send another</button>'}
+    </form></body></html>`);
+  const get=id=>document.getElementById("contact-"+id);
+  const form=get("form"),message=get("message"),retry=get("retry"),status=get("status");
+  const tokens=[],timers=new Set();
+  const window={location:{origin:"https://pillarcbc.org",search:""},
+    setTimeout(fn){timers.add(fn);return fn;},clearTimeout(fn){timers.delete(fn);}};
+  const enable=()=>{window.grecaptcha={enterprise:{ready:fn=>fn(),execute:async()=>"token-"+tokens.length}};};
+  if(initial!=="timeout")enable();
+  form.reportValidity=()=>true;
+  form.reset=()=>{message.value="";};
+  runInNewContext(script,{window,document,URLSearchParams,URL,AbortSignal,
+    FormData:class{get(k){return k==="message"?message.value:"example";}},
+    fetch:async(_,opts)=>{
+      if(opts.method==="POST"){
+        tokens.push(JSON.parse(opts.body).token);
+        if(result==="timeout")throw Error("time out");
+        return Response.json({code:result},{status:result==="accepted"?200:503});
+      }
+      if(initial==="failure"){initial="ready";return new Response(null,{status:503});}
+      return Response.json({code:"ready",mode:"production",siteKey:"test-key"});
+    }});
+  await setImmediate();
+  return {button:form.querySelector("[type=submit]"),retry,message,tokens,status,
+    submit:()=>form.dispatchEvent(new Event("submit",{cancelable:true})),
+    expire:async()=>{for(const fn of timers)fn();await setImmediate();},
+    restart:async()=>{enable();retry.click();await setImmediate();}};
 }
-test("native widget initializes early and gates Send without an extra start click", async () => {
-  const ui = await page();
-  assert.equal(ui.requests(), 1);
-  assert.equal(ui.renders(), 1);
-  assert.equal(ui.verify.hidden, true);
-  assert.equal(ui.button.disabled, true);
-  assert.equal(ui.callbacks().execution, "render");
-  assert.equal(ui.callbacks().appearance, "always");
-  assert.equal(ui.callbacks().retry, "auto");
-  assert.equal(ui.callbacks()["refresh-expired"], "auto");
-  ui.submit(); assert.equal(ui.posts(), 0);
-  // The app must not kill a native checkbox while the visitor is using it.
-  ui.expire(); assert.equal(ui.removed(), 0);
-  ui.success();
-  assert.equal(ui.button.disabled, false);
-  assert.equal(ui.status.textContent, "Verified");
-});
-test("configuration failure offers a retry without losing fields", async () => {
-  const ui = await page({}, false);
-  assert.equal(ui.button.disabled, true);
-  assert.equal(ui.verify.hidden, false);
-  assert.equal(ui.status.textContent, "Retry verification");
-  assert.equal(ui.document.getElementById("contact-message").value, "Sunday visit question");
-});
-test("stalled script times out and can be retried without a reload", async () => {
-  const ui = await page({}, true, false);
-  ui.expire();
-  assert.equal(ui.status.textContent, "Retry verification");
-  assert.equal(ui.verify.hidden, false);
-  assert.equal(ui.button.disabled, true);
-  await ui.start(); assert.equal(ui.status.textContent, "Loading");
-  assert.equal(ui.requests(), 2);
-});
-test("old widget callbacks cannot unlock Send after a manual recovery", async () => {
-  const ui = await page(); const old = ui.callbacks();
-  old["error-callback"]();
-  assert.equal(ui.verify.hidden, false);
-  await ui.start();
-  assert.equal(ui.removed(), 1);
-  old.callback("stale"); old["error-callback"]();
-  assert.equal(ui.status.textContent, "Verify");
-  assert.equal(ui.button.disabled, true);
-  ui.success(); assert.equal(ui.button.disabled, false);
-});
-test("native errors, expiry, and timeout disable Send until a fresh successful callback", async () => {
-  for (const event of ["expired-callback", "timeout-callback", "error-callback"]) {
-    const ui = await page(); ui.success(); ui.callbacks()[event]();
-    assert.equal(ui.button.disabled, true);
-    ui.submit(); assert.equal(ui.posts(), 0);
-    ui.success(); assert.equal(ui.button.disabled, false);
+
+test("verification readiness errors and script timeouts offer a manual retry without losing edits",async()=>{
+  for(const initial of ["failure","timeout"]){
+    const ui=await page({initial});
+    if(initial==="timeout")await ui.expire();
+    assert.ok(!ui.retry.hidden && ui.button.disabled);
+    ui.submit();await setImmediate();
+    assert.deepEqual(ui.tokens,[]);
+    await ui.restart();
+    assert.ok(ui.retry.hidden && !ui.button.disabled);
+    assert.equal(ui.message.value,"Sunday visit question");
   }
 });
-test("duplicate send clicks are ignored and success cannot be sent twice", async () => {
-  const ui = await page(); ui.success(); ui.submit(); ui.submit();
-  assert.equal(ui.posts(), 1); assert.equal(ui.button.disabled, true);
-  ui.finish(); await tick();
-  assert.equal(ui.status.textContent, "Success");
-  assert.equal(ui.document.getElementById("contact-message").value, "");
-  ui.submit(); assert.equal(ui.posts(), 1);
+
+test("a duplicate click never repeats delivery, including with the previous form markup",async()=>{
+  for(const legacy of [false,true]){
+    const ui=await page({legacy});
+    ui.submit();ui.submit();
+    await setImmediate();
+    assert.equal(ui.status.textContent,"Success");
+    assert.equal(ui.message.value,"");
+    assert.deepEqual(ui.tokens,["token-0"]);
+    assert.equal(ui.button.hidden,!legacy);
+  }
 });
-test("failed sends preserve content and reinitialize native verification without sending again", async () => {
-  for (const [code, text] of [["send_failed", "Error"], ["rate_limited", "Wait"], ["verification_failed", "Verify"]]) {
-    const ui = await page({ code }); ui.success();
-    ui.submit(); ui.finish(); await tick();
-    assert.equal(ui.status.textContent, text);
-    assert.equal(ui.document.getElementById("contact-message").value, "Sunday visit question");
-    assert.equal(ui.button.disabled, true);
-    assert.equal(ui.renders(), 2);
-    ui.submit(); assert.equal(ui.posts(), 1);
-    ui.success(); assert.equal(ui.button.disabled, false);
+
+test("uncertain delivery and rejected tokens preserve fields and never trigger automatic replay",async()=>{
+  for(const result of ["send_failed","timeout","verification_failed","rate_limited"]){
+    const ui=await page({result});
+    ui.submit();await setImmediate();
+    assert.deepEqual(ui.tokens,["token-0"]);
+    assert.equal(ui.message.value,"Sunday visit question");
+    if(result==="verification_failed"){
+      assert.ok(!ui.retry.hidden && ui.button.disabled);
+      await ui.restart();
+    }
+    assert.ok(!ui.button.disabled);
+    ui.submit();await setImmediate();
+    assert.deepEqual(ui.tokens,["token-0","token-1"]);
   }
 });

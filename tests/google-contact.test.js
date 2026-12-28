@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { candidate, capture, limiter, firestoreCounters } from "../google/contact.mjs";
+import { candidate, capture } from "../google/capture.mjs";
+import { limiter, firestoreCounters } from "../google/contact.mjs";
 
 const host = "form.test", good = "192.0.2.123";
 function input(headers = {}, data = {}) {

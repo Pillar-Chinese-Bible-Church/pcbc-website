@@ -40,5 +40,4 @@
 
 .contact-retry { display: block; margin-bottom: 12px; font: 500 1rem/1.5 var(--font); cursor: pointer; border: 1px solid var(--slate); background: var(--white); color: var(--slate); }
 .contact-retry:disabled { opacity: .65; cursor: default; }
-#contact-verification { min-height: 65px; max-width: 100%; overflow-x: auto; }
-.contact-retry[hidden] { display: none; }
+.contact-send[hidden], .contact-retry[hidden] { display: none; }

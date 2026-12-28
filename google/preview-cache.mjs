@@ -8,7 +8,7 @@ import { sundayWindow } from "../lib/sermon-calendar.js";
 import { verifyManifest,canonical,digest,id } from "./release.mjs";
 import { inspect } from "./canonical.mjs";
 import { withRenderer,rendererFingerprint } from "./workspace.mjs";
-import { productionFingerprint } from "./review-contact.mjs";
+import { productionFingerprint } from "./contact-render.mjs";
 
 const ttl=3600000,maxPacked=900*1024,maxRaw=12*1024*1024;
 const hash=value=>digest(canonical(value));

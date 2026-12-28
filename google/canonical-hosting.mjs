@@ -4,7 +4,7 @@ import { mkdirSync,readFileSync,writeFileSync } from "node:fs";
 import { join,dirname } from "node:path";
 import { parseArgs } from "node:util";
 import { parseHTML } from "linkedom";
-import { directEndpoint,deliveryPolicy } from "./review-headers.mjs";
+import { documentHeaders } from "../lib/security-headers.js";
 import { inspect,locales } from "./canonical.mjs";
 import { digest } from "./release.mjs";
 
@@ -12,8 +12,11 @@ const target="pcbc-live";
 export function canonicalHosting({site,reader,emergency}) {
   assert.equal(site,"pcbc-web-live-562809889891");
   assert.equal(reader,"pcbc-website-live");
-  const headers=deliveryPolicy(directEndpoint).documentHeaders;
+  // Cloud Run sets the policy per route. A global policy here could either
+  // block verification or grant its extra origins on unrelated pages.
+  const headers={...documentHeaders};
   if(emergency) Object.assign(headers,{"Cache-Control":"no-store","X-Robots-Tag":"noindex, nofollow"});
+  else delete headers["Content-Security-Policy"];
   return {target,public:"public",headers:[{source:"**",headers:Object.entries(headers).map(([key,value])=>({key,value}))}],
     rewrites:emergency?[]:[{source:"**",run:{serviceId:reader,region:"us-west1"}}]};
 }

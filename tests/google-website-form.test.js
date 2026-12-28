@@ -133,12 +133,12 @@ test("unavailable counters prevent both paid assessments and mail",async()=>{
   assert.equal(out.length,0);
 });
 
-test("dedicated review service checks exact CORS, address, score and operational counters before fixed delivery",async()=>{
+test("production service checks exact CORS, address, score and operational counters before fixed delivery",async()=>{
   const {delivery}=await import("../google/delivery.mjs");
   const {formOrigin}=await import("../google/form-ingress.mjs");
-  const site="https://"+review, mode="review-delivery";
+  const site=origin, mode="production";
   const env={CONTACT_MODE:mode,K_SERVICE:"pcbc-website-form",WEBSITE_ORIGIN:site,
-    LIMITER_SALT:"synthetic".repeat(5),RESEND_API_KEY:"offline",RECAPTCHA_SITE_KEY:"public-review"};
+    LIMITER_SALT:"synthetic".repeat(5),RESEND_API_KEY:"offline",RECAPTCHA_SITE_KEY:"public-fixture"};
   const db="projects/pcbc-production/databases/pcbc-website-form-limits/documents";
   const path="https://firestore.googleapis.com/v1/"+db;
   let counter,assessed=0;
@@ -170,10 +170,10 @@ test("dedicated review service checks exact CORS, address, score and operational
     assert.equal(event.siteKey,env.RECAPTCHA_SITE_KEY);
     assert.equal(event.expectedAction,"contact");
     assessed++;
-    return Response.json({tokenProperties:{valid:event.token!=="expired",hostname:event.token==="canonical"?host:review,
+    return Response.json({tokenProperties:{valid:event.token!=="expired",hostname:event.token==="obsolete"?review:host,
       action:event.token==="wrong-action"?"other":"contact"},riskAnalysis:{score:event.token==="spam"?0.1:0.88}});
   };
-  for(const patch of [{K_SERVICE:"phase7-form"},{CONTACT_MODE:"production"},{WEBSITE_ORIGIN:origin},
+  for(const patch of [{K_SERVICE:"phase7-form"},{CONTACT_MODE:"review-delivery"},{WEBSITE_ORIGIN:"https://"+review},{CONTACT_MODE:"review-delivery",WEBSITE_ORIGIN:"https://"+review},
     {CONTACT_MODE:undefined},{RECAPTCHA_SITE_KEY:""},{WEBSITE_ORIGIN:site+"/"},{WEBSITE_ORIGIN:site+".example.org"}])
     assert.throws(()=>delivery({...env,...patch},mock));
   const handler=delivery(env,mock),ip="192.0.2.1";
@@ -186,13 +186,13 @@ test("dedicated review service checks exact CORS, address, score and operational
   assert.equal(ready.headers.get("cache-control"),"no-store");
   const preflight={"access-control-request-method":"POST","access-control-request-headers":"content-type"};
   assert.equal((await call("OPTIONS",preflight)).status,204);
-  for(const origin of ["null","https://pillarcbc.org",site+".test",site+"/","https://pcbc-web-review-562809889891.firebaseapp.com"]){
+  for(const origin of ["null","https://"+review,site+".test",site+"/","https://pcbc-web-review-562809889891.firebaseapp.com"]){
     assert.equal((await call("OPTIONS",{...preflight,origin})).status,403);
     assert.equal((await call("POST",{origin})).status,403);
   }
   assert.equal((await call("POST",{"x-forwarded-for":ip+", 192.0.2.5"})).status,403);
   assert.equal(counter,undefined);
-  for(const token of ["expired","wrong-action","canonical","spam"])assert.equal((await call("POST",{},token)).status,403);
+  for(const token of ["expired","wrong-action","obsolete","spam"])assert.equal((await call("POST",{},token)).status,403);
   assert.deepEqual(sent,[]);
   assert.deepEqual(await (await call("POST")).json(),{code:"accepted"});
   assert.deepEqual(sent[0].to,["info@pillarcbc.org"]);
