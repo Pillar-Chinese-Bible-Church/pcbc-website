@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { load, JSON_SCHEMA } from "js-yaml";
 import { checkSettings } from "./fields.mjs";
 import { bulletinFiles } from "../lib/bulletin-images.js";
-import { collections, sha, settings, records, digest, canonical } from "./release.mjs";
+import { collections, sha, settings, records, digest, canonical, describe } from "./release.mjs";
 
 const paths = {
   ...Object.fromEntries(settings.map(key => ["settings." + key, "src/_data/" + key + ".yml"])),
@@ -100,6 +100,17 @@ export function writeInput(dir, data, legacy = false) {
     // JSON is valid YAML and keeps ISO dates and numeric-looking copy as strings.
     writeFileSync(join(dir, path), canonical(dataValue) + "\n");
   }
+}
+
+export function rendererFingerprint(dir) {
+  return digest(canonical({
+    inputs: Object.fromEntries(Object.entries(describe(dir)).filter(([path]) =>
+      !path.startsWith("content/") && !path.endsWith(".yml") && !path.startsWith("src/images/"))),
+    versions: { node: process.version, arch: process.arch, platform: process.platform },
+    lock: digest(readFileSync(new URL("package-lock.json", root))),
+    google: Object.fromEntries(["workspace.mjs", "prepare.mjs", "posters.mjs", "release.mjs", "fields.mjs", "../.pages.yml"].map(name =>
+      [name, digest(readFileSync(new URL(name, import.meta.url)))])),
+  }));
 }
 
 export function withRenderer(data, action) {

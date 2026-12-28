@@ -11,6 +11,7 @@ import { googleStore } from "./release-store.mjs";
 import { serve } from "./server.mjs";
 import { candidate,expire,historical,hydrate,image,keys,mediaIndex,readPublished,Rejection,requireInput,uuid } from "./direct-content.mjs";
 import { render,retain,reviewPaths } from "./direct-render.mjs";
+import { previewProof,savePreview,reusePreview,discardPreview,sweepPreviews,sameWindow } from "./preview-cache.mjs";
 export { verifySeed } from "./direct-content.mjs";
 
 const input=["baseReleaseId","collection","key","row","media"];
@@ -54,6 +55,15 @@ export function publisher({env=process.env,store=googleStore(),clock=Date.now,bu
   assert(["portal","history","expire","rebuild"].includes(mode));
   const key=env.RECAPTCHA_SITE_KEY;
   async function execute(action,request){
+    try{
+      const result=await reconcile(action,request);
+      if(action==="publish")await discardPreview(store,request);
+      return result;
+    }finally{
+      if(action==="expire")await sweepPreviews(store,clock());
+    }
+  }
+  async function reconcile(action,request){
     try{return await attempt(action,request);}
     catch(error){
       // A winning request can commit between our first receipt lookup and
@@ -62,6 +72,10 @@ export function publisher({env=process.env,store=googleStore(),clock=Date.now,bu
       if(action==="publish" && typeof request.approvalId==="string" && uuid.test(request.approvalId)){
         const done=await receipt(store,request.approvalId,digest(canonical(request)));
         if(done)return done;
+        if(error instanceof Rejection && (["stale","buildChanged","previewChanged"].includes(error.message) ||
+          (error.message==="record" && request.collection==="events" && typeof request.row?.end==="string" &&
+            Date.parse(request.row.end)<=clock())))
+          await discardPreview(store,request);
       }
       if(error instanceof LeaseConflict)throw new Rejection(409,"writerBusy");
       throw error;
@@ -97,7 +111,11 @@ export function publisher({env=process.env,store=googleStore(),clock=Date.now,bu
     if(action==="render")requireInput(paths.includes(request.path),404,"path");
     const dir=await mkdtemp(join(tmpdir(),"pcbc-direct-"));
     try{
-      const {manifest,html,pages}=await renderer(data,dir,now,key,request.path,action==="preview"?paths:undefined);
+      const context={store,request,pointer,build,data,dir,key,now};
+      const cached=publish ? await reusePreview(context) : undefined;
+      if(publish)console.log(JSON.stringify({previewCache:{hits:cached?1:0,misses:cached?0:1}}));
+      const {manifest,html,pages}=cached??await renderer(data,dir,now,key,request.path,
+        action==="preview"?paths:undefined,Date.parse(pointer.updateTime));
       const sourceSha=data.content.sourceSha;
       assert.equal(manifest.sourceSha,sourceSha);
       assert.equal(manifest.contentRevision,data.contentRevision);
@@ -105,9 +123,12 @@ export function publisher({env=process.env,store=googleStore(),clock=Date.now,bu
         assert.equal(sourceSha,current);
         assert.equal(manifest.contentRevision,view.summary.contentRevision);
       }
-      const previewDigest=digest(canonical([baseReleaseId,build,manifest.releaseId]));
+      const previewDigest=previewProof(baseReleaseId,build,manifest);
       if(request.previewDigest!==undefined)requireInput(request.previewDigest===previewDigest,409,"previewChanged");
-      if(action==="preview")return {baseReleaseId,previewDigest,sourceSha,build,pages};
+      if(action==="preview"){
+        await savePreview(context,manifest);
+        return {baseReleaseId,previewDigest,sourceSha,build,pages};
+      }
       if(action==="render")return {baseReleaseId,previewDigest,sourceSha,html};
       const next=await retention(store,baseReleaseId,dir,manifest,key);
       assert.equal(next.sourceSha,sourceSha);
@@ -120,6 +141,7 @@ export function publisher({env=process.env,store=googleStore(),clock=Date.now,bu
       if(rebuild&&!view.bootstrap&&next.releaseId===baseReleaseId&&pointer.fields.websiteBuild?.stringValue===build)
         return {...result,unchanged:true};
       return await store.exclusive(next.releaseId,async lease=>{
+        if(publish)requireInput(sameWindow(data,now,clock()),409,"previewChanged");
         // Render concurrently, but serialize *all* uploads with activation
         // and retirement. Reject a loser before its first object creation.
         const latest=await store.active();
@@ -136,6 +158,7 @@ export function publisher({env=process.env,store=googleStore(),clock=Date.now,bu
         }
         if(publish)create.push(["websiteApprovals/"+approvalId,{requestHash,result}]);
         await store.stage(next,join(dir,"output"),lease);
+        if(publish)requireInput(sameWindow(data,now,clock()),409,"previewChanged");
         try{
           await store.activate(pointer,next,canonical(data.content),{build,create,lease});
         }catch(error){
