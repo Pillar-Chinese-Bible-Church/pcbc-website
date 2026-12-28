@@ -5,6 +5,27 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/"google"))
 import deploy as d
 
+class Registry(unittest.TestCase):
+    @patch("deploy.tag_request")
+    def test_replace_existing_tag_and_verify_without_deletion(self, request):
+        digest = "sha256:" + "a" * 64
+        request.side_effect=[d.HTTPError("",409,"exists",{},None),{},{"version":"registry/versions/"+digest}]
+        d.tag(d.DELIVERY,d.REGISTRY+"phase7-form@"+digest,"incoming")
+        self.assertEqual([c.args[0] for c in request.call_args_list],["POST","PATCH","GET"])
+        self.assertTrue(request.call_args_list[1].args[1].endswith("/phase7-form/tags/pcbc-incoming?updateMask=version"))
+
+    @patch("deploy.tag_request")
+    def test_bad_tag_readback_or_wrong_package_stops(self, request):
+        image = d.REGISTRY+"phase7-site@sha256:"+"b"*64
+        with self.assertRaises(RuntimeError):
+            d.tag(d.DELIVERY,image,"rollback")
+        request.assert_not_called()
+        request.side_effect=[{},{"version":"wrong"}]
+        with self.assertRaises(RuntimeError):
+            d.tag(d.READER,image,"live")
+        self.assertTrue(request.call_args_list[0].args[1].endswith("/phase7-site/tags?tagId=pcbc-production-live"))
+
+
 class Deployment(unittest.TestCase):
     def setUp(self):
         for key in ("current","guard","describe","cloud","marker","verify","update","tag","run"):
@@ -13,6 +34,7 @@ class Deployment(unittest.TestCase):
             self.addCleanup(stub.stop)
         self.old = {n:dict(image="old",config="unchanged",generation=2,previous=None) for n in d.TARGETS}
         self.images = dict.fromkeys(d.TARGETS,"next")
+        self.run.return_value="release refs/heads/live"
         self.current.side_effect=lambda name:self.old[name]
         self.update.return_value=dict(image="next",config="unchanged")
 
@@ -45,6 +67,11 @@ class Deployment(unittest.TestCase):
         self.marker.side_effect=RuntimeError("stale")
         with self.assertRaisesRegex(RuntimeError,"stale"):
             d.copy_once("release","build")
+        self.cloud.assert_not_called()
+
+    def test_never_copy_a_superseded_live_revision(self):
+        with self.assertRaisesRegex(RuntimeError,"Live moved"):
+            d.copy_once("obsolete","build")
         self.cloud.assert_not_called()
 
     def test_only_one_copy_and_no_mail(self):
