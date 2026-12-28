@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtemp,rm } from "node:fs/promises";
-import { join } from "node:path";
-import { tmpdir } from "node:os";
+import { processCandidate } from "./direct-activation.mjs";
 import { canonical,digest,id,sha } from "./release.mjs";
 import { eventRetention } from "../lib/events.js";
 import { editorial } from "./workspace.mjs";
@@ -11,9 +9,9 @@ import { productionConfig } from "./canonical.mjs";
 import { LeaseConflict } from "./writer-lease.mjs";
 import { googleStore } from "./release-store.mjs";
 import { serve } from "./server.mjs";
-import { candidate,expire,historical,hydrate,image,keys,mediaIndex,readPublished,Rejection,requireInput,uuid } from "./direct-content.mjs";
-import { render,retain,reviewPaths } from "./direct-render.mjs";
-import { previewProof,savePreview,reusePreview,discardPreview,sweepPreviews,sameWindow } from "./preview-cache.mjs";
+import { historical,image,keys,readPublished,Rejection,requireInput,uuid } from "./direct-content.mjs";
+import { render,retain } from "./direct-render.mjs";
+import { discardPreview,sweepPreviews } from "./preview-cache.mjs";
 
 const input=["baseReleaseId","collection","key","row","media"];
 const bodyLimit=24*1024*1024;
@@ -98,7 +96,7 @@ export function publisher({env=process.env,store=googleStore(),clock=Date.now,bu
     }else keys(request,[]);
     const pointer=await store.active();
     const view=await readPublished(store,pointer);
-    const {releaseId:baseReleaseId,sourceSha:current}=view.summary;
+    const {releaseId:baseReleaseId}=view.summary;
     if(!rebuild){
       requireInput(pointer.fields.websiteBuild?.stringValue===build,409,"buildChanged");
       if(!expireOnly)requireInput(request.baseReleaseId===baseReleaseId,409,"stale");
@@ -108,76 +106,7 @@ export function publisher({env=process.env,store=googleStore(),clock=Date.now,bu
     // release retention still run in the outer handlers.
     if(expireOnly && !eventRetention(view.content.events.items,clock()).expired.length)
       return {...view.summary,unchanged:true};
-    const original=await hydrate(store,view);
-    const now=clock();
-    const data=rebuild?original:expireOnly?expire(original,baseReleaseId,now,build):candidate(original,request,now,build);
-    if(!data)return {...view.summary,unchanged:true};
-    const paths=preview ? reviewPaths(request) : undefined;
-    if(action==="render")requireInput(paths.includes(request.path),404,"path");
-    const dir=await mkdtemp(join(tmpdir(),"pcbc-direct-"));
-    try{
-      const context={store,request,pointer,build,data,dir,key,now};
-      const cached=publish ? await reusePreview(context) : undefined;
-      if(publish)console.log(JSON.stringify({previewCache:{hits:cached?1:0,misses:cached?0:1}}));
-      const {manifest,html,pages}=cached??await renderer(data,dir,now,key,request.path,
-        action==="preview"?paths:undefined,Date.parse(pointer.updateTime));
-      const sourceSha=data.content.sourceSha;
-      assert.equal(manifest.sourceSha,sourceSha);
-      assert.equal(manifest.contentRevision,data.contentRevision);
-      if(rebuild){
-        assert.equal(sourceSha,current);
-        assert.equal(manifest.contentRevision,view.summary.contentRevision);
-      }
-      const previewDigest=previewProof(baseReleaseId,build,manifest);
-      if(request.previewDigest!==undefined)requireInput(request.previewDigest===previewDigest,409,"previewChanged");
-      if(action==="preview"){
-        await savePreview(context,manifest);
-        return {baseReleaseId,previewDigest,sourceSha,build,pages};
-      }
-      if(action==="render")return {baseReleaseId,previewDigest,sourceSha,html};
-      const next=await retention(store,baseReleaseId,dir,manifest,key);
-      assert.equal(next.sourceSha,sourceSha);
-      assert.equal(next.contentRevision,data.contentRevision);
-      const media=mediaIndex(data);
-      const create=[];
-      const result={sourceSha,releaseId:next.releaseId,contentRevision:data.contentRevision,
-        previousSha:rebuild?view.summary.previousSha:current,
-        approvalId:rebuild?view.summary.approvalId:approvalId??null,expiredAt:rebuild?view.summary.expiredAt:expireOnly?now:null};
-      if(rebuild&&next.releaseId===baseReleaseId&&pointer.fields.websiteBuild?.stringValue===build)
-        return {...result,unchanged:true};
-      return await store.exclusive(next.releaseId,async lease=>{
-        // A complete staged release without its activation history blocks
-        // retention. Ensure the whole remaining write interval fits before
-        // creating any media or staging record, never reject time after upload.
-        if(publish){
-          requireInput(sameWindow(data,now,clock()),409,"previewChanged");
-          requireInput(sameWindow(data,now,lease.writeUntil),409,"writerBusy");
-        }
-        // Render concurrently, but serialize *all* uploads with activation
-        // and retirement. Reject a loser before its first object creation.
-        const latest=await store.active();
-        requireInput(latest?.updateTime===pointer.updateTime &&
-          canonical(latest.fields)===canonical(pointer.fields),409,"stale");
-        if(!rebuild){
-          for(const [name,hash] of Object.entries(media)){
-            if(view.media[name]!==hash){
-              lease.check();
-              await store.create("publisher-media/"+hash,data.media[name]);
-            }
-          }
-          create.push(["websiteRevisions/"+sourceSha,{...result,media,contentVersion:2}]);
-        }
-        if(publish)create.push(["websiteApprovals/"+approvalId,{requestHash,result}]);
-        await store.stage(next,join(dir,"output"),lease);
-        try{
-          await store.activate(pointer,next,canonical(editorial(data.content)),{build,create,lease});
-        }catch(error){
-          requireInput((await store.active())?.updateTime===pointer.updateTime,409,"stale");
-          throw error;
-        }
-        return result;
-      });
-    }finally{await rm(dir,{recursive:true,force:true});}
+    return processCandidate({action,request,requestHash,pointer,view,store,clock,build,key,renderer,retention});
   }
 
   async function retire(){

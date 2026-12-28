@@ -1,5 +1,5 @@
 """Production website release on a serialized main push. Never invokes mail."""
-import hashlib
+import importlib.util
 from http.client import HTTPSConnection
 import json
 import os
@@ -8,43 +8,18 @@ import re
 import subprocess
 import sys
 import time
-from urllib.request import Request, urlopen
-from urllib.error import HTTPError
 
-PROJECT = "pcbc-production"
-REGION = "us-west1"
-REGISTRY = REGION + "-docker.pkg.dev/" + PROJECT + "/website/"
-APEX = "https://pillarcbc.org"
-GOOGLE = "https://pcbc-web-live-562809889891.web.app"
-FORM = "https://pcbc-website-form-562809889891.us-west1.run.app/api/contact"
-DIGEST = r"sha256:[a-f0-9]{64}"
-# Reuse just the four private, reviewed retention modules from the protected
-# original mirror. No infra checkout credentials and no private source in Git.
-RETENTION = REGISTRY + "website-mirror@sha256:225a87c02e6af562eea4f7357f9ee446052f53965976c5350318147e8d84bd53"
-FILES = {
-    "cleanup.py": "9ddc29dd51a7aca352c31aa0b56de9f6131b14e3ee36cfa5eda1b7268643453d",
-    "plan.py": "794bf47894d006d9686b96ed8032724962b13a9b2acabe4e87449f4a78044df7",
-    "test_cleanup.py": "89021bc58cd0d0bd0f63bacc0c2e75226efa807b79c4490e6570121ae8426671",
-    "test_plan.py": "2960db89074580c098aa6544f8e0338e69f5910270cbd1a2e490ae2e28e22f3e",
-}
-READER, DELIVERY, JOB = "pcbc-website-live", "pcbc-website-form", "website-mirror"
-PRIVATE = {"pcbc-website-publisher": "portal", "pcbc-website-history": "history",
-           "pcbc-website-expiry": "expire", JOB: "rebuild"}
-TARGETS = {
-    READER: ("phase7-site", "canonical-active", "run-website", "canonical-active.mjs"),
-    DELIVERY: ("phase7-form", "delivery", "run-website-form", "delivery.mjs"),
-    **{name: ("website-mirror", "direct", "run-website" if mode == "history" else "run-publisher",
-              "direct.mjs") for name, mode in PRIVATE.items()},
-}
+# python3 -I deliberately excludes the checkout from module search. Load just
+# this adjacent package without making the working directory importable.
+spec = importlib.util.spec_from_file_location(
+    "website_release", Path(__file__).resolve().parent / "website_release" / "__init__.py")
+package = importlib.util.module_from_spec(spec)
+sys.modules[spec.name] = package
+spec.loader.exec_module(package)
 
-
-def require(ok, why):
-    if not ok:
-        raise RuntimeError(why)
-
-
-def run(*args):
-    return subprocess.check_output(args, text=True, timeout=600).strip()
+from website_release import JOB, PRIVATE, PROJECT, READER, REGION, TARGETS, require, run
+from website_release.registry import build_all, tag
+from website_release.verification import client_hash, proof, state, verify
 
 
 def cloud(*args):
@@ -61,117 +36,8 @@ def describe(name):
     return json.loads(cloud("run", kind, "describe", name, "--region=" + REGION, "--format=json"))
 
 
-def state(name, resource):
-    package, _, account, _ = TARGETS[name]
-    if name in PRIVATE and name != JOB:
-        annotations = resource["metadata"].get("annotations", {})
-        require(annotations.get("run.googleapis.com/invoker-iam-disabled", "false") == "false" and
-                resource.get("invokerIamDisabled", False) is False, "Private invoker IAM disabled")
-    status = resource["status"]
-    spec = resource["spec"]["template"]["spec"]
-    if name == JOB:
-        spec = spec["template"]["spec"]
-        last = status.get("latestCreatedExecution")
-        require(not last or last.get("completionTimestamp") or
-                last.get("completionStatus") in ["EXECUTION_SUCCEEDED","EXECUTION_FAILED","EXECUTION_CANCELLED"],
-                "Mirror busy")
-    else:
-        ready = status["latestReadyRevisionName"]
-        traffic = status["traffic"]
-        require(ready == status["latestCreatedRevisionName"] and len(traffic) == 1 and
-                traffic[0]["revisionName"] == ready and traffic[0]["percent"] == 100,
-                "Service unready or split traffic")
-    require(any(c["type"] == "Ready" and c["status"] == "True" for c in status["conditions"]), "Not ready")
-    require(spec["serviceAccountName"] == account + "@" + PROJECT + ".iam.gserviceaccount.com", "Wrong identity")
-    container, = spec["containers"]
-    require(not container.get("command") and not container.get("args"), "Unexpected overrides")
-    image = container.pop("image")
-    prefix = REGISTRY + package + "@"
-    require(image.startswith(prefix) and re.fullmatch(DIGEST, image[len(prefix):]), "Unexpected runtime image")
-    env = {v["name"]: v for v in container["env"]}
-    require(env["CONTACT_MODE"]["value"] == "production" and env["WEBSITE_ORIGIN"]["value"] == APEX,
-            "Wrong website origin or mode")
-    previous = None
-    if name in PRIVATE:
-        require(env["PUBLISHER_MODE"]["value"] == PRIVATE[name], "Unexpected publisher mode")
-        require(env.pop("MIRROR_BUILD")["value"] == image.split("@")[1], "Mirror build mismatch")
-    if name == READER:
-        previous = env.pop("PREVIOUS_CONTACT_SHA", {}).get("value")
-    container["env"] = env
-    return dict(image=image, previous=previous, generation=resource["metadata"]["generation"],
-                config=hashlib.sha256(json.dumps(spec, sort_keys=True).encode()).hexdigest())
-
-
 def current(name):
     return state(name, describe(name))
-
-
-def tag_request(method, path, payload=None):
-    url = "https://artifactregistry.googleapis.com/v1/" + path
-    headers = {"Authorization":"Bearer " + os.environ["CLOUDSDK_AUTH_ACCESS_TOKEN"],
-               "Content-Type":"application/json"}
-    req = Request(url, method=method, headers=headers, data=json.dumps(payload).encode() if payload else None)
-    with urlopen(req, timeout=30) as response:
-        return json.load(response)
-
-
-def tag(name, image, suffix):
-    # Keep each existing protection in place. The CLI replaces tags by deleting
-    # and recreating them, which requires unnecessary deletion rights.
-    package = TARGETS[name][0]
-    prefix = REGISTRY + package + "@"
-    require(image.startswith(prefix) and re.fullmatch(DIGEST, image[len(prefix):]), "Invalid tag destination")
-    require(suffix in ("retention-source","incoming","live","rollback"), "Invalid tag")
-    label = ("pcbc-production-" if name == READER else "pcbc-") + suffix
-    parent = f"projects/{PROJECT}/locations/{REGION}/repositories/website/packages/{package}"
-    tags = parent + "/tags"
-    path = tags + "/" + label
-    version = parent + "/versions/" + image[len(prefix):]
-    try:
-        tag_request("POST", tags + "?tagId=" + label, {"version":version})
-    except HTTPError as error:
-        if error.code != 409:
-            raise
-        tag_request("PATCH", path + "?updateMask=version", {"version":version})
-    require(tag_request("GET", path)["version"].endswith("/versions/" + image[len(prefix):]),
-            "Artifact Registry tag verification failed")
-
-
-def build_all(fingerprint, target):
-    subprocess.run(["docker", "login", "-u", "oauth2accesstoken", "--password-stdin", REGION+"-docker.pkg.dev"],
-                   input=os.environ["CLOUDSDK_AUTH_ACCESS_TOKEN"], text=True, check=True)
-    tag(JOB, RETENTION, "retention-source")
-    Path("retention").mkdir()
-    cid = run("docker", "create", RETENTION)
-    try:
-        for name, sha in FILES.items():
-            path = Path("retention") / name
-            run("docker", "cp", cid + ":/app/retention/" + name, str(path))
-            require(not path.is_symlink() and hashlib.sha256(path.read_bytes()).hexdigest() == sha,
-                    "Unreviewed retention file")
-    finally:
-        run("docker", "rm", cid)
-    with open("google/deployed-source.sha256", "x") as out:
-        print(fingerprint, file=out)
-    images, built = {}, {}
-    for name, (package, stage, _, module) in TARGETS.items():
-        if package in built:
-            images[name] = built[package]
-            continue
-        print("Building", name, flush=True)
-        repo = REGISTRY + package
-        image = repo + ":main-" + target + "-" + os.environ["GITHUB_RUN_ID"] + "-" + os.environ["GITHUB_RUN_ATTEMPT"]
-        subprocess.run(["docker", "build", "-f", "Dockerfile.google", "--target", stage, "-t", image, "."], check=True)
-        check = "await import('./google/" + module + "');"
-        if name in PRIVATE:
-            check += "if((await import('./google/packaged.mjs')).packaged!==" + json.dumps(fingerprint) + ")process.exit(1)"
-        run("docker", "run", "--rm", "--network=none", "--entrypoint=node", image, "--input-type=module", "-e", check)
-        pushed = run("docker", "push", image)
-        digest, = re.findall(r"digest: (" + DIGEST + r")", pushed)
-        images[name] = repo + "@" + digest
-        built[package] = images[name]
-        tag(name, images[name], "incoming")
-    return images
 
 
 def update(name, image, previous):
@@ -216,72 +82,6 @@ def restore(record, staged=None):
         require(proof() == record["proof"], "Active release changed, hold rollback")
         update(name, before["image"], before["previous"])
         tag(name, before["image"], "live")
-
-
-def get(url, origin=None):
-    headers = {"Cache-Control": "no-cache", "User-Agent": "PCBC-public-mirror/1.0"}
-    if origin:
-        headers["Origin"] = origin
-    with urlopen(Request(url, headers=headers), timeout=20) as response:
-        require(response.geturl() == url and response.status == 200 and "no-store" in response.headers["Cache-Control"],
-                "Unexpected response")
-        return json.loads(response.read(2049)), response.headers
-
-
-def marker(host):
-    body, headers = get(host+"/assets/release.json?check="+str(time.time_ns()))
-    require(body.get("version") == 1 and body.get("branch") == "live" and
-            re.fullmatch("[0-9a-f]{40}", body.get("revision", "")), "Stale marker at "+host)
-    release, build = headers["X-PCBC-Release"], headers["X-PCBC-Build"]
-    require(all(re.fullmatch("[0-9a-f]{64}", value or "") for value in (release, build)), "Google proof missing")
-    return dict(revision=body["revision"], release=release, build=build)
-
-
-def proof():
-    active = marker(APEX)
-    require(marker(GOOGLE) == active, "Google origin and public apex disagree")
-    return active
-
-
-def client_hash():
-    url = APEX + "/assets/contact.js"
-    with urlopen(url, timeout=20) as page:
-        data = page.read(262145)
-        require(page.status == 200 and page.geturl() == url and len(data) < 262145 and b"grecaptcha" in data
-                and "no-store" in page.headers.get("Cache-Control", ""), "Invalid production form client")
-        return hashlib.sha256(data).hexdigest()
-
-
-def verify_private():
-    # No token, redirect following, writes or response body inspection.
-    for name in PRIVATE:
-        if name == JOB:
-            continue
-        conn = HTTPSConnection(f"{name}-562809889891.{REGION}.run.app", timeout=15)
-        try:
-            conn.request("GET", "/v1/active")
-            response = conn.getresponse()
-            require(response.status in (401, 403), "Private invoker check failed for " + name)
-        finally:
-            conn.close()
-
-
-def verify(target, fingerprint=None):
-    verify_private()
-    active = proof()
-    require(active["revision"] == target, "Editorial revision changed during deployment")
-    if fingerprint:
-        require(active["build"] == fingerprint, "Wrong active build")
-    form, headers = get(FORM, APEX)
-    require(form["code"] == "ready" and form["mode"] == "production" and
-            headers["Access-Control-Allow-Origin"] == APEX, "Form readiness failed")
-    for lang in ("", "en/", "zh-hant/"):
-        url = GOOGLE + "/" + lang + "contact/"
-        with urlopen(url, timeout=20) as page:
-            require(page.status == 200 and page.geturl() == url and "noindex" in page.headers["X-Robots-Tag"] and
-                    page.headers["X-PCBC-Release"] == active["release"] and
-                    ('data-recaptcha-site-key="'+form["siteKey"]+'"').encode() in page.read(), "Contact mismatch")
-    print("Verified Google release", active["release"], target, flush=True)
 
 
 def wait_for(check):

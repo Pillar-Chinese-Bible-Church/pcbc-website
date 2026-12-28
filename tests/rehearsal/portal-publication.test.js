@@ -1,12 +1,11 @@
-import { assertLessonUpdate, lessonScope } from "../lib/lesson-publication.js";
+import { assertLessonUpdate, lessonScope } from "../../lib/lesson-publication.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { publicationInput, assertPublicationProvenance, assertPublicationDiff } from "../lib/portal-publication.js";
-import { planPublication } from "./fixtures/legacy-publication.mjs";
-import deployment from "../src/_data/deployment.js";
+import { publicationInput, assertPublicationProvenance, assertPublicationDiff } from "../../lib/portal-publication.js";
+import { planPublication } from "../fixtures/legacy-publication.mjs";
 
-const contract = JSON.parse(readFileSync(new URL("../schemas/portal-publishing.json", import.meta.url), "utf8"));
+const contract = JSON.parse(readFileSync(new URL("../../schemas/portal-publishing.json", import.meta.url), "utf8"));
 const repository = "Pillar-Chinese-Bible-Church/pcbc-website";
 const id = "123e4567-e89b-42d3-a456-426614174000";
 const p = { id, kind: "event", base: "a".repeat(40), head: "b".repeat(40), target: "c".repeat(40), pr: 12 };
@@ -30,7 +29,7 @@ test("only the real authenticated portal bot can request an enabled publication 
     { sender: { ...contract.actor, type: "User" } }, { repository: { full_name: "other/repo" } },
     { client_payload: { ...p, kind: "__proto__" } },
     { client_payload: { ...p, target: "main" } }, { client_payload: { ...p, actor: contract.actor } },
-    { client_payload: { ...p, id: "../../bad" } }]) {
+    { client_payload: { ...p, id: "../../../bad" } }]) {
     assert.throws(() => publicationInput({ ...event, ...change }, contract, repository));
   }
 });
@@ -93,21 +92,6 @@ test("a queued release rechecks live; already-included targets are idempotent an
     assert.deepEqual(await planPublication(p, request), { alreadyLive: true });
   } finally { if (old === undefined) delete process.env.GITHUB_REPOSITORY; else process.env.GITHUB_REPOSITORY = old; }
 });
-test("the public release marker uses build-provided revision and branch, never preview success", () => {
-  const oldSha = process.env.CF_PAGES_COMMIT_SHA, oldBranch = process.env.CF_PAGES_BRANCH;
-  try {
-    process.env.CF_PAGES_COMMIT_SHA = p.target; process.env.CF_PAGES_BRANCH = "live";
-    assert.deepEqual(deployment().release, { version: 1, revision: p.target, branch: "live" });
-    process.env.CF_PAGES_BRANCH = "main";
-    assert.equal(deployment().release.branch, "main");
-    process.env.CF_PAGES_COMMIT_SHA = "invalid";
-    assert.equal(deployment().release.revision, null);
-  } finally {
-    for (const [key, value] of [["CF_PAGES_COMMIT_SHA", oldSha], ["CF_PAGES_BRANCH", oldBranch]]) {
-      if (value === undefined) delete process.env[key]; else process.env[key] = value;
-    }
-  }
-});
 test("a sermon change can add 31 bulletin JPEGs but cannot change old files or event assets", () => {
   const sermon = { ...p, kind: "sermon" };
   const collection = { filename: "content/sermons.yml", status: "modified" };
@@ -160,7 +144,7 @@ test("lesson publication allows one published append or in-place edit, preservin
   }
 });
 
-import { checkLessonTrees } from "../scripts/check-lesson-trees.mjs";
+import { checkLessonTrees } from "../../scripts/check-lesson-trees.mjs";
 test("lesson validation reads regular files at the approved revisions only", () => {
   const item = { id: "l-a", title: { zh: "诗篇", en: "Psalms" }, speaker: { zh: "林", en: "Lin" },
     date: "2026-12-15", recording: "ready", youtube_id: "DEMO_L184xx", published: true };

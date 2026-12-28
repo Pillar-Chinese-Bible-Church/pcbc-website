@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import {execFileSync} from "node:child_process";
 import {appendFileSync,realpathSync} from "node:fs";
-import {buildFingerprint,mutable} from "./mirror-source.mjs";
+import {buildFingerprint,mutable} from "./source-inventory.mjs";
 import {committedSource,activeBuild} from "./check-source.mjs";
 import {sha} from "./release.mjs";
 

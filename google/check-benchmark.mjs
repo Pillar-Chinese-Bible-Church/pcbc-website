@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { benchmark } from "./benchmark.mjs";
-import { candidate } from "./contact.mjs";
+import { candidate } from "./capture.mjs";
 import { digest, marker } from "./release.mjs";
 import { sundayWindow } from "../lib/sermon-calendar.js";
 

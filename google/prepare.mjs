@@ -4,11 +4,12 @@ import { execFileSync } from "node:child_process";
 import { join, resolve, dirname } from "node:path";
 import { existsSync, mkdirSync, readFileSync, cpSync, writeFileSync, renameSync, mkdtempSync, rmSync } from "node:fs";
 import { describe, digest, changes, verifyManifest, canonical, id, marker } from "./release.mjs";
+import { contactFingerprint } from "./contact-render.mjs";
 import { publicPosters } from "./posters.mjs";
 import { rendererFingerprint, withRenderer, writeInput, readInput, importTree, reverseExport } from "./workspace.mjs";
 
 const { values: args, positionals } = parseArgs({ allowPositionals: true,
-  options: { "git-settings": { type: "boolean" }, "retain-posters": { type: "string", multiple: true }, ...Object.fromEntries(["out", "source", "input", "compare", "renderer", "at","calendar-at"].map(key => [key, { type: "string" }])) } });
+  options: { "git-settings": { type: "boolean" }, "retain-posters": { type: "string", multiple: true }, ...Object.fromEntries(["contact-mode", "contact-key", "out", "source", "input", "compare", "renderer", "at","calendar-at"].map(key => [key, { type: "string" }])) } });
 const [command] = positionals;
 assert.ok(positionals.length === 1 && ["import","render","export","verify"].includes(command),
   "Use import --source SHA, render/export/verify --input directory. Optional --out new-directory, --compare directory");
@@ -33,12 +34,16 @@ function stage(action) {
 
 function render(data, out, posters) {
   return withRenderer(data, dir => {
-    const rendererDigest = args.renderer || rendererFingerprint(dir);
+    const mode = args["contact-mode"], key = args["contact-key"];
+    const renderer = args.renderer || rendererFingerprint(dir);
+    assert.match(renderer, id);
+    const rendererDigest = mode === undefined && key === undefined ? renderer : contactFingerprint(renderer, mode, key);
     assert.match(rendererDigest, id);
     const options = { cwd: dir, stdio: ["ignore", "ignore", "inherit"], env: {
       PATH: process.env.PATH, CF_PAGES_BRANCH: "live", CF_PAGES_COMMIT_SHA: data.content.sourceSha,
       NODE_ENV: "production", TZ: "UTC", PCBC_RENDER_TIME: String(now),
       PCBC_CALENDAR_STAMP: String(calendarAt),
+      ...(mode && {PCBC_CONTACT_MODE: mode, PCBC_CONTACT_KEY: key}),
     } };
     execFileSync(process.execPath, ["scripts/validate-content.mjs"], options);
     execFileSync(process.execPath, ["scripts/build.mjs"], options);

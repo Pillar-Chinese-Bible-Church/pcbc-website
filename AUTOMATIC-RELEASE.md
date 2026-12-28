@@ -5,15 +5,17 @@ A checked pull request merged to main starts **Release website code**. GitHub bu
 | Change | Result |
 |---|---|
 | Code, templates, styles, static YAML or referenced static artwork | Validate the contract, offline tests, both local site variants and browser flows. Build and verify three images, stage the workloads and re-render the active Firestore content. |
-| Tests, workflows or root documentation only | If the active reader reports the expected code fingerprint, skip deployment. If an earlier code release was missed, rebuild the current tree. |
+| Tests, workflows, root Markdown or direct children matching `google/*.md` only | If the active reader reports the expected code fingerprint, skip deployment. If an earlier code release was missed, rebuild the current tree. |
 | Editorial collections under `content/` or reserved event and bulletin media | No editorial publication from Git. A mixed change that also alters the code fingerprint stops. Keep fixtures separate from release changes. |
 | Shared schemas | Stop and coordinate compatibility with the Portal under the [event contract](EVENT-CONTRACT.md). |
 
 ## Before merging
 
-Keep the required `check` status, independent review, protected `production-release` environment and `WEBSITE_DIRECT_RELEASE=enabled`. Confirm the GitHub workflow is active and no other release or conflicting approval is underway. Record the current release, build and editorial revision. Use the [static file map](README.md#static-content-in-git) for routine copy and images. Inspect the [source inventory](google/mirror-source.mjs) when editing nested documentation. The planner can classify it as a build.
+Keep the required `check` status, independent review, protected `production-release` environment and `WEBSITE_DIRECT_RELEASE=enabled`. Confirm the GitHub workflow is active and no other release or conflicting approval is underway. Record the current release, build and editorial revision. Use the [static file map](README.md#static-content-in-git) for routine copy and images. Inspect the [source inventory](google/source-inventory.mjs) when editing nested documentation. Deeper Markdown paths still count as build inputs. The Docker build excludes the same top-level Google documentation.
 
 The one-time migration is complete. Do not restore the retired publishing workflows or bootstrap the live database from Git. Preserve the historical seed, original media, exact approval history and subscriber decisions.
+
+The required production suite runs `npm run check:contract`, `python3 -I -B tests/test_website_deploy.py`, `npm run check` and `npm run test:browser`. Run `npm run test:rehearsal` separately for historical Pages, mirror, comparison and Portal PR fixtures. Keep the mirror adapters out of the direct image.
 
 ## Ordinary deployments
 
@@ -24,6 +26,10 @@ The deployer reads the **current** production marker and contact JS, pins the de
 A new reader accepts only the current and immediately preceding approved form scripts under the same production policy. The deployment verifies the old content before executing the job. Only the fully staged release can replace the original pointer, with a Firestore update-time condition. A concurrent Portal publish can invalidate the job. After execution the apex and the production alias must agree on the original editorial revision, new build fingerprint and release ID. No mail operation is part of a code deployment.
 
 ## Recovery
+
+Open **Actions → Release website code** for the main commit. Validation or deployment failure produces a **Website release needs attention** annotation and run summary, even if restoration succeeded. The summary has no credentials and sends no external notification. Review the original failed step first. Check cancelled runs separately. A disabled release gate or an intentional planner skip does not report a deployment failure.
+
+A rejected launch or a confirmed failed or cancelled execution can restore the old images only while the recorded proof, exact execution and staged workloads still match and the desired build is absent. Ambiguous submissions, changed generations or a changed pointer require operator inspection.
 
 Before execution, a staging failure attempts to restore the previous images only if the same active proof and expected settings still hold. If current state is unclear, stop and inspect the exact pending release and traffic. A failure after requesting a rebuild can represent a successful activation followed by a failed check. Verify both markers, history, the active build, all deployment digests and retention status before retrying the latest main workflow.
 

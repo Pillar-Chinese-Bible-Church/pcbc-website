@@ -1,55 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { gzipSync } from "node:zlib";
+import { archive } from "../fixtures/source-archive.mjs";
 import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { baseline, checkSource, confirmLive, githubSource, readArchive, sourceInventory } from "../google/mirror-source.mjs";
-import { mirror } from "../google/mirror-input.mjs";
+import { baseline, confirmLive, githubSource } from "../../google/mirror-source.mjs";
+import { mirror } from "../../google/mirror-input.mjs";
 
 // No Git, browser, network, production file or credential dependency.
 const now="2026-12-27T03:14:49Z";
-function record(name,type,value) {
-  const bytes=Buffer.from(value);
-  const header=Buffer.alloc(512);
-  header.write(name);
-  header.write(bytes.length.toString(8).padStart(11,"0"),124);
-  header.fill(32,148,156);
-  header.write(type,156);
-  header.write("ustar\x0000",257);
-  const sum=header.reduce((s,v)=>s+v,0);
-  header.write(sum.toString(8).padStart(6,"0"),148);
-  return Buffer.concat([header,bytes,Buffer.alloc((512-bytes.length%512)%512)]);
-}
-function archive(entries,source=baseline) {
-  return gzipSync(Buffer.concat([
-    record("pax_global_header","g","52 comment="+source+"\n"),
-    ...entries.map(([name,type="0",bytes="sample"])=>record("pcbc-website-"+source+"/"+name,type,bytes)),
-    Buffer.alloc(1024),
-  ]));
-}
-test("public archive is data only, commit bound, with no duplicate, parent or link members",()=>{
-  const bytes=archive([["content/events.yml"],["src/_data/site.yml"]]);
-  assert.equal(readArchive(bytes,baseline).get("content/events.yml").toString(),"sample");
-  assert.throws(()=>readArchive(bytes,"f".repeat(40)),/commit mismatch/);
-  for (const entries of [[["a"],["a"]],[["../a"]],[["src/../a"]],[["abs","2"]],[["a","1"]],[["data","x"]]]) {
-    assert.throws(()=>readArchive(archive(entries),baseline));
-  }
-  assert.throws(()=>readArchive(bytes.subarray(0,-3),baseline));
-});
-
-test("the reviewed code inventory allows content changes but catches new templates, logos and executable files",()=>{
-  const files=new Map(["content/events.yml","content/sermons.yml","content/sunday-school.yml","src/images/bulletin-cover.jpg",
-    "src/images/event-poster.webp"].map(path=>[path,Buffer.from("fixture")]));
-  assert.deepEqual(sourceInventory(files),{});
-  for (const name of ["src/_data/photos.yml","src/images/new.jpg","src/assets/site.js","src/_data/site.js","src/_data/unknown.yml","src/images/church-logo-white.png",
-    "src/index.njk","src/images/logo-pillar.svg","lib/events.js","eleventy.config.js","package-lock.json",
-    "src/images/content.mjs","functions/api/contact.js","schemas/sermon-v1.schema.json"]) {
-    assert.equal(sourceInventory(new Map([[name,Buffer.from("fixture")]]))[name].length,64);
-  }
-  assert.throws(()=>checkSource(files),/Unreviewed public source drift/);
-});
-
 test("use only anonymous HTTPS GETs with no redirects and fail closed on stale, cached or incomplete inputs",async()=>{
   const marker={version:1,revision:baseline,branch:"live"};
   const reply=(data,cache="no-store")=>Response.json(data,{headers:{"Cache-Control":cache}});
@@ -61,7 +20,7 @@ test("use only anonymous HTTPS GETs with no redirects and fail closed on stale, 
     assert.equal(options.method??"GET","GET");
     if (url==="https://pillarcbc.pages.dev/assets/release.json") return reply(marker);
     assert.equal(url,"https://codeload.github.com/Pillar-Chinese-Bible-Church/pcbc-website/tar.gz/"+baseline);
-    return new Response(archive([["src/_data/extra.js","0","throw new Error('never executed')"]]));
+    return new Response(archive([["src/_data/extra.js","0","throw new Error('never executed')"]],baseline));
   };
   await confirmLive(baseline,request);
   await assert.rejects(githubSource(baseline,request),/Unreviewed public source drift/);
@@ -92,8 +51,8 @@ test("invalid arguments, occupied destinations and unverified releases create no
 
 test("previously issued covers survive at their immutable public URLs without restoring old dated pages",async t=>{
   const {mkdirSync,readFileSync,writeFileSync}=await import("node:fs");
-  const {canonical,digest,verifyManifest}=await import("../google/release.mjs");
-  const {retainBulletins}=await import("../google/mirror-input.mjs");
+  const {canonical,digest,verifyManifest}=await import("../../google/release.mjs");
+  const {retainBulletins}=await import("../../google/mirror-input.mjs");
   const dir=mkdtempSync(join(tmpdir(),"pcbc-archive-test-"));
   t.after(()=>rmSync(dir,{recursive:true,force:true}));
   mkdirSync(join(dir,"files/images"),{recursive:true});

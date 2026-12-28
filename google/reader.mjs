@@ -70,8 +70,8 @@ export function website(source, clock = Date.now, config=process.env) {
 // Bind every lookup for one page, including weekly aliases, to one release.
 export function websiteFromRelease(current,clock,config) {
   const direct=reviewDelivery(config);
-  const documentHeaders=config.RECAPTCHA_SITE_KEY ? reviewHeaders : originalHeaders;
-  const contactHeaders=direct ? deliveryPolicy(directEndpoint).documentHeaders : documentHeaders;
+  const documentHeaders=originalHeaders;
+  const contactHeaders=direct ? deliveryPolicy(directEndpoint).documentHeaders : reviewHeaders;
   return async request => {
     const url = new URL(request.url);
     const path = url.pathname;

@@ -3,11 +3,13 @@ import assert from "node:assert/strict";
 import { isIP } from "node:net";
 import { apex,inspect,publicRobots } from "./canonical.mjs";
 import { directEndpoint,deliveryPolicy } from "./review-headers.mjs";
+import { documentHeaders } from "../lib/security-headers.js";
 import { localSource } from "./storage.mjs";
 import { website,captions } from "./reader.mjs";
 import { serve } from "./server.mjs";
 
-const headers=deliveryPolicy(directEndpoint).documentHeaders;
+const headers=documentHeaders;
+const formHeaders=deliveryPolicy(directEndpoint).documentHeaders;
 const privateHeaders={...headers,"Cache-Control":"no-store","X-Robots-Tag":"noindex, nofollow"};
 const www="https://www.pillarcbc.org";
 const aliases=new Set(["https://pcbc-web-live-562809889891.web.app","https://pcbc-web-live-562809889891.firebaseapp.com"]);
@@ -70,7 +72,9 @@ export function canonicalHandler(resolve) {
         ...privateHeaders,...(snapshot.build?{"X-PCBC-Build":snapshot.build}:{}),"X-PCBC-Release":manifest.releaseId,"Content-Type":"application/json; charset=utf-8"}});
     }
     const response=await render(request);
-    for(const [name,value] of Object.entries(headers)) response.headers.set(name,value);
+    const policy = /^\/(?:en\/|zh-hant\/)?contact\/$/.test(path) ? formHeaders : headers;
+    for(const [name,value] of Object.entries(policy)) response.headers.set(name,value);
+    if(policy===headers)response.headers.delete("Content-Security-Policy-Report-Only");
     if(publicHost && response.status<400 && !/\/404(?:\.html)?$/.test(path))
       response.headers.delete("X-Robots-Tag");
     else response.headers.set("X-Robots-Tag","noindex, nofollow");

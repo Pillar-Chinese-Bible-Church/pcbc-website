@@ -1,8 +1,7 @@
 import { createHmac } from "node:crypto";
 import { isIP } from "node:net";
 import assert from "node:assert/strict";
-import { handleContact } from "../functions/api/contact.js";
-import { serve } from "./server.mjs";
+import { handleContact } from "./contact-message.mjs";
 
 // A compare-and-set loop works across Cloud Run instances. TTL is only garbage
 // collection. Use an isolated database and grant no website-content writes.
@@ -75,51 +74,15 @@ function counterStore(database, authorizedFetch) {
   };
 }
 
-const closed = () => Response.json({ code: "unavailable" }, { status: 503, headers: { "Cache-Control": "no-store" } });
-
 // Only an independently verified transport can supply a visitor identity.
-// Never read X-Forwarded-For or a client-provided Cloudflare header here.
-export function contact({ host, trustedAddress, reserve, send, siteKey, secret, apiKey, assessment }) {
+// Never read client-provided forwarding headers here.
+export function contact({ host, trustedAddress, reserve, send, apiKey, assessment }) {
   assert.ok(host && trustedAddress && reserve && send);
-  const env = { CONTACT_FORM_ENABLED: "true", CONTACT_ALLOWED_HOSTNAMES: host,
-    CONTACT_RATE_LIMIT: true, TURNSTILE_SITE_KEY: siteKey, TURNSTILE_SECRET_KEY: secret, RESEND_API_KEY: apiKey };
   return async (request, transport) => {
-    const url = new URL(request.url);
-    if (url.pathname !== "/api/contact" || url.protocol !== "https:" || url.host !== host) return closed();
     const address = () => {
       const ip = trustedAddress(transport);
       return isIP(ip) ? ip : undefined;
     };
-    return handleContact(request, env, { address, reserve, send, assessment });
+    return handleContact(request, { host, apiKey, address, reserve, send, assessment });
   };
-}
-
-export function capture({ host, reserve, receive, trustedAddress, verify = token => token === "pcbc-fixture" }) {
-  assert.ok(!/(^|\.)pillarcbc\.org$/.test(host));
-  return contact({ host, trustedAddress, reserve, siteKey: "fixture", secret: "fixture", apiKey: "fixture",
-    async send(url, options) {
-      const body = JSON.parse(options.body);
-      if (url === "https://challenges.cloudflare.com/turnstile/v0/siteverify") {
-        return Response.json({ success: verify(body.response), action: "contact", hostname: host });
-      }
-      assert.equal(url, "https://api.resend.com/emails");
-      return receive(body);
-    } });
-}
-
-// Phase 7.5 is a hard stop. The public benchmark may not accept real forms.
-// Private rehearsal uses fixed fictional identity and never captures content.
-export function candidate(env, store) {
-  if (env.CONTACT_MODE !== "capture") return closed;
-  assert.ok(!env.RESEND_API_KEY && !env.TURNSTILE_SECRET_KEY);
-  assert.match(env.CAPTURE_HOST, /^[a-z0-9.-]+\.(run\.app|test)$/);
-  return capture({ host: env.CAPTURE_HOST, reserve: limiter(store, env.LIMITER_SALT),
-    trustedAddress: () => "192.0.2.1", receive: () => Response.json({ id: "simulated" }) });
-}
-
-if (import.meta.main) {
-  if (process.env.CONTACT_MODE === "capture") {
-    const { authorizedRequest } = await import("./credentials.mjs");
-    serve(candidate(process.env, firestoreCounters(process.env.LIMITER_DATABASE, authorizedRequest(fetch))));
-  } else serve(closed);
 }

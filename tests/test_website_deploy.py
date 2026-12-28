@@ -1,26 +1,43 @@
+import subprocess
+import tempfile
 import unittest
+from urllib.error import HTTPError
 from unittest.mock import patch, call
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/"google"))
 import deploy as d
+import website_release as config
+from website_release import verification
 import direct_retention as retirement
 from io import BytesIO
 
+
+class Isolation(unittest.TestCase):
+    def test_deploy_ignores_imports_from_working_directory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp)/"website_release.py").write_text("raise AssertionError('wrong package')")
+            result = subprocess.run([sys.executable, "-I", "-B", d.__file__, "stage"], cwd=tmp,
+                                    env=dict(PYTHONPATH=tmp, GITHUB_SHA="", FINGERPRINT="", GITHUB_REPOSITORY="wrong"),
+                                    capture_output=True, text=True, timeout=15)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("RuntimeError: Wrong origin", result.stderr)
+
+
 class Registry(unittest.TestCase):
-    @patch("deploy.tag_request")
+    @patch("website_release.registry.tag_request")
     def test_replace_existing_tag_and_verify_without_deletion(self, request):
         digest = "sha256:" + "a" * 64
-        request.side_effect=[d.HTTPError("",409,"exists",{},None),{},{"version":"registry/versions/"+digest}]
-        d.tag(d.DELIVERY,d.REGISTRY+"phase7-form@"+digest,"incoming")
+        request.side_effect=[HTTPError("",409,"exists",{},None),{},{"version":"registry/versions/"+digest}]
+        d.tag(config.DELIVERY,config.REGISTRY+"phase7-form@"+digest,"incoming")
         self.assertEqual([c.args[0] for c in request.call_args_list],["POST","PATCH","GET"])
         self.assertTrue(request.call_args_list[1].args[1].endswith("/phase7-form/tags/pcbc-incoming?updateMask=version"))
 
-    @patch("deploy.tag_request")
+    @patch("website_release.registry.tag_request")
     def test_bad_tag_readback_or_wrong_package_stops(self, request):
-        image = d.REGISTRY+"phase7-site@sha256:"+"b"*64
+        image = config.REGISTRY+"phase7-site@sha256:"+"b"*64
         with self.assertRaises(RuntimeError):
-            d.tag(d.DELIVERY,image,"rollback")
+            d.tag(config.DELIVERY,image,"rollback")
         request.assert_not_called()
         request.side_effect=[{},{"version":"wrong"}]
         with self.assertRaises(RuntimeError):
@@ -30,7 +47,7 @@ class Registry(unittest.TestCase):
 
 class Deployment(unittest.TestCase):
     def setUp(self):
-        for key in ("current","guard","describe","cloud","marker","proof","verify","update","tag","run","launch"):
+        for key in ("current","guard","describe","cloud","proof","verify","update","tag","run","launch"):
             stub = patch.object(d,key)
             setattr(self,key,stub.start())
             self.addCleanup(stub.stop)
@@ -176,7 +193,7 @@ class Direct(unittest.TestCase):
     @patch("deploy.cloud")
     @patch("deploy.current")
     def test_staged_reader_passes_exact_previous_script_hash(self,current,cloud):
-        image=d.REGISTRY+"phase7-site@sha256:"+"e"*64
+        image=config.REGISTRY+"phase7-site@sha256:"+"e"*64
         current.return_value={"image":image}
         previous="a"*64
         d.update(d.READER,image,previous)
@@ -189,9 +206,9 @@ class Direct(unittest.TestCase):
     def test_expiry_updates_preserve_cleanup_contract(self,describe,cloud):
         name="pcbc-website-expiry"
         def metadata(digest,extra):
-            env=dict(CONTACT_MODE="production",WEBSITE_ORIGIN=d.APEX,PUBLISHER_MODE="expire",MIRROR_BUILD=digest,**extra)
+            env=dict(CONTACT_MODE="production",WEBSITE_ORIGIN=config.APEX,PUBLISHER_MODE="expire",MIRROR_BUILD=digest,**extra)
             spec={"serviceAccountName":"run-publisher@pcbc-production.iam.gserviceaccount.com",
-                  "containers":[{"image":d.REGISTRY+"website-mirror@"+digest,
+                  "containers":[{"image":config.REGISTRY+"website-mirror@"+digest,
                                  "env":[dict(name=k,value=v) for k,v in env.items()]}]}
             return {"metadata":{"generation":"2"},"spec":{"template":{"spec":spec}},
                     "status":{"conditions":[dict(type="Ready",status="True")],"latestReadyRevisionName":"r",
@@ -201,7 +218,7 @@ class Direct(unittest.TestCase):
         for extra in ({},{"RELEASE_CLEANUP":"active","RELEASE_PINS":"opaque"}):
             before=d.state(name,metadata(old,extra))
             describe.return_value=metadata(new,extra)
-            image=d.REGISTRY+"website-mirror@"+new
+            image=config.REGISTRY+"website-mirror@"+new
             after=d.update(name,image,None)
             cloud.assert_called_once_with("run","services","update",name,"--region=us-west1",
                                           "--image="+image,"--update-env-vars=MIRROR_BUILD="+new)
@@ -247,9 +264,9 @@ class Direct(unittest.TestCase):
             self.assertEqual((package,stage,module),("website-mirror","direct","direct.mjs"))
             digest="sha256:"+"a"*64
             def fixture(actual):
-                env=dict(CONTACT_MODE="production",WEBSITE_ORIGIN=d.APEX,PUBLISHER_MODE=actual,MIRROR_BUILD=digest)
+                env=dict(CONTACT_MODE="production",WEBSITE_ORIGIN=config.APEX,PUBLISHER_MODE=actual,MIRROR_BUILD=digest)
                 spec={"serviceAccountName":identity+"@"+d.PROJECT+".iam.gserviceaccount.com",
-                      "containers":[dict(image=d.REGISTRY+package+"@"+digest,env=[dict(name=k,value=v) for k,v in env.items()])]}
+                      "containers":[dict(image=config.REGISTRY+package+"@"+digest,env=[dict(name=k,value=v) for k,v in env.items()])]}
                 return {"metadata":{"generation":"2"},"spec":{"template":{"spec":{"template":{"spec":spec}} if name==d.JOB else spec}},
                         "status":{"conditions":[dict(type="Ready",status="True")],"latestReadyRevisionName":"a",
                             "latestCreatedRevisionName":"a","traffic":[dict(revisionName="a",percent=100)]}}
@@ -267,17 +284,17 @@ class Direct(unittest.TestCase):
                     with self.assertRaisesRegex(RuntimeError,"Private invoker IAM disabled"):
                         d.state(name,disabled)
 
-    @patch("deploy.HTTPSConnection")
+    @patch("website_release.verification.HTTPSConnection")
     def test_private_probes_require_denial_and_never_follow_redirects(self, connect):
         conn=connect.return_value
         conn.getresponse.return_value.status=403
-        d.verify_private()
+        verification.verify_private()
         self.assertEqual(connect.call_count,3)
         self.assertEqual(conn.request.call_args_list,3*[call("GET","/v1/active")])
         for status in (200,302,404,503):
             conn.getresponse.return_value.status=status
             with self.assertRaisesRegex(RuntimeError,"Private invoker check"):
-                d.verify_private()
+                verification.verify_private()
         self.assertEqual(conn.close.call_count,7)
 
     def test_cleanup_witness_requires_active_google_headers(self):

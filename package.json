@@ -7,6 +7,7 @@
     "dev": "eleventy --serve --port 8080",
     "build": "node scripts/build.mjs",
     "test": "node --test tests/*.test.js",
+    "test:rehearsal": "node --test tests/rehearsal/*.test.js",
     "validate": "node scripts/validate-content.mjs",
     "check:contract": "node scripts/check-event-contract.mjs",
     "check": "node scripts/check.mjs",

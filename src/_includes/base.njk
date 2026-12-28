@@ -10,6 +10,7 @@
 <html lang="{{ L.code }}">
 <head>
 <meta charset="utf-8">
+{% if pagePath == "/contact/" %}<meta http-equiv="Content-Security-Policy" content="{{ contactConfig.policy }}">{% endif %}
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 {% if not notFound and not sermonPreviewPage and (L.prefix == "" or sermonPage.view == "bulletin") %}<script src="/assets/lang.js?v={{ assets.version }}"></script>{% endif %}
 <title>{{ pageTitle }}</title>
@@ -26,7 +27,8 @@
 <link rel="alternate" hreflang="{{ l.code }}" href="{{ (l.prefix + pagePath) | absoluteUrl(deployment.url) }}">
 {%- endfor %}
 <link rel="icon" href="/images/favicon.svg" type="image/svg+xml">
-{% if pagePath == "/contact/" %}<link rel="preconnect" href="https://challenges.cloudflare.com">{% endif %}
+{% if pagePath == "/contact/" %}<link rel="preconnect" href="https://www.google.com">
+<link rel="preconnect" href="https://www.gstatic.com" crossorigin>{% endif %}
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 {% set fontWeights = '300;400;500;600' if L.code == 'en' else '300..600' %}

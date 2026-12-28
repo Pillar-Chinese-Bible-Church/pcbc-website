@@ -3,7 +3,7 @@ import { readYaml } from "../../lib/content.js";
 import { weeklySchedule } from "../../lib/gatherings.js";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
-import { documentHeaders } from "../../lib/security-headers.js";
+import { documentHeaders, deliveryPolicy, directEndpoint } from "../../lib/security-headers.js";
 
 const origin = "https://church.test";
 const output = path.resolve("_site");
@@ -87,28 +87,11 @@ test("the Simplified Chinese menu link works without local storage", async ({ pa
   await expect(page.locator("html")).toHaveAttribute("lang", "zh-Hans");
 });
 
-test("contact renders an accepted submission using mocked Turnstile and delivery", async ({ page }) => {
-  await page.route("https://challenges.cloudflare.com/turnstile/v0/api.js**", route =>
-    route.fulfill({
-      contentType: "application/javascript",
-      body: "window.turnstile = { render: (_, options) => { queueMicrotask(() => options.callback('fixture-token')); return 'fixture-widget'; }, remove: () => {} };",
-    }));
-  await page.route(origin + "/api/contact", route => {
-    if (route.request().method() === "GET") return route.fulfill({ json: { code: "ready", siteKey: "fixture" } });
-    expect(route.request().postDataJSON()).toMatchObject({ language: "en", topic: "visit", token: "fixture-token" });
-    return route.fulfill({ json: { code: "accepted" } });
-  });
-  await page.goto(origin + "/en/contact/");
-  const form = page.locator("#contact-form");
-  const send = form.locator('button[type="submit"]');
-  const success = await form.getAttribute("data-success");
-  await form.locator('[name="name"]').fill("A Visitor");
-  await form.locator('[name="email"]').fill("visitor@example.org");
-  await form.locator('[name="topic"]').selectOption("visit");
-  await form.locator('[name="message"]').fill("I would like to visit on Sunday.");
-  await send.click();
-  await expect(form.getByText(success, { exact: true })).toBeVisible();
-  await expect(form.locator('[name="message"]')).toHaveValue("");
+test("the contact page is closed on unofficial hosts", async ({ page }) => {
+  await page.goto(origin+"/en/contact/");
+  await expect(page.locator("#contact-form button[type=submit]")).toBeDisabled();
+  await expect(page.locator("#contact-status")).toHaveClass(/contact-status-error/);
+  await expect(page.locator('.contact-email[href="mailto:info@pillarcbc.org"]')).toBeVisible();
 });
 
 test("weekly bulletin and localized missing-page recovery render without JavaScript", async ({ browser }) => {
@@ -118,7 +101,7 @@ test("weekly bulletin and localized missing-page recovery render without JavaScr
     await page.route(origin + "/en/bulletin/", route => route.fulfill({ path: path.join(output, "en/bulletin/index.html"), headers: documentHeaders }));
     await page.route(origin + "/zh-hant/events/expired/", route => route.fulfill({ status: 404, path: path.join(output, "zh-hant/404.html"), headers: documentHeaders }));
     const bulletin = await page.goto(origin + "/en/bulletin/");
-    expect(bulletin.headers()["content-security-policy-report-only"]).toContain("object-src 'none'");
+    expect(bulletin.headers()["content-security-policy"]).toContain("object-src 'none'");
     await expect(page.locator("[data-bulletin-week]")).toBeVisible();
     await expect(page.locator(".bulletin-sermon")).toHaveCount(0);
 
@@ -163,26 +146,86 @@ test("expanding Sunday Resources keeps the other mobile links tappable", async (
   await expect(page).toHaveURL(origin + "/zh-hant/about/");
 });
 
-test("Google delivery preserves the current topic and locks edits until the server responds",async({page})=>{
-  // Match the delivery origin without making an external request. The shared
-  // route above aborts every request not explicitly served by these fixtures.
-  const live="https://pillarcbc.org",form="https://pcbc-website-form-562809889891.us-west1.run.app/api/contact";
-  const { readFile }=await import("node:fs/promises");
-  const html=(await readFile(path.join(output,"en/contact/index.html"),"utf8"))
-    .replace('data-language="en"','data-language="en" data-contact-mode="production" data-recaptcha-site-key="offline"')
-    .replace('<link rel="preconnect" href="https://challenges.cloudflare.com">',"");
-  await page.route(live+"/en/contact/**",route=>route.fulfill({contentType:"text/html",body:html}));
-  await page.route(live+"/assets/contact.js**",route=>route.fulfill({
-    path:path.resolve("google/review-contact.js"),contentType:"application/javascript",
+// Exercise the rendered page and deployed client unchanged. No network or mail.
+const live="https://pillarcbc.org",form=directEndpoint+"/api/contact";
+const headers={"Access-Control-Allow-Origin":live,"Access-Control-Allow-Methods":"GET, POST, OPTIONS",
+  "Access-Control-Allow-Headers":"Content-Type"};
+
+async function googleForm(page) {
+  await page.addInitScript(()=>{
+    window.violations=[];
+    document.addEventListener("securitypolicyviolation",e=>{
+      if(e.disposition==="enforce")window.violations.push([e.violatedDirective,e.blockedURI]);
+    });
+  });
+  await page.route(live+"/**",route=>{
+    const {pathname}=new URL(route.request().url());
+    const file=path.join(output,pathname,pathname.endsWith("/") ? "index.html" : "");
+    return route.fulfill({path:file,headers:pathname.endsWith("/contact/") ?
+      deliveryPolicy(directEndpoint).documentHeaders : documentHeaders});
+  });
+  await page.route("https://fonts.googleapis.com/**",route=>route.fulfill({
+    contentType:"text/css",body:'@font-face{font-family:PCBC;src:url("https://fonts.gstatic.com/fixture.woff2")}body{font-family:PCBC!important}',
   }));
+  await page.route("https://fonts.gstatic.com/**",route=>route.fulfill({status:204}));
   await page.route("https://www.google.com/recaptcha/enterprise.js**",route=>route.fulfill({
     contentType:"application/javascript",
-    body:"window.grecaptcha={enterprise:{ready:f=>f(),execute:async()=>'fixture-token'}};",
+    body:`const script=document.createElement("script");
+      script.src="https://www.gstatic.com/recaptcha/fixture.js";
+      document.head.appendChild(script);
+      window.grecaptcha={enterprise:{ready:f=>script.onload=f,execute:async()=>'fixture-token'}};`,
   }));
+  await page.route("https://www.gstatic.com/recaptcha/fixture.js",route=>route.fulfill({
+    contentType:"application/javascript",
+    body:`const frame=document.createElement("iframe");
+      frame.src="https://www.google.com/recaptcha/enterprise/anchor";
+      document.body.appendChild(frame);`,
+  }));
+  await page.route("https://www.google.com/recaptcha/enterprise/anchor",route=>route.fulfill({
+    contentType:"text/html",body:"<p>Challenge</p>",
+  }));
+}
+
+for (const [lang,prefix] of [["zh-Hans",""],["zh-Hant","/zh-hant"],["en","/en"]]) {
+  test(lang+" contact form loads verification under enforced CSP, switches language and clears a successful submission",async({page})=>{
+    await googleForm(page);
+    let posts=0;
+    await page.route(form,async route=>{
+      const request=route.request();
+      if(request.method()==="OPTIONS")return route.fulfill({status:204,headers});
+      if(request.method()==="GET")return route.fulfill({headers,json:{code:"ready",mode:"production",siteKey:"offline"}});
+      posts++;
+      expect(request.postDataJSON()).toMatchObject({language:lang,topic:"events",token:"fixture-token"});
+      return route.fulfill({headers,json:{code:"accepted"}});
+    });
+    const from=lang==="en"?"/zh-hant":"/en";
+    await page.goto(live+from+"/contact/");
+    await page.locator("#contact-topic").selectOption("events");
+    await page.locator("#menuBtn").click();
+    await page.locator('#nav [data-lang="'+lang+'"]').click();
+    await expect(page.locator("html")).toHaveAttribute("lang",lang);
+    expect(new URL(page.url()).pathname).toBe(prefix+"/contact/");
+    await expect(page.locator("#contact-topic")).toHaveValue("events");
+    await expect(page.locator('link[rel="preconnect"][href="https://www.google.com"]')).toHaveCount(1);
+    await expect(page.frameLocator("iframe").locator("p")).toHaveText("Challenge");
+    await page.locator("#contact-name").fill("A Visitor");
+    await page.locator("#contact-email").fill("visitor@example.org");
+    await page.locator("#contact-message").fill("I would like to visit on Sunday.");
+    await page.locator("#contact-form button[type=submit]").click();
+    await expect(page.locator("#contact-status")).toHaveText(await page.locator("#contact-form").getAttribute("data-success"));
+    await expect(page.locator("#contact-message")).toHaveValue("");
+    await page.locator("#contact-another").click();
+    await expect(page.locator("#contact-name")).toBeFocused();
+    await expect(page.locator("#contact-form button[type=submit]")).toBeEnabled();
+    expect(posts).toBe(1);
+    expect(await page.evaluate(()=>window.violations)).toEqual([]);
+  });
+}
+
+test("Google delivery preserves the current topic and locks edits until the server responds",async({page})=>{
+  await googleForm(page);
   let release;
   const pending=new Promise(resolve=>{release=resolve;});
-  const headers={"Access-Control-Allow-Origin":live,"Access-Control-Allow-Methods":"GET, POST, OPTIONS",
-    "Access-Control-Allow-Headers":"Content-Type"};
   let posts=0;
   await page.route(form,async route=>{
     const request=route.request();

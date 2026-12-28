@@ -34,6 +34,7 @@ export function websiteForm({mode="production", siteKey, apiKey, salt, counters,
 // Trusted transport is supplied separately, never selected by an environment
 // variable or by a visitor. Use separate transports for Google and Resend.
 export function operationalForm(env, trustedAddress, request=fetch) {
+  assert.equal(env.CONTACT_MODE,"production");
   const origin=deliveryOrigin(env.CONTACT_MODE);
   assert.equal(env.K_SERVICE,"pcbc-website-form");
   assert.equal(env.WEBSITE_ORIGIN,origin);

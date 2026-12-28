@@ -21,7 +21,7 @@ eleventyComputed:
   <div class="contact-layout wrap">
     <section class="contact-form-section" aria-labelledby="contact-form-heading">
       <h2 id="contact-form-heading">{{ f.intro }}</h2>
-      <form id="contact-form" method="post" action="/api/contact" data-language="{{ c }}" data-sending="{{ f.sending }}" data-success="{{ f.success }}" data-unavailable="{{ f.unavailable }}" data-error="{{ f.error }}" data-verification="{{ f.verification }}" data-loading="{{ f.loading }}" data-verified="{{ f.verified }}" data-verification-retry="{{ f.verificationRetry }}" data-verification-expired="{{ f.verificationExpired }}" data-rate-limited="{{ f.rateLimited }}" aria-labelledby="contact-form-heading">
+      <form id="contact-form" method="post" action="/api/contact" data-language="{{ c }}" data-sending="{{ f.sending }}" data-success="{{ f.success }}" data-unavailable="{{ f.unavailable }}" data-error="{{ f.error }}" data-contact-mode="{{ contactConfig.mode }}" data-recaptcha-site-key="{{ contactConfig.key }}" data-verification="{{ f.verification }}" data-loading="{{ f.loading }}" data-verification-retry="{{ f.verificationRetry }}" data-rate-limited="{{ f.rateLimited }}" aria-labelledby="contact-form-heading">
         <p class="contact-required">{{ f.required }}</p>
         <p class="contact-context" hidden>{{ f.regarding }}: <span id="contact-context"></span></p>
         <div class="contact-fields">
@@ -49,11 +49,11 @@ eleventyComputed:
           <div class="contact-message-hint"><small id="message-hint">{{ f.messageHint }}</small><span id="message-count" aria-hidden="true">0 / 4,000</span></div>
         </div>
         <div class="contact-trap" hidden aria-hidden="true"><label for="contact-website">Website</label><input id="contact-website" name="website" type="text" tabindex="-1" autocomplete="off"></div>
-        <div id="contact-verification"></div>
         <button id="contact-retry" class="btn contact-retry" type="button" aria-describedby="contact-status" hidden>{{ f.retryVerification }}</button>
         <p id="contact-status" class="contact-status" role="status" aria-live="polite" tabindex="-1">{{ f.loading }}</p>
         <noscript><p>{{ f.noScript }}</p></noscript>
         <button class="btn dark contact-send" type="submit" aria-describedby="contact-status" disabled>{{ f.send }}</button>
+        <button class="btn dark contact-send" type="button" id="contact-another" hidden>{{ f.another }}</button>
       </form>
     </section>
     <aside class="contact-sidebar" aria-label="{{ f.emailTitle }}">
@@ -71,4 +71,4 @@ eleventyComputed:
     <a class="contact-back" href="{{ L.prefix }}/">{{ f.home }}</a>
   </div>
 </main>
-<script src="/assets/contact.js?v={{ assets.version }}" defer></script>
+<script src="/assets/contact.js?v={{ assets.contact }}" defer></script>

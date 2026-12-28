@@ -14,7 +14,7 @@ export const locales=[["","zh-Hans"],["en/","en"],["zh-hant/","zh-Hant"]];
 const policy=deliveryPolicy(directEndpoint).contactPolicy;
 const contact=/^(?:en\/|zh-hant\/)?contact\/index\.html$/;
 const publicKey=/^[a-zA-Z0-9_-]{1,128}$/;
-const scriptHash=digest(readFileSync(new URL("review-contact.js",import.meta.url)));
+const scriptHash=digest(readFileSync(new URL("../src/assets/contact.js",import.meta.url)));
 
 export function productionConfig(env) {
   assert.equal(env.CONTACT_MODE,"production");

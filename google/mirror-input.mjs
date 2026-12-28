@@ -9,7 +9,6 @@ import { canonical, digest, id, marker, sha, verifyManifest } from "./release.mj
 import { confirmLive, githubSource } from "./mirror-source.mjs";
 import { reviewDelivery } from "./review-headers.mjs";
 import { productionConfig, inspect } from "./canonical.mjs";
-import { productionContact, reviewContact, reviewDeliveryContact } from "./review-contact.mjs";
 
 function retainedSource(spec) {
   const pin=spec.slice(0,64);
@@ -89,15 +88,11 @@ export async function mirror({source,out,at,"retain-public":prior=[]},request=fe
     writeInput(input,data);
     const posters=retained.flatMap(({dir,manifest})=>["--retain-posters",manifest.releaseId+"="+dir]);
     step("reviewed renderer");
-    prepare("render","--input",input,"--out",output,"--at",at,...posters);
+    const form=env.RECAPTCHA_SITE_KEY ? ["--contact-mode",mode,"--contact-key",env.RECAPTCHA_SITE_KEY] : [];
+    prepare("render","--input",input,"--out",output,"--at",at,...posters,...form);
     step("media retention and bundle verification");
-    let release=retainBulletins(output,retained,files);
-    if (env.RECAPTCHA_SITE_KEY) {
-      step("Google "+mode+" form");
-      const transform=mode==="production"?productionContact:mode==="review-delivery"?reviewDeliveryContact:reviewContact;
-      release=transform(output,release,env.RECAPTCHA_SITE_KEY);
-      if(mode==="production") inspect(output,release,mode,env.RECAPTCHA_SITE_KEY);
-    }
+    const release=retainBulletins(output,retained,files);
+    if(mode==="production") inspect(output,release,mode,env.RECAPTCHA_SITE_KEY);
     step("release verification");
     const verified=prepare("verify","--input",output);
     assert.equal(verified.sourceSha,source);

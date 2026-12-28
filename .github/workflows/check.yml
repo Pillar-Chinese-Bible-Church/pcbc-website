@@ -22,6 +22,8 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
+      - run: npm run check:contract
+      - run: python3 -I -B tests/test_website_deploy.py
       - run: npm run check
       - run: npx --no-install playwright install --with-deps chromium
       - run: npm run test:browser

@@ -3,9 +3,15 @@
 !package-lock.json
 !eleventy.config.js
 !.pages.yml
-!functions/api/contact.js
 !google/**
+google/*.md
+google/*.pyc
+google/**/__pycache__/
+google/website_release/
+google/deploy.py
 !lib/**
+lib/lesson-publication.js
+lib/portal-publication.js
 !scripts/**
 !schemas/**
 !src/**

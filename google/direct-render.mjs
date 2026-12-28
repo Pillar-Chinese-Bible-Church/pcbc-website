@@ -4,7 +4,6 @@ import { join } from "node:path";
 import { parseHTML } from "linkedom";
 import { lessonData } from "../lib/sunday-school.js";
 import { prepare } from "./render-process.mjs";
-import { productionContact } from "./review-contact.mjs";
 import { inspect } from "./canonical.mjs";
 import { batch } from "./release-store.mjs";
 import { writeInput } from "./workspace.mjs";
@@ -100,10 +99,9 @@ export function render(data,dir,now,key,path,paths,calendarAt=now) {
   let raw;
   try{
     raw=prepare("render","--git-settings","--input",input,"--out",out,"--at",new Date(now).toISOString(),
-      "--calendar-at",new Date(calendarAt).toISOString());
+      "--calendar-at",new Date(calendarAt).toISOString(),"--contact-mode","production","--contact-key",key);
   } catch { throw new Rejection(400,"render"); }
-  const pin=productionContact(out,raw.releaseId,key);
-  const {manifest}=inspect(out,pin,"production",key);
+  const {manifest}=inspect(out,raw.releaseId,"production",key);
   assert.equal(manifest.contentRevision,data.contentRevision);
   assert.equal(manifest.sourceSha,data.content.sourceSha);
   if(path===undefined && !paths)return {manifest};

@@ -3,7 +3,8 @@
 import { realpathSync } from "node:fs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { readArchive, buildFingerprint, packaged } from "./mirror-source.mjs";
+import { readArchive, buildFingerprint } from "./source-inventory.mjs";
+import { packaged } from "./packaged.mjs";
 
 export function committedSource(ref="HEAD") {
   const git=(...args)=>execFileSync("git",args,{maxBuffer:64<<20,
@@ -20,7 +21,6 @@ export function verifyBuild(actual,expected) {
 }
 
 // Content releases require proof from the active Google production reader.
-// The custom domain can still resolve to Pages before the DNS switch.
 export async function activeBuild(request=fetch) {
   const reply=await request("https://pcbc-web-live-562809889891.web.app/assets/release.json?check="+Date.now(),{
     redirect:"error",credentials:"omit",cache:"no-store",signal:AbortSignal.timeout(20000)});
