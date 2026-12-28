@@ -8,7 +8,7 @@ import { dirname, join } from "node:path";
 import { authorizedRequest } from "./credentials.mjs";
 import { readInput } from "./workspace.mjs";
 import { mirror,mirrorMode } from "./mirror-input.mjs";
-import { confirmLive } from "./mirror-source.mjs";
+import { confirmLive, packaged } from "./mirror-source.mjs";
 import { canonical, digest, id, marker, sha, verifyManifest } from "./release.mjs";
 
 const database="projects/pcbc-production/databases/pcbc-website/documents";
@@ -110,6 +110,8 @@ export function releaseStore(request=fetch,env=process.env) {
         assert.deepEqual(past.fields,snapshot);
         writes.push({update:{name:database+"/"+history,fields:snapshot},currentDocument:{updateTime:past.updateTime}});
       } else writes.push({update:{name:database+"/"+history,fields:snapshot},currentDocument:{exists:false}});
+      // Only the approved image supplies this value. Never accept it from a notification.
+      if(packaged) fields.websiteBuild={stringValue:packaged};
       fields.mirrorConfig={stringValue:configHash(env)};
       const oldId=previous?.fields.releaseId?.stringValue;
       const rollback=oldId===manifest.releaseId?previous?.fields.rollbackId?.stringValue:oldId;

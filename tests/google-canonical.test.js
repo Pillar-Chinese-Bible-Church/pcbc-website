@@ -278,3 +278,18 @@ test("active image rejects mixed credentials and cannot load a bundled pin",asyn
     {RECAPTCHA_SITE_KEY:""},{RECAPTCHA_SITE_KEY:"not/a/key"},{FIRESTORE_EMULATOR_HOST:"localhost"}])
     assert.throws(()=>activeReader({...activeEnv,...bad}));
 });
+
+test("rolling update admits only the prior exact client with consistent localized script URLs",async t=>{
+  const {verifyActiveForm}=await import("../google/canonical.mjs");
+  const {args}=prepared(t);
+  const manifest=JSON.parse(read(args.out,"manifest.json"));
+  const old=manifest.files["assets/contact.js"].sha256;
+  const prior=digest("prior script");
+  manifest.files["assets/contact.js"].sha256=prior;
+  const fixture={manifest,bytes:async path=>path.endsWith(".js")?Buffer.from("prior script"):
+    Buffer.from(read(args.out,"files/"+path).replace(old.slice(0,16),prior.slice(0,16)))};
+  await assert.rejects(verifyActiveForm(fixture,key));
+  await assert.rejects(verifyActiveForm(fixture,key,digest("other")));
+  await assert.rejects(verifyActiveForm(fixture,reviewKey,prior));
+  await verifyActiveForm(fixture,key,prior);
+});

@@ -1,0 +1,108 @@
+name: Release website code
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: publish
+  queue: max
+jobs:
+  validate:
+    if: github.repository == 'Pillar-Chinese-Bible-Church/pcbc-website' && github.ref == 'refs/heads/main' && !github.event.forced
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      action: ${{ steps.plan.outputs.action }}
+      live: ${{ steps.plan.outputs.live }}
+      fingerprint: ${{ steps.plan.outputs.fingerprint }}
+      previous: ${{ steps.plan.outputs.previous }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version-file: .nvmrc
+      - id: plan
+        env:
+          PRIOR_PUSH: ${{ github.event.before }}
+        run: node google/release-plan.mjs
+      - if: steps.plan.outputs.action == 'build' || steps.plan.outputs.action == 'reuse'
+        run: |
+          npm ci
+          npm run check:contract
+          python3 -B tests/test_website_deploy.py
+          npm run check
+          npx --no-install playwright install --with-deps chromium
+          npm run test:browser
+  release:
+    needs: validate
+    if: contains(fromJSON('["build","reuse","verify"]'), needs.validate.outputs.action)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production-release
+    permissions:
+      contents: write
+      id-token: write
+    env:
+      MODE: ${{ needs.validate.outputs.action }}
+      BASE: ${{ needs.validate.outputs.live }}
+      FINGERPRINT: ${{ needs.validate.outputs.fingerprint }}
+      PREVIOUS: ${{ needs.validate.outputs.previous }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version-file: .nvmrc
+      - name: Confirm exact source and deployment tools
+        run: |
+          test "$(node google/check-source.mjs --print)" = "$FINGERPRINT"
+          git ls-remote origin refs/heads/live refs/heads/main
+          gcloud version
+          docker version
+      - uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77
+        id: auth
+        with:
+          project_id: pcbc-production
+          workload_identity_provider: projects/562809889891/locations/global/workloadIdentityPools/website-main/providers/github
+          service_account: website-releaser@pcbc-production.iam.gserviceaccount.com
+          token_format: access_token
+          create_credentials_file: false
+          export_environment_variables: false
+      - name: Prepare verified image revisions
+        if: env.MODE == 'build'
+        env:
+          CLOUDSDK_AUTH_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+        run: python3 -I google/deploy.py stage
+      - name: Start a short-lived promotion session
+        if: env.MODE != 'verify' && vars.WEBSITE_RELEASE_APP_ID != ''
+        id: release-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        with:
+          client-id: ${{ vars.WEBSITE_RELEASE_APP_ID }}
+          private-key: ${{ secrets.WEBSITE_RELEASE_APP_KEY }}
+          permission-contents: write
+      - name: Promote the exact validated SHA
+        if: env.MODE != 'verify'
+        env:
+          REVISION: ${{ github.sha }}
+          GH_TOKEN: ${{ steps.release-token.outputs.token || github.token }}
+        run: |
+          if [[ "$MODE" == reuse ]]; then node google/check-source.mjs; fi
+          gh auth setup-git --hostname github.com
+          python3 -I google/deploy.py guard
+          bash scripts/publish.sh
+      - name: Restore previous images if promotion did not happen
+        if: failure() && env.MODE == 'build'
+        env:
+          CLOUDSDK_AUTH_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+        run: python3 -I google/deploy.py restore
+      - name: Wait for Pages, copy once, verify both sites without sending mail
+        env:
+          CLOUDSDK_AUTH_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+        run: python3 -I google/deploy.py verify

@@ -58,7 +58,7 @@ export function readArchive(bytes, source) {
 
 // Compare every executable, template, static asset, schema and build input
 // against the approved upstream tree. New unclassified paths also need review.
-function mutable(path) {
+export function mutable(path) {
   if (/^content\/(?:events|sermons|sunday-school)\.yml$/.test(path)) return true;
   if (/^src\/_data\/(?:about|beliefs|events|giving|homepage|photos|site|values)\.yml$/.test(path)) return true;
   return /^src\/images\/[a-zA-Z0-9_-]+\.(?:jpe?g|png|webp)$/.test(path) && path!=="src/images/church-logo-white.png";
@@ -71,7 +71,7 @@ export function sourceInventory(files) {
 // The trusted build context supplies this file, never the downloaded tree.
 // Keep the historical inventory for isolated rehearsals without a packaged build.
 const pin = new URL("deployed-source.sha256", import.meta.url);
-const packaged = existsSync(pin) ? readFileSync(pin,"utf8").trim() : undefined;
+export const packaged = existsSync(pin) ? readFileSync(pin,"utf8").trim() : undefined;
 export function buildFingerprint(files) {
   return digest(JSON.stringify(sourceInventory(files)));
 }
