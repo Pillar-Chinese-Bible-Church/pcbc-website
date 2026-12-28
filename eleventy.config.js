@@ -73,14 +73,53 @@ export default function (eleventyConfig) {
   eleventyConfig.addWatchTarget("content/");
   eleventyConfig.addWatchTarget("schemas/");
   eleventyConfig.addWatchTarget("src/_includes/styles/");
+  registerPages(eleventyConfig, {
+    getEvents, getLessons: () => lessons, lessonPreview, getSermons,
+    getArchiveWeeks, getSermonPreviews, sermonPreviewEnabled: () => previewAllowed(),
+  });
+  eleventyConfig.addDataExtension("yml,yaml", (contents) => yaml.load(contents));
+  registerFilters(eleventyConfig, renderTime, Number(process.env.PCBC_CALENDAR_STAMP ?? renderTime));
+
+  // Every image is re-encoded to strip metadata and generate responsive variants.
+  eleventyConfig.addPlugin(eleventyImageTransformPlugin, imageOptions());
+
+  eleventyConfig.addPassthroughCopy({ "src/assets": "assets" });
+  eleventyConfig.addPassthroughCopy({ "src/_redirects": "_redirects" });
+  eleventyConfig.addPassthroughCopy({ "src/_routes.json": "_routes.json" });
+  eleventyConfig.addPassthroughCopy({ "src/images/logo-pillar.svg": "images/logo-pillar.svg" });
+  // Keep this URL stable for delivered emails, including clients without SVG support.
+  eleventyConfig.addPassthroughCopy({ "src/images/church-logo-white.png": "img/church-logo-white.png" });
+  eleventyConfig.addPassthroughCopy({ "src/images/favicon.svg": "images/favicon.svg" });
+  // Preserve the church's original payment QR image without resizing or recompression.
+  eleventyConfig.addPassthroughCopy({ "src/images/giving-zelle.webp": "images/giving-zelle.webp" });
+
+  return {
+    dir: { input: "src", output: "_site" },
+    templateFormats: ["njk"],
+  };
+}
+
+export function imageOptions() {
+  return {
+    formats: ["webp", "jpeg"],
+    widths: [480, 960, 1280, 1600],
+    htmlOptions: {
+      imgAttributes: { loading: "lazy", decoding: "async", sizes: "100vw" },
+    },
+  };
+}
+
+export function registerPages(eleventyConfig, {
+  getEvents, getLessons, lessonPreview, getSermons, getArchiveWeeks, getSermonPreviews, sermonPreviewEnabled,
+}) {
   eleventyConfig.addGlobalData("eventData", getEvents);
   eleventyConfig.addGlobalData("documentHeaders", documentHeaders);
   eleventyConfig.addGlobalData("lessonPreview", lessonPreview);
-  eleventyConfig.addGlobalData("lessonPages", () => lessons.pages.flatMap(page =>
+  eleventyConfig.addGlobalData("lessonPages", () => getLessons().pages.flatMap(page =>
     locales.map(language => ({ ...page, language }))));
   eleventyConfig.addGlobalData("lessonSearchPages", () => locales.map(language => ({
     path: language.prefix + "/sunday-school/search.json",
-    items: lessons.past.map(item => ({
+    items: getLessons().past.map(item => ({
       id: item.id, date: item.date, title: pick(item.title, language.code),
       speaker: pick(item.speaker, language.code), series: pick(item.series, language.code),
       video: !!item.youtube_id, slides: !!item.slides, youtube_id: lessonPreview ? undefined : item.youtube_id,
@@ -95,7 +134,7 @@ export default function (eleventyConfig) {
     paginatePastSermons(data.recent).flatMap(page => locales.map(language => ({
       ...page, language, prefix, current: data.current, hasContent: data.hasContent,
     })))));
-  eleventyConfig.addGlobalData("sermonPreviewEnabled", () => previewAllowed());
+  eleventyConfig.addGlobalData("sermonPreviewEnabled", sermonPreviewEnabled);
   eleventyConfig.addGlobalData("sermonPreviewPages", getSermonPreviews);
   eleventyConfig.addGlobalData("sermonSearchPages", () => {
     const indexPage = (language, base, items) => ({
@@ -117,13 +156,15 @@ export default function (eleventyConfig) {
     }
     return pages;
   });
-  eleventyConfig.addGlobalData("bulletinManifest", () => ({ version: 1, preview: previewAllowed(), dates: getSermons().datedItems.filter(item => item.bulletin).map(item => item.date) }));
+  eleventyConfig.addGlobalData("bulletinManifest", () => ({ version: 1, preview: sermonPreviewEnabled(), dates: getSermons().datedItems.filter(item => item.bulletin).map(item => item.date) }));
   eleventyConfig.addGlobalData("sermonPages", () => getSermons().datedItems.flatMap((sermon, index, items) => locales.flatMap(language => {
     const page = { sermon, language, newer: items[index - 1], older: items[index + 1] };
     return [{ ...page, view: "sermon", path: `/sermons/${sermon.date}/` }, ...(sermon.bulletin ? [{ ...page, view: "bulletin", path: `/sermons/${sermon.date}/bulletin/` }] : [])];
   })));
   eleventyConfig.addGlobalData("eventPages", () => getEvents().items.flatMap(event => locales.map(language => ({ event, language }))));
-  eleventyConfig.addDataExtension("yml,yaml", (contents) => yaml.load(contents));
+}
+
+export function registerFilters(eleventyConfig, renderTime, calendarStamp) {
   eleventyConfig.addFilter("json", value => JSON.stringify(value));
   eleventyConfig.addFilter("absoluteUrl", (value, origin) => new URL(value, origin).href);
 
@@ -137,7 +178,6 @@ export default function (eleventyConfig) {
     lang === "zh-Hant" && !field.hant ? eventDetails(field.zh, toHant) : eventDetails(pick(field, lang)));
   // A direct proposal and its fallback rebuild share the same revision
   // timestamp. Only ICS metadata uses it. Visibility still uses renderTime.
-  const calendarStamp=Number(process.env.PCBC_CALENDAR_STAMP ?? renderTime);
   eleventyConfig.addFilter("eventCalendar", renderTime === undefined ? eventCalendar :
     (event, origin) => eventCalendar(event, origin, new Date(calendarStamp)));
   eleventyConfig.addFilter("eventDate", (s, lang) => formatEventDate(s, lang));
@@ -153,28 +193,4 @@ export default function (eleventyConfig) {
   const logo = fs.readFileSync("src/images/logo-pillar.svg", "utf8").replace(/<!--[\s\S]*?-->/g, "");
   eleventyConfig.addShortcode("logo", (cls, w, h) =>
     logo.replace("<svg ", `<svg class="${cls}" width="${w}" height="${h}" aria-hidden="true" `));
-
-  // Every <img> is resized into several sizes and re-encoded; this also drops photo metadata such as GPS location.
-  eleventyConfig.addPlugin(eleventyImageTransformPlugin, {
-    formats: ["webp", "jpeg"],
-    widths: [480, 960, 1280, 1600],
-    htmlOptions: {
-      imgAttributes: { loading: "lazy", decoding: "async", sizes: "100vw" },
-    },
-  });
-
-  eleventyConfig.addPassthroughCopy({ "src/assets": "assets" });
-  eleventyConfig.addPassthroughCopy({ "src/_redirects": "_redirects" });
-  eleventyConfig.addPassthroughCopy({ "src/_routes.json": "_routes.json" });
-  eleventyConfig.addPassthroughCopy({ "src/images/logo-pillar.svg": "images/logo-pillar.svg" });
-  // Keep this URL stable for delivered emails, including clients without SVG support.
-  eleventyConfig.addPassthroughCopy({ "src/images/church-logo-white.png": "img/church-logo-white.png" });
-  eleventyConfig.addPassthroughCopy({ "src/images/favicon.svg": "images/favicon.svg" });
-  // Preserve the church's original payment QR image without resizing or recompression.
-  eleventyConfig.addPassthroughCopy({ "src/images/giving-zelle.webp": "images/giving-zelle.webp" });
-
-  return {
-    dir: { input: "src", output: "_site" },
-    templateFormats: ["njk"],
-  };
 }
