@@ -37,7 +37,7 @@ function cache(maxPages, maxBytes) {
 // One current snapshot and one Pacific window. Replacing either drops the
 // entire page cache in all languages. There is no draft input on this path.
 export function pilotReader({ store, clock, build, calendarAt, contactKey, assets, input, onRender,
-  requireLanguageScript = false, maxPages = 64, maxBytes = 4 << 20 }) {
+  pinnedV1, maxPages = 64, maxBytes = 4 << 20 }) {
   assert.match(build, id);
   assert(Number.isSafeInteger(maxPages) && maxPages >= 0 && Number.isSafeInteger(maxBytes) && maxBytes >= 0);
   const engine = renderer(calendarAt, contactKey, input);
@@ -61,7 +61,7 @@ export function pilotReader({ store, clock, build, calendarAt, contactKey, asset
         assert.equal(manifest.files[name].sha256, digest(expected));
         assert.equal(digest(await release.bytes(name)), digest(expected));
       }
-      if (requireLanguageScript) assert.equal(digest(await release.bytes("assets/lang.js")), digest(templates.lang));
+      if (pinnedV1) assert.equal(digest(await release.bytes("assets/lang.js")), digest(templates.lang));
       // No fallback to published HTML or stale indexes for a missing route.
       for (const [name, entry] of Object.entries(manifest.files))
         if (/^(?:assets|images|img)\/.+\.(?:js|css|webp|jpe?g|png|svg)$/.test(name)) files[name] = entry;
@@ -71,14 +71,23 @@ export function pilotReader({ store, clock, build, calendarAt, contactKey, asset
 
   function open(snapshot, now) {
     const window = windowFor(snapshot.content, now);
-    const views = snapshot.templates.views(snapshot.content, now, snapshot.poster);
+    const views = snapshot.templates.views(snapshot.content, now, snapshot.poster, pinnedV1);
+    if (pinnedV1) {
+      // Require both inventories to agree before claiming a successful
+      // marker. A missing expected route must not compare as two 404s.
+      const declared = snapshot.release.manifest.files;
+      for (const path of views.paths) assert(Object.hasOwn(declared, path.slice(1)));
+      const generated = new Set(views.paths);
+      for (const name of Object.keys(declared))
+        if (/\.(?:html|json|ics|xml)$/.test(name)) assert(generated.has("/" + name));
+    }
     const files = { ...snapshot.files };
     for (const path of views.paths) files[path.slice(1)] = true;
     // A retained event still has a canonical URL. The reader redirects
     // extensionless aliases, then returns the localized 404 after expiry.
-    for (const row of snapshot.content.events.items)
+    if (!pinnedV1) for (const row of snapshot.content.events.items)
       for (const prefix of ["", "en/", "zh-hant/"]) files[prefix + "events/" + row.slug + "/index.html"] = true;
-    const manifest = { ...snapshot.summary, eventEnds: window.ends, files };
+    const manifest = { ...snapshot.summary, eventEnds: pinnedV1?.eventEnds ?? window.ends, files };
     return { ...window, manifest, views, pages: cache(maxPages, maxBytes), pending: new Map() };
   }
 
@@ -110,7 +119,10 @@ export function pilotReader({ store, clock, build, calendarAt, contactKey, asset
               await onRender?.(name);
               return Buffer.from(await window.views.render("/" + name));
             };
-            pending.set(name, render().finally(() => pending.delete(name)));
+            // Keep the shared result available while the first response
+            // rechecks its pointer. Overlapping cloud reads can finish
+            // between rendering and the cache insertion.
+            pending.set(name, render().catch(error => { pending.delete(name); throw error; }));
           }
           const body = await pending.get(name);
           fresh.set(name, body);
@@ -137,6 +149,9 @@ export function pilotReader({ store, clock, build, calendarAt, contactKey, asset
         response.headers.set("X-PCBC-Build", build);
         return response;
       } catch { return failure(request.method); }
+      finally {
+        if (selected) for (const name of selected.fresh.keys()) selected.window.pending.delete(name);
+      }
     }
     return failure(request.method);
   };

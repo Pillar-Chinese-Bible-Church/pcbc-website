@@ -65,18 +65,24 @@ export function renderer(calendarAt, contactKey, input = "src", transform = imag
   const contactConfig = { mode: "production", key: contactKey, policy: deliveryPolicy(directEndpoint).contactPolicy };
   assert(Number.isFinite(calendarAt));
   const { pages, css, lang } = templates(calendarAt);
-  return { css, lang, views(content, now, poster) {
+  return { css, lang, views(content, now, poster, v1) {
     validateShape(content);
     assertUpcomingSermonLimit(content.sermons, now);
-    const sermons = sermonData(content.sermons, now);
+    // Recreate the v1 source context, not the HTML. The existing response
+    // layer selects the current week and removes expired cards from it.
+    const sermons = sermonData(content.sermons, v1?.weekAt ?? now);
+    const archive = v1 ? sermonArchiveWeeks(sermons) : [{ week: sermons.bulletinSunday, prefix: "", data: sermons }];
     const lessons = lessonData(content.lessons);
-    const events = eventData(content.events, { CF_PAGES_BRANCH: "live" }, now);
+    const source = v1 ? { ...content.events,
+      items: content.events.items.filter(row => Object.hasOwn(v1.eventEnds, row.slug)) } : content.events;
+    const eventAt = v1 ? Math.min(now, ...Object.values(v1.eventEnds)) - 1 : now;
+    const events = eventData(source, { CF_PAGES_BRANCH: "live" }, eventAt);
     const data = { ...fixed, contactConfig };
     registerPages({ addGlobalData(name, value) {
       data[name] = typeof value === "function" ? value() : value;
     } }, {
       getEvents: () => events, getLessons: () => lessons, lessonPreview: false,
-      getSermons: () => sermons, getArchiveWeeks: () => [{ week: sermons.bulletinSunday, prefix: "", data: sermons }],
+      getSermons: () => sermons, getArchiveWeeks: () => archive,
       getSermonPreviews: () => [], sermonPreviewEnabled: () => false,
     });
     data.sermonArchiveManifest.weeks = sermonArchiveWeeks(sermons).map(row => row.week);

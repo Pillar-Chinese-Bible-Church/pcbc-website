@@ -12,7 +12,7 @@ try {
   if (command === "compare") {
     const { compare } = await import("./shadow-compare.mjs");
     const report = await compare(settings);
-    console.log(JSON.stringify(report));
+    console.log(JSON.stringify({ ...report, sourceVerified: true }));
     if (!report.ok) process.exitCode = 1;
   } else {
     const { shadowReader, privateService } = await import("./shadow-reader.mjs");

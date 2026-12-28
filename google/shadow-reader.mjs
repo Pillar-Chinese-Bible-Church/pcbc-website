@@ -7,6 +7,8 @@ import { digest } from "./release.mjs";
 import { releaseReader } from "./storage.mjs";
 import { approved } from "../pilot/snapshot.mjs";
 import { pilotReader } from "../pilot/reader.mjs";
+import { sermonData, sermonArchiveWeeks } from "../lib/sermons.js";
+import { sundayWindow } from "../lib/sermon-calendar.js";
 import { eventCalendar } from "../lib/event-calendar.js";
 
 // A v1 pointer has no calendarAt. Recover the exact UTC stamp from a
@@ -58,11 +60,18 @@ export async function shadowReader(source, settings, clock = Date.now, onRender)
   const view = await approved(source, pointer, build);
   const calendarAt = await calendarStamp(release, view, clock());
   const { manifest } = release;
+  const index = JSON.parse(await release.bytes("assets/sermon-weeks.json"));
+  assert.match(index.weeks[0], /^\d{4}-\d{2}-\d{2}$/);
+  const weekAt = Date.parse(index.weeks[0] + "T12:00:00Z");
+  const sermons = sermonData(view.content.sermons, weekAt);
+  assert(sermons.bulletinSunday <= sundayWindow(clock()).bulletinSunday);
+  assert.deepEqual(index, { version: 1, weeks: sermonArchiveWeeks(sermons).map(row => row.week),
+    dates: sermons.datedItems.map(row => row.date) });
   // A published poster may be read only from this release at the reviewed
   // filename and exact original hash. There is no publisher bucket fallback.
   const posters = new Map();
   for (const row of view.content.events.items) {
-    if (!row.image || Date.parse(row.end) <= clock()) continue;
+    if (!row.image || !Object.hasOwn(manifest.eventEnds, row.slug)) continue;
     const name = row.image.slice(1);
     const hash = view.media[name.slice("images/".length)];
     assert(name.startsWith("images/") && hash && manifest.files[name]?.sha256 === hash);
@@ -78,7 +87,7 @@ export async function shadowReader(source, settings, clock = Date.now, onRender)
     assert.equal(digest(await release.bytes(path)), digest(readFileSync("src/" + file)));
   }
   const read = pilotReader({ store, clock, build, calendarAt, contactKey, onRender,
-    requireLanguageScript: true, assets: async () => release });
+    pinnedV1: { weekAt, eventEnds: manifest.eventEnds }, assets: async () => release });
   const handle = async request => {
     const result = await read(request);
     if (new URL(request.url).pathname === "/assets/release.json" && result.ok) {

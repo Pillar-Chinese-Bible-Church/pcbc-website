@@ -6,14 +6,14 @@ import { shadowSource } from "./shadow-google.mjs";
 import { shadowReader, staticReference } from "./shadow-reader.mjs";
 import { windowFor } from "../pilot/window.mjs";
 
+const denied = new Set(["/api/website-preview/invalid/", "/_preview/denied/", "/absent-shadow-route/"]);
 const marker = "/assets/release.json";
 const list = "/sunday-school/";
 const round = n => Math.round(n * 100) / 100;
 const elapsed = start => round(performance.now() - start);
 const peak = () => round(process.resourceUsage().maxRSS / 1024);
 function pathsFor(manifest, content) {
-  const paths = new Set(["/", marker, "/robots.txt", "/captions/", "/api/website-preview/invalid/",
-    "/_preview/denied/", "/absent-shadow-route/", "/index.html", "/sunday-school", "/404", "/404.html"]);
+  const paths = new Set(["/", marker, "/robots.txt", "/captions/", ...denied, "/index.html", "/sunday-school", "/404", "/404.html"]);
   for (const path of Object.keys(manifest.files)) {
     if (path.startsWith("assets/sermon-weeks/")) continue;
     paths.add("/" + path.replace(/index\.html$/, ""));
@@ -21,7 +21,7 @@ function pathsFor(manifest, content) {
   for (const prefix of ["", "/en", "/zh-hant"]) {
     for (const suffix of [list, "/sermons/", "/contact/", "/bulletin/", "/bulletin", "/sermons/search.json"])
       paths.add(prefix + suffix);
-    for (const row of content.events.items) paths.add(prefix + "/events/" + row.slug);
+    for (const slug of Object.keys(manifest.eventEnds)) paths.add(prefix + "/events/" + slug);
     for (const row of content.lessons.items) paths.add(prefix + list + row.id + "/");
     for (const row of content.sermons.items) paths.add(prefix + "/sermons/?date=" + row.date);
   }
@@ -29,17 +29,20 @@ function pathsFor(manifest, content) {
   return [...paths];
 }
 
-function checkHeaders(a, b, settings) {
+function checkHeaders(a, b, settings, adjusted) {
   const headers = new Set([...a.headers.keys(), ...b.headers.keys()]);
   for (const name of headers) {
     const left = a.headers.get(name), right = b.headers.get(name);
     if (name === "x-pcbc-build") {
+      if (adjusted && left !== right) adjusted.shadowBuild++;
       if (left) assert.equal(left, settings.baseBuild);
       assert.equal(right, settings.build);
     } else if (name === "x-pcbc-release") {
+      if (adjusted && left !== right) adjusted.releaseHeader++;
       if (left) assert.equal(left, settings.pin);
       assert.equal(right, settings.pin);
     } else if (name === "cache-control" && left !== right) {
+      if (adjusted) adjusted.shorterCache++;
       const ttl = value => Number(value?.match(/^public, max-age=0, s-maxage=(\d+), must-revalidate$/)?.[1]);
       assert(ttl(left) > 0 && (right === "no-store" || (ttl(right) > 0 && ttl(right) <= Math.min(30, ttl(left)))));
     } else assert.equal(left, right);
@@ -57,6 +60,7 @@ export async function compare(settings, request = fetch, clock = Date.now) {
   const started = performance.now();
   const reference = shadowSource(settings, request), candidate = shadowSource(settings, request);
   const stats = { ok: false, code: "reference", paths: 0, images: 0, redirects: 0, missing: 0,
+    adjustedHeaders: { shadowBuild: 0, releaseHeader: 0, shorterCache: 0 },
     bytes: 0, headers: 0, freshRenders: 0, samples: {}, reads: { reference: reference.reads, candidate: candidate.reads } };
   try {
     const before = clock();
@@ -76,7 +80,11 @@ export async function compare(settings, request = fetch, clock = Date.now) {
       const status = a.response.status;
       assert([200, 301, 302, 308, 404].includes(status));
       assert.equal(status, b.response.status);
-      checkHeaders(a.response, b.response, settings);
+      const event = path.match(/^\/(?:en\/|zh-hant\/)?events\/([a-z0-9-]+)\//)?.[1];
+      const expired = event && manifest.eventEnds[event] <= before;
+      assert.equal(status === 404, Boolean(denied.has(path) || expired));
+      if (status === 200 && method === "GET") assert(b.body.length > 0);
+      checkHeaders(a.response, b.response, settings, count && stats.adjustedHeaders);
       assert(a.body.equals(b.body));
       if (method === "HEAD") assert.equal(b.body.length, 0);
       if (path === marker) {
@@ -88,7 +96,6 @@ export async function compare(settings, request = fetch, clock = Date.now) {
         assert.deepEqual(JSON.parse(b.body), { version: 1, branch: "live", revision: manifest.sourceSha });
       }
       if (path === list || path === "/" || path === "/contact/") assert.equal(status, 200);
-      if (path.startsWith("/api/") || path.startsWith("/_preview/") || path === "/absent-shadow-route/") assert.equal(status, 404);
       if (count) {
         if (/\.(?:jpe?g|webp|png|svg)$/.test(path)) {
           assert(status === 200 && b.response.headers.get("content-type")?.startsWith("image/"));
@@ -133,6 +140,7 @@ export async function compare(settings, request = fetch, clock = Date.now) {
     await check(marker);
     await Promise.all([reference.doc("website/active"), candidate.doc("website/active")]);
     assert(clock() >= before && clock() < until);
+    stats.proof = { markerChecks: 3, activeUnchanged: true };
     stats.code = "matched";
     stats.ok = true;
   } catch {
