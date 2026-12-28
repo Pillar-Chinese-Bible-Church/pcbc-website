@@ -1,0 +1,400 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync,mkdtempSync,rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { publisher,verifySeed } from "../google/direct.mjs";
+import { candidate,seed,expire } from "../google/direct-content.mjs";
+import { inert,render } from "../google/direct-render.mjs";
+import { importPublic } from "../google/workspace.mjs";
+import { sync } from "../google/mirror-job.mjs";
+import { LeaseConflict,leaseMs } from "../google/writer-lease.mjs";
+import { googleStore } from "../google/release-store.mjs";
+import { canonical,digest,marker } from "../google/release.mjs";
+
+const at=Date.parse("2026-12-28T10:00:00Z");
+const body=()=>importPublic(seed.sourceSha,at,readFileSync);
+const key="offline",build="b".repeat(64),approvalId="57affda5-55e6-4dee-9645-949225e457b4";
+const config={CONTACT_MODE:"production",WEBSITE_ORIGIN:"https://pillarcbc.org",RECAPTCHA_SITE_KEY:key};
+const uuid2="adaa6f65-5588-4321-9140-c6edabaabc27";
+function lesson(data,baseReleaseId="d".repeat(64)){
+  const row=structuredClone(data.content.lessons.items.at(-1));
+  row.title.en="Offline lesson";
+  return {row,key:row.id,collection:"lessons",baseReleaseId};
+}
+function event(data,baseReleaseId="d".repeat(64)){
+  const row=structuredClone(data.content.events.items[0]);
+  const bytes=data.media[row.image.slice(8)];
+  const name="event-test-event-"+digest(bytes).slice(0,16)+".jpg";
+  Object.assign(row,{slug:"test-event",image:"/images/"+name,start:"2027-01-02T17:00:00-08:00",end:"2027-01-02T20:00:00-08:00"});
+  return {row,key:row.slug,collection:"events",baseReleaseId,media:{[name]:bytes.toString("base64")}};
+}
+function fake(){
+  const db="projects/pcbc-production/databases/pcbc-website/documents";
+  const docs=new Map(),objects=new Map(),commits=[];
+  let tick=0;
+  const flags={wall:at,uploads:[],leases:[]};
+  function set(path,fields){docs.set(path,{name:db+"/"+path,updateTime:new Date(flags.wall+(++tick)).toISOString(),fields});}
+  async function request(url,opts){
+    const u=new URL(url);
+    if(u.hostname==="metadata.google.internal")return Response.json({access_token:"local",expires_in:3600},{headers:{"metadata-flavor":"Google"}});
+    assert.equal(opts.headers.Authorization,"Bearer local");
+    if(u.hostname==="storage.googleapis.com"){
+      if(opts.method==="POST"){
+        assert.equal(u.searchParams.get("ifGenerationMatch"),"0");
+        const name=u.searchParams.get("name");
+        flags.uploads.push(name);
+        if(name.startsWith("releases/")&&flags.failure&&!--flags.failure)return new Response(null,{status:500});
+        if(objects.has(name))return new Response(null,{status:412});
+        objects.set(name,Buffer.from(opts.body));
+        return Response.json({});
+      }
+      const data=objects.get(decodeURIComponent(u.pathname.split("/o/")[1]));
+      return data?new Response(data):new Response(null,{status:404});
+    }
+    assert.equal(u.hostname,"firestore.googleapis.com");
+    if(opts.method==="POST"){
+      assert.ok(url.endsWith(":commit"));
+      const writes=JSON.parse(opts.body).writes;
+      const path=w=>w.update.name.slice(db.length+1);
+      const activation=writes.some(w=>path(w)==="website/active");
+      if(flags.onCommit)await flags.onCommit(writes);
+      if(activation&&flags.conflict){flags.conflict=false;set("website/active",docs.get("website/active").fields);}
+      if(!writes.every(w=>w.currentDocument.exists===false?!docs.has(path(w)):docs.get(path(w))?.updateTime===w.currentDocument.updateTime))
+        return new Response(null,{status:409});
+      if(activation)commits.push(writes.map(path));
+      else flags.leases.push(writes.map(path));
+      for(const w of writes)set(path(w),w.update.fields);
+      if(activation&&flags.lost){flags.lost=false;throw Error("lost reply");}
+      return Response.json({writeResults:writes.map(w=>({updateTime:docs.get(path(w)).updateTime}))});
+    }
+    const data=docs.get(url.split(db+"/")[1]);
+    return data?Response.json(data):new Response(null,{status:404});
+  }
+  const store=googleStore(request,undefined,()=>flags.wall);
+  function app(mode,options={}){
+    return publisher({store,env:{...config,PUBLISHER_MODE:mode},clock:()=>at,build,...options});
+  }
+  return {set,docs,objects,flags,commits,store,app};
+}
+async function call(app,path,data,status=200,headers={}){
+  const res=await app.handle(new Request("https://private.test/v1/"+path,
+    data===undefined?{headers}:{method:"POST",headers:{"Content-Type":"application/json",...headers},body:JSON.stringify(data)}));
+  const result=await res.json();
+  assert.equal(res.status,status,JSON.stringify(result).slice(0,180));
+  assert.match(res.headers.get("cache-control"),/no-store/);
+  return result;
+}
+function init(f,data,manifest) {
+  const fields=Object.fromEntries(Object.entries(marker(manifest)).filter(([k])=>k!=="version").map(([k,v])=>[k,{stringValue:v}]));
+  f.set("website/active",fields);
+  f.set("websiteReleases/"+manifest.releaseId,{...fields,contentJson:{stringValue:canonical(data.content)}});
+  f.objects.set("releases/"+manifest.releaseId+"/manifest.json",Buffer.from(canonical(manifest)));
+}
+function simple(data){
+  const hash=digest(data.content.sourceSha);
+  const files=Object.fromEntries(["index.html","en/index.html","zh-hant/index.html","sitemap.xml","assets/bulletins.json","assets/sermon-weeks.json","images/giving-zelle.webp"].map(k=>[k,{sha256:hash,size:1}]));
+  const body={version:2,files,rendererDigest:hash,contentRevision:data.contentRevision,sourceSha:data.content.sourceSha};
+  return {manifest:{...body,releaseId:digest(canonical(body))}};
+}
+async function fixture(){
+  const f=fake(),data=body();
+  init(f,data,simple(data).manifest);
+  const options={renderer:simple,retention:async(_s,_p,_d,m)=>m};
+  f.store.stage=async()=>{};
+  await f.app("rebuild",options).rebuild();
+  return {...f,data,options,portal:f.app("portal",options)};
+}
+
+test("single-target change excludes drafts, samples, spoofed keys, unreferenced media and stale filenames",()=>{
+  verifySeed();
+  const data=body(),edit=lesson(data);
+  assert.equal(data.contentRevision,seed.contentRevision);
+  const next=candidate(data,edit,at,build);
+  assert.deepEqual(next.content.sermons,data.content.sermons);
+  assert.deepEqual(next.content.events,data.content.events);
+  assert.deepEqual(next.content.settings,data.content.settings);
+  for(const bad of [{key:"wrong"},{row:{...edit.row,published:false}},{row:{...edit.row,sample:true}},
+    {collection:"__proto__"},{media:{"private.jpg":"YQ=="}},{row:{...edit.row,private:"secret"}}])
+    assert.throws(()=>candidate(data,{...edit,...bad},at,build));
+  const poster=event(data);
+  candidate(data,poster,at,build);
+  assert.throws(()=>candidate(data,{...poster,media:{}},at,build));
+  assert.throws(()=>candidate(data,{...poster,media:{[poster.row.image.slice(8)]:"YQ=="}},at,build));
+  assert.equal(expire(data,edit.baseReleaseId,at,build),null);
+  assert.equal(candidate(data,{...poster,row:null,media:{},key:data.content.events.items[0].slug},at,build).content.events.items.length,0);
+});
+
+test("history and scheduler surfaces cannot invoke Portal actions and never trust browser traffic",async()=>{
+  const f=await fixture();
+  for(const mode of ["history","expire","portal"]){
+    const app=f.app(mode,f.options);
+    for(const op of ["preview","render","publish","expire"]){
+      if(mode==="expire"&&op==="expire"||mode==="portal"&&op!=="expire")continue;
+      await call(app,op,{},404);
+    }
+    await call(app,"active",undefined,403,{origin:"https://example.test"});
+    await call(app,"media/secret.jpg?revision="+seed.sourceSha,undefined,404);
+  }
+  await call(f.portal,"publish",{},413,{"content-length":String(26<<20)});
+  await call(f.portal,"publish",{token:"secret"},400);
+  await call(f.portal,"render",{},400);
+  await call(f.portal,"preview",{...lesson(f.data),settings:{}},400);
+  await call(f.app("expire",f.options),"expire",{at:0},400);
+  assert.equal(f.commits.length,1);
+  await assert.rejects(sync({store:f.store,request:async()=>assert.fail("unexpected request")}),/Direct publication/);
+});
+
+test("exact approvals, competing activation, lost response, superseded retry, code rebuild and expiry form one immutable chain",async()=>{
+  const f=await fixture();
+  const root=await call(f.portal,"active");
+  const change=lesson(f.data,root.releaseId);
+  const preview=await call(f.portal,"preview",change);
+  assert.equal(f.commits.length,1);
+  const request={...change,approvalId,previewDigest:preview.previewDigest};
+  await call(f.portal,"publish",{...request,previewDigest:"0".repeat(64)},409);
+  f.flags.conflict=true;
+  await call(f.portal,"publish",request,409);
+  assert.equal(f.commits.length,1);
+  f.flags.lost=true;
+  const first=await call(f.portal,"publish",request);
+  assert.equal(first.previousSha,root.sourceSha);
+  assert.equal(first.sourceSha,preview.sourceSha);
+  assert.deepEqual(f.commits[1],["websiteReleases/"+first.releaseId,"website/publisherLease","websiteRevisions/"+first.sourceSha,"websiteApprovals/"+approvalId,"website/active"]);
+  await call(f.portal,"publish",{...request,media:{}},409);
+  await call(f.portal,"publish",{...request,approvalId:uuid2},409);
+  const second=await call(f.app("expire",{...f.options,clock:()=>at+7*86400000}),"expire",{});
+  assert.equal(second.expiredAt,at+7*86400000);
+  assert.equal(second.previousSha,first.sourceSha);
+  assert.equal(second.approvalId,null);
+  const history=f.app("history");
+  assert.equal((await call(history,"revision/"+first.sourceSha)).approvalId,approvalId);
+  assert.equal((await call(history,"revision/"+root.sourceSha)).previousSha,null);
+  assert.deepEqual(await call(f.portal,"publish",request),first);
+  assert.equal(f.commits.length,3);
+  const active=await call(history,"active");
+  assert.equal(active.content.events.items.length,0);
+  assert.equal(active.content.lessons.items.at(-1).title.en,"Offline lesson");
+  const rebuild=await f.app("rebuild",{...f.options,build:"a".repeat(64)}).rebuild();
+  assert.equal(rebuild.contentRevision,second.contentRevision);
+  assert.equal(rebuild.sourceSha,second.sourceSha);
+  assert.deepEqual((await call(history,"active")).content,active.content);
+  await call(f.portal,"preview",change,409);
+  const media=(await call(history,"media/building.jpg?revision="+second.sourceSha)).content;
+  assert.equal(digest(Buffer.from(media,"base64")),seed.media["building.jpg"]);
+  f.objects.set("publisher-media/"+seed.media["building.jpg"],Buffer.from("bad"));
+  await call(history,"media/building.jpg?revision="+second.sourceSha,undefined,503);
+  await assert.rejects(f.app("rebuild",f.options).rebuild());
+  assert.equal(f.commits.length,4);
+});
+
+test("private markup has no active features and preserves only local media paths",()=>{
+  const html=inert('<html><head><base href="https://bad.test"></head><body><form></form><iframe src="https://bad.test"></iframe><script>evil()</script><img onerror="evil()" src="https://bad.test"><a href="javascript:evil()">copy</a><img src="/images/a.jpg" srcset="https://bad.test"><svg onload="evil()"></svg></body></html>',"body{color:red}",body().content,"/");
+  assert.doesNotMatch(html,/evil|href|bad.test|iframe|script|form|svg|srcset/);
+  assert.match(html,/images\/a.jpg/);
+});
+
+test("offline real renderer stages no drafts, verifies full bundles, retries failed copy and retains prior event and bulletin images",{timeout:240000},async()=>{
+  const f=fake(),data=body();
+  const dir=mkdtempSync(join(tmpdir(),"direct-test-"));
+  try{
+    const {manifest}=render(data,dir,at,key);
+    await f.store.exclusive(manifest.releaseId,lease=>f.store.stage(manifest,join(dir,"output"),lease));
+    init(f,data,manifest);
+    const original=await f.app("rebuild").rebuild();
+    assert.equal(original.sourceSha,seed.sourceSha);
+    const portal=f.app("portal");
+    const change=event(data,original.releaseId);
+    const count=f.objects.size;
+    const preview=await call(portal,"render",{...change,path:"/en/events/test-event/"});
+    assert.match(preview.html,new RegExp(change.row.image));
+    assert.doesNotMatch(preview.html,/<script|srcset|<iframe|<form/);
+    assert.equal(f.objects.size,count);
+    const request={...change,approvalId,previewDigest:preview.previewDigest};
+    f.flags.failure=11;
+    await call(portal,"publish",request,503);
+    assert.equal((await call(portal,"active")).releaseId,original.releaseId);
+    const interrupted=[...f.docs.keys()].find(k=>k.startsWith("websiteStaging/")&&!k.endsWith(original.releaseId));
+    assert.ok(interrupted);
+    const failedPin=interrupted.split("/")[1];
+    assert(!f.docs.has("websiteReleases/"+failedPin));
+    assert(!f.docs.has("websiteApprovals/"+approvalId));
+    assert(!f.objects.has("releases/"+failedPin+"/manifest.json"));
+    const partial=[...f.objects].filter(([path])=>path.startsWith("releases/"+failedPin+"/"));
+    assert(partial.length>=8);
+    assert.equal(f.docs.get("website/publisherLease").fields.owner.stringValue,"");
+    const next=await call(portal,"publish",request);
+    assert.equal(next.releaseId,failedPin);
+    for(const [path,bytes] of partial)assert.equal(f.objects.get(path),bytes);
+    const expected=Buffer.from(Object.values(change.media)[0],"base64");
+    const poster="files"+change.row.image;
+    assert.deepEqual(f.objects.get("releases/"+next.releaseId+"/"+poster),expected);
+    const later=await f.app("rebuild",{build:"c".repeat(64),clock:()=>at+12*86400000}).rebuild();
+    assert.equal(later.sourceSha,next.sourceSha);
+    assert.equal(later.contentRevision,next.contentRevision);
+    assert.deepEqual(f.objects.get("releases/"+later.releaseId+"/"+poster),expected);
+    for(const name of Object.keys(data.media).filter(n=>n.startsWith("bulletin-")))
+      assert.deepEqual(f.objects.get("releases/"+later.releaseId+"/files/images/"+name),data.media[name]);
+  }finally{rmSync(dir,{force:true,recursive:true});}
+});
+
+test("bulletin edits preserve other rows and cover identity, missing unpublished samples never enter history",async()=>{
+  const f=await fixture();
+  const active=await call(f.portal,"active");
+  const row=structuredClone(active.content.sermons.items[0]);
+  const original=structuredClone(row);
+  row.title.en="Reviewed bulletin update";
+  const edit={baseReleaseId:active.releaseId,collection:"sermons",key:row.date,row,media:{}};
+  const preview=await call(f.portal,"preview",edit);
+  const result=await call(f.portal,"publish",{...edit,approvalId,previewDigest:preview.previewDigest});
+  const entry=await call(f.portal,"revision/"+result.sourceSha);
+  assert.deepEqual(entry.content.sermons.items[0],row);
+  assert.deepEqual(entry.content.sermons.items[0].bulletin,original.bulletin);
+  assert.deepEqual(entry.content.sermons.items.slice(1),active.content.sermons.items.slice(1));
+  assert.deepEqual(entry.content.lessons,active.content.lessons);
+  const removal={...edit,baseReleaseId:result.releaseId,row:null};
+  const proof=await call(f.portal,"preview",removal);
+  await call(f.portal,"publish",{...removal,approvalId:uuid2,previewDigest:proof.previewDigest});
+  assert.deepEqual((await call(f.portal,"active")).content.sermons.items,active.content.sermons.items.slice(1));
+  assert.equal((await call(f.portal,"revision/"+result.sourceSha)).content.sermons.items[0].title.en,row.title.en);
+});
+
+test("handoff cannot silently seed from a different source or restore the image's old collection",async()=>{
+  const f=fake(),data=body();
+  data.content.sourceSha="a".repeat(40);
+  init(f,data,simple(data).manifest);
+  await assert.rejects(f.app("rebuild").rebuild());
+  assert.equal(f.commits.length,0);
+  assert.equal(f.objects.size,1);
+  const g=await fixture();
+  const root=await call(g.portal,"active");
+  g.docs.delete("websiteRevisions/"+root.sourceSha);
+  await call(g.portal,"active",undefined,503);
+  await assert.rejects(g.app("rebuild",g.options).rebuild());
+  assert.equal(g.commits.length,1);
+});
+
+async function reviewed(f,edit,approval=approvalId) {
+  const {previewDigest}=await call(f.portal,"preview",edit);
+  return {...edit,approvalId:approval,previewDigest};
+}
+test("an active change during lease acquisition stops new media and release uploads",async()=>{
+  const f=await fixture();
+  const root=await call(f.portal,"active");
+  const submission=await reviewed(f,event(f.data,root.releaseId));
+  const uploads=f.flags.uploads.length;
+  let staged=false;
+  f.store.stage=async()=>{staged=true;};
+  f.flags.onCommit=async writes=>{
+    if(!writes[0].update.name.endsWith("/website/publisherLease"))return;
+    f.flags.onCommit=null;
+    f.set("website/active",f.docs.get("website/active").fields);
+  };
+  assert.equal((await call(f.portal,"publish",submission,409)).error,"stale");
+  assert.equal(f.flags.uploads.length,uploads);
+  assert.equal(staged,false);
+  assert.equal(f.docs.get("website/publisherLease").fields.owner.stringValue,"");
+  assert.equal(f.commits.length,1);
+});
+
+test("distinct racing writers, cleanup and a rebuild cannot stage during the winner's lease",async()=>{
+  const f=await fixture();
+  const root=await call(f.portal,"active");
+  const first=await reviewed(f,lesson(f.data,root.releaseId));
+  const second=await reviewed(f,event(f.data,root.releaseId),uuid2);
+  const start=Promise.withResolvers(),resume=Promise.withResolvers();
+  const uploads=f.flags.uploads.length;
+  let stages=0;
+  f.store.stage=async()=>{
+    stages++;
+    start.resolve();
+    await resume.promise;
+  };
+  const winner=call(f.portal,"publish",first);
+  await start.promise;
+  try {
+    assert.equal((await call(f.portal,"publish",second,409)).error,"writerBusy");
+    await assert.rejects(f.store.exclusive("cleanup",async()=>assert.fail()),LeaseConflict);
+    await assert.rejects(f.app("rebuild",{...f.options,build:"a".repeat(64)}).rebuild(),/writerBusy/);
+    await call(f.app("expire",{...f.options,clock:()=>at+7*86400000}),"expire",{},409);
+    assert.equal(f.flags.uploads.length,uploads);
+    assert.equal(stages,1);
+  }finally{resume.resolve();}
+  const approved=await winner;
+  assert.equal((await call(f.portal,"active")).releaseId,approved.releaseId);
+  assert(!f.docs.has("websiteApprovals/"+uuid2));
+  assert.equal(f.commits.length,2);
+});
+
+test("an abandoned lease expires, a superseded activation and its unlock cannot defeat the newer fence",async()=>{
+  const f=await fixture();
+  const before=await call(f.portal,"active");
+  const submission=await reviewed(f,lesson(f.data,before.releaseId));
+  const lock="website/publisherLease";
+  const stranger={owner:{stringValue:uuid2},candidate:{stringValue:"f".repeat(64)}};
+  f.flags.onCommit=async writes=>{
+    if(!writes.some(w=>w.update.name.endsWith("/website/active")))return;
+    f.flags.onCommit=null;
+    f.set(lock,stranger);
+  };
+  await call(f.portal,"publish",submission,503);
+  assert.equal((await call(f.portal,"active")).releaseId,before.releaseId);
+  assert(!f.docs.has("websiteApprovals/"+approvalId));
+  assert.deepEqual(f.docs.get(lock).fields,stranger);
+  f.flags.wall+=leaseMs-1;
+  await call(f.portal,"publish",submission,409);
+  f.flags.wall+=1000;
+  const result=await call(f.portal,"publish",submission);
+  assert.equal(result.previousSha,before.sourceSha);
+  assert.equal(f.commits.length,2);
+  assert.equal(f.docs.get(lock).fields.owner.stringValue,"");
+});
+
+test("a lease stops issuing writes before expiry and cannot unlock a replacement",async()=>{
+  const f=fake();
+  await f.store.exclusive("a".repeat(64),async original=>{
+    f.flags.wall+=leaseMs-30_000;
+    assert.throws(()=>original.check(),LeaseConflict);
+    await assert.rejects(f.store.exclusive("cleanup",()=>assert.fail()),LeaseConflict);
+    f.flags.wall+=31_000;
+    await f.store.exclusive("cleanup",async replacement=>{
+      await assert.rejects(original.verify(),LeaseConflict);
+      await replacement.verify();
+    });
+  });
+  assert.equal(f.docs.get("website/publisherLease").fields.owner.stringValue,"");
+});
+
+for(const changedBuild of [false,true])test("same approval wins after first receipt read, before "+(changedBuild?"buildChanged":"stale")+" check",async()=>{
+  const f=await fixture();
+  const root=await call(f.portal,"active");
+  const proposal=await reviewed(f,lesson(f.data,root.releaseId));
+  const original=f.store.active;
+  let outcome;
+  f.store.active=async()=>{
+    f.store.active=original;
+    outcome=await call(f.portal,"publish",proposal);
+    if(changedBuild)await f.app("rebuild",{...f.options,build:"a".repeat(64)}).rebuild();
+    return original();
+  };
+  const response=await call(f.portal,"publish",proposal);
+  assert.deepEqual(response,outcome);
+  assert.equal(f.commits.filter(list=>list.includes("websiteApprovals/"+approvalId)).length,1);
+  assert.equal(f.commits.length,changedBuild?3:2);
+});
+
+test("exact 5 MiB event media fits padded base64, a single extra decoded byte fails",()=>{
+  const data=body();
+  const edit=event(data);
+  const image=Buffer.from(Object.values(edit.media)[0],"base64");
+  function sized(size){
+    const bytes=Buffer.alloc(size);
+    image.copy(bytes);
+    const name="event-test-event-"+digest(bytes).slice(0,16)+".jpg";
+    return {...edit,row:{...edit.row,image:"/images/"+name},media:{[name]:bytes.toString("base64")}};
+  }
+  const allowed=sized(5*1024*1024);
+  assert.equal(Object.values(allowed.media)[0].length,6_990_508);
+  candidate(data,allowed,at,build);
+  assert.throws(()=>candidate(data,sized(5*1024*1024+1),at,build));
+});

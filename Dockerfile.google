@@ -92,3 +92,8 @@ COPY google/canonical.mjs google/canonical-reader.mjs google/canonical-active.mj
 RUN chmod -R a+rX /app/google
 USER node
 CMD ["node", "google/canonical-active.mjs"]
+
+# Dedicated private Cloud Run services and the code-only re-render job.
+FROM mirror-retention AS direct
+RUN node --input-type=module -e "import { verifySeed } from './google/direct.mjs';verifySeed()"
+ENTRYPOINT ["node", "google/direct.mjs"]

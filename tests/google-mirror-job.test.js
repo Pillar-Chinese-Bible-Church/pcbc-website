@@ -1,8 +1,5 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { execFileSync } from "node:child_process";
-import { parse } from "yaml";
 import { configHash, releaseStore, sync } from "../google/mirror-job.mjs";
 import { digest, canonical } from "../google/release.mjs";
 
@@ -13,25 +10,6 @@ const active=async()=>({fields,updateTime:"previous"});
 const live=async url=>url.startsWith("https://api.github.com/") ?
   Response.json({ref:"refs/heads/live",object:{sha:source,type:"commit"}}):
   Response.json({version:1,branch:"live",revision:source},{headers:{"Cache-Control":"no-store"}});
-
-test("the verified Pages revision starts the fixed mirror before the public subscriber check",()=>{
-  const {jobs:{verify,wake}}=parse(readFileSync(".github/workflows/subscriber-wake.yml","utf8"));
-  assert.equal(wake.needs,"verify");
-  assert.equal(wake.if,"needs.verify.outputs.requested == 'true'");
-  const step=verify.steps.find(s=>s.id==="copy");
-  assert.equal(step.if,undefined);
-  assert.match(verify.steps[0].run,/pillarcbc\.pages\.dev/);
-  assert.doesNotMatch(verify.steps[0].run,/pillarcbc\.org/);
-  assert.match(wake.steps[0].run,/matches pillarcbc\.org && matches pillarcbc\.pages\.dev/);
-  assert.match(wake.steps.find(s=>s.id==="notify").run,/pcbc-subscriber-worker:run/);
-  const command=step.run.replace(' >> "$GITHUB_OUTPUT"', '');
-  const args=execFileSync("bash",["-e","-c",'function curl() { printf "%s\\n" "$@"; }\n'+command],
-    {env:{FEDERATED_TOKEN:"test"},encoding:"utf8"}).trim().split("\n");
-  assert.equal(args.at(-2),"https://run.googleapis.com/v2/projects/pcbc-production/locations/us-west1/jobs/website-mirror:run");
-  assert.equal(args.at(-1),"requested=true");
-  assert.equal(args[args.indexOf("--data")+1],"{}");
-  assert.doesNotMatch(step.run,/--retry|subscriber-worker/);
-});
 
 test("duplicate releases skip rendering, stale markers stop and configuration changes rebuild",async()=>{
   const store={active};

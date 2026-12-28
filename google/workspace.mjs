@@ -47,7 +47,7 @@ export function readInput(dir) {
   return snapshot(JSON.parse(regular(join(dir, "content.json"))), name => regular(join(dir, "media", name)));
 }
 
-function snapshot(content, read) {
+export function snapshot(content, read) {
   assert.equal(content.version, 1);
   assert.match(content.sourceSha, sha);
   assert.deepEqual(Object.keys(content).sort(), ["events","lessons","sermons","settings","sourceSha","version"]);

@@ -1,11 +1,10 @@
-// Run against a full checkout. Compare the entire unpublished range, including
-// earlier merges, so a code push can never carry an unapproved Portal edit.
+// Classify the main push. Editorial records are never deployed from Git.
 import assert from "node:assert/strict";
 import {execFileSync} from "node:child_process";
 import {appendFileSync,realpathSync} from "node:fs";
 import {buildFingerprint,mutable} from "./mirror-source.mjs";
-import {committedSource} from "./check-source.mjs";
-import {digest,sha} from "./release.mjs";
+import {committedSource,activeBuild} from "./check-source.mjs";
+import {sha} from "./release.mjs";
 
 export function plan(before,after,changed) {
   if(!changed.length)return "skip";
@@ -24,22 +23,19 @@ if(process.argv[1] && realpathSync(process.argv[1])===import.meta.filename) {
   const {GITHUB_SHA:target,GITHUB_OUTPUT:output,PRIOR_PUSH:prior}=process.env;
   assert.match(target,sha);
   assert.equal(git("rev-parse","HEAD"),target);
-  const live=git("rev-parse","refs/remotes/origin/live");
   const main=git("rev-parse","refs/remotes/origin/main");
-  assert.match(live,sha);
-  // A rerun after successful promotion may finish the copy, never republish.
-  const base=live===target?prior:live;
-  assert.match(base,sha);
-  const before=committedSource(base),after=committedSource(target);
-  const changed=git("diff","--no-renames","--name-only","-z",base,target).split("\0").filter(Boolean);
-  let action="skip";
-  if(main===target) {
-    git("merge-base","--is-ancestor",base,target);
-    action=plan(before,after,changed);
-    if(live===target && ["build","reuse"].includes(action))action="verify";
-  }
+  assert.match(prior,sha);
+  const before=committedSource(prior),after=committedSource(target);
+  const changed=git("diff","--no-renames","--name-only","-z",prior,target).split("\0").filter(Boolean);
   const fingerprint=buildFingerprint(after);
-  const previous=digest(before.get("google/review-contact.js"));
-  console.log({action,live,target,fingerprint});
-  appendFileSync(output,Object.entries({action,live,fingerprint,previous}).map(([k,v])=>k+"="+v+"\n").join(""));
+  let action="skip";
+  if(main===target){
+    git("merge-base","--is-ancestor",prior,target);
+    action=plan(before,after,changed);
+    // A newer merge may have overtaken an earlier deployment. A docs-only
+    // merge must pick up previously unshipped code if the build is behind.
+    if(action==="reuse")action=await activeBuild()===fingerprint?"skip":"build";
+  }
+  console.log({action,target,fingerprint});
+  appendFileSync(output,"action="+action+"\nfingerprint="+fingerprint+"\n");
 }
