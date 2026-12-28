@@ -8,6 +8,7 @@ import subprocess
 import sys
 import time
 from urllib.request import Request, urlopen
+from urllib.error import HTTPError
 
 PROJECT = "pcbc-production"
 REGION = "us-west1"
@@ -100,10 +101,35 @@ def current(name):
     return state(name, describe(name))
 
 
+def tag_request(method, path, payload=None):
+    url = "https://artifactregistry.googleapis.com/v1/" + path
+    headers = {"Authorization":"Bearer " + os.environ["CLOUDSDK_AUTH_ACCESS_TOKEN"],
+               "Content-Type":"application/json"}
+    req = Request(url, method=method, headers=headers, data=json.dumps(payload).encode() if payload else None)
+    with urlopen(req, timeout=30) as response:
+        return json.load(response)
+
+
 def tag(name, image, suffix):
-    package = image.split("@")[0]
-    prefix = "pcbc-production-" if name == READER else "pcbc-"
-    cloud("artifacts", "docker", "tags", "add", image, package + ":" + prefix + suffix)
+    # Keep each existing protection in place. The CLI replaces tags by deleting
+    # and recreating them, which requires unnecessary deletion rights.
+    package = TARGETS[name][0]
+    prefix = REGISTRY + package + "@"
+    require(image.startswith(prefix) and re.fullmatch(DIGEST, image[len(prefix):]), "Invalid tag destination")
+    require(suffix in ("retention-source","incoming","live","rollback"), "Invalid tag")
+    label = ("pcbc-production-" if name == READER else "pcbc-") + suffix
+    parent = f"projects/{PROJECT}/locations/{REGION}/repositories/website/packages/{package}"
+    tags = parent + "/tags"
+    path = tags + "/" + label
+    version = parent + "/versions/" + image[len(prefix):]
+    try:
+        tag_request("POST", tags + "?tagId=" + label, {"version":version})
+    except HTTPError as error:
+        if error.code != 409:
+            raise
+        tag_request("PATCH", path + "?updateMask=version", {"version":version})
+    require(tag_request("GET", path)["version"].endswith("/versions/" + image[len(prefix):]),
+            "Artifact Registry tag verification failed")
 
 
 def build_all(fingerprint, target):
