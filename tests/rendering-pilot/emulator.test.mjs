@@ -8,10 +8,23 @@ import { privatePilot } from "../../pilot/preview.mjs";
 import { dataPublisher, recover } from "../../pilot/publication.mjs";
 import { pilotReader } from "../../pilot/reader.mjs";
 import { start } from "./local.mjs";
-import { changes } from "./fixture.mjs";
+import { candidate } from "../../google/direct-content.mjs";
+import { at, fixture, changes } from "./fixture.mjs";
 
 test("loopback v2 approval, receipts, conflict, media, rollover, rollback and recovery", async t => {
-  const app = await start({ mode: "local-data-v2" });
+  const seed = fixture();
+  const pin = "c".repeat(64), build = "b".repeat(64);
+  const previous = await sharp({ create: { width: 640, height: 360, channels: 3, background: "silver" } }).jpeg().toBuffer();
+  const oldPoster = "event-welcome-" + digest(previous).slice(0, 16) + ".jpg";
+  const oldPhoto = "bulletin-" + digest(previous) + ".jpg";
+  const event = { ...seed.content.events.items[0], image: "/images/" + oldPoster, image_alt: { en: "Old", zh: "旧" } };
+  const withPoster = candidate(seed, { baseReleaseId: pin, collection: "events", key: event.slug,
+    row: event, media: { [oldPoster]: previous.toString("base64") } }, at, build);
+  const sermon = structuredClone(seed.content.sermons.items[1]);
+  sermon.bulletin.announcements[0].image = { width: 640, height: 360, sha256: digest(previous) };
+  const initial = candidate(withPoster, { baseReleaseId: pin, collection: "sermons", key: sermon.date,
+    row: sermon, media: { [oldPhoto]: previous.toString("base64") } }, at, build);
+  const app = await start({ data: initial, mode: "local-data-v2", port: Number(process.env.PCBC_PILOT_PORT || 18876) });
   t.after(app.close);
   const { config, store, connection, data, directory, base } = app;
   const get = path => fetch(connection.web + path, { redirect: "manual" });
@@ -98,7 +111,23 @@ test("loopback v2 approval, receipts, conflict, media, rollover, rollback and re
   const recovered = await recover({ ...config, dir: join(directory, "restore") });
   assert.equal(recovered.sourceSha, noBulletin.sourceSha);
   assert.equal(recovered.files[row.image.slice(1)].sha256, digest(poster));
+  for (const historical of [oldPoster, oldPhoto]) {
+    const path = "images/" + historical;
+    assert.equal(base.manifest.files[path].sha256, digest(previous));
+    assert.equal(recovered.files[path].sha256, digest(previous));
+    assert.deepEqual(Buffer.from(await (await get("/" + path)).arrayBuffer()), previous);
+  }
   const photo = Object.keys(inputs.bulletin.media)[0];
   assert.equal(recovered.files["images/" + photo].sha256, digest(Buffer.from(inputs.bulletin.media[photo], "base64")));
   assert.equal((await service.readActive()).releaseId, noBulletin.releaseId);
+  const contenders = await Promise.all(["compete0001", "compete0002"].map(youtube_id =>
+    review({ ...inputs.lesson, baseReleaseId: noBulletin.releaseId, row: { ...inputs.lesson.row, youtube_id } })));
+  const outcomes = await Promise.allSettled(contenders.map(publish));
+  assert.equal(outcomes.filter(r => r.status === "fulfilled").length, 1);
+  const win = outcomes.findIndex(r => r.status === "fulfilled");
+  const lose = 1 - win;
+  assert.match(outcomes[lose].reason.message, /stale|writerBusy|previewChanged/);
+  assert.equal(await store.doc("websiteApprovals/" + contenders[lose].approvalId), null);
+  assert.deepEqual(await publish(contenders[win]), outcomes[win].value);
+  assert.equal((await service.readActive()).releaseId, outcomes[win].value.releaseId);
 });

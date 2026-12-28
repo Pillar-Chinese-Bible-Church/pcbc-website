@@ -93,6 +93,13 @@ test("expiry during render, warm TTL and last-event navigation", async () => {
   tick(boundary - 999);
   assert.equal(policy(await get(detail)), "no-store");
   assert.equal((await get("/events/welcome/")).status, 404);
+  for (const prefix of ["", "/en", "/zh-hant"]) {
+    const alias = prefix + "/events/welcome";
+    const redirect = await get(alias);
+    assert.equal(redirect.status, 308);
+    assert.equal(redirect.headers.get("Location"), alias + "/");
+    assert.equal((await get(alias + "/")).status, 404);
+  }
   assert.equal((await get("/events/welcome/calendar.ics")).status, 404);
   assert.doesNotMatch(await (await get("/sitemap.xml")).text(), /events\/welcome/);
   for (const path of [detail, "/", "/about/"]) assert.doesNotMatch(await (await get(path)).text(), /data-events-nav/);
@@ -136,4 +143,16 @@ test("private proof covers draft, base, build, window and exact output without p
   const refreshed = await api.preview(bulletin);
   tick(Date.parse("2026-12-28T08:00Z"));
   await assert.rejects(api.verify(bulletin, refreshed));
+});
+
+test("lesson removal previews only the three affected lists and leaves public detail intact", async () => {
+  const { config, data, get } = setup();
+  const service = privatePilot(config);
+  const { lesson } = await changes(data, pin);
+  const input = { ...lesson, row: null };
+  const proof = await service.preview(input);
+  assert.deepEqual(Object.keys(proof.pages).sort(), ["/en/sunday-school/", "/sunday-school/", "/zh-hant/sunday-school/"]);
+  for (const page of Object.values(proof.pages)) assert.doesNotMatch(page, /lift-my-eyes/);
+  await service.verify(input, proof);
+  assert.equal((await get(detail)).status, 200);
 });

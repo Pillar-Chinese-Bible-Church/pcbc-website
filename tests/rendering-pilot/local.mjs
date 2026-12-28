@@ -13,7 +13,7 @@ import { templateBuild } from "../../pilot/preview.mjs";
 import { pilotReader } from "../../pilot/reader.mjs";
 import { at, fixture, memory } from "./fixture.mjs";
 
-export async function start({ mode = "preview", port = 18876 } = {}) {
+export async function start({ mode = "preview", port = 18876, data = fixture() } = {}) {
   assert(["preview", "local-data-v2"].includes(mode));
   const directory = await mkdtemp(join(tmpdir(), "pcbc-local-"));
   const servers = [];
@@ -24,7 +24,8 @@ export async function start({ mode = "preview", port = 18876 } = {}) {
   try {
     const project = "demo-pcbc-render-" + randomBytes(4).toString("hex");
     const store = loopbackStore({ project, port, directory });
-    const data = fixture(), contactKey = "fixture-only";
+    const contactKey = "fixture-only";
+    for (const bytes of Object.values(data.media)) await store.put("publisher-media", bytes);
     const build = templateBuild(data, contactKey);
     const { manifest } = render(data, directory, at, contactKey);
     const source = localSource(join(directory, "output"));
@@ -47,7 +48,11 @@ export async function start({ mode = "preview", port = 18876 } = {}) {
 }
 
 if (import.meta.main) {
-  const pilot = await start({ mode: process.argv[2] });
+  const pilot = await start({ mode: process.argv[2], port: Number(process.env.PCBC_PILOT_PORT || 18876) });
+  if (process.send) {
+    process.send(pilot.connection);
+    process.once("disconnect", () => pilot.close());
+  }
   console.log("Synthetic reader on " + pilot.connection.web + " (private token kept in process)");
   process.once("SIGINT", () => pilot.close());
   process.once("SIGTERM", () => pilot.close());

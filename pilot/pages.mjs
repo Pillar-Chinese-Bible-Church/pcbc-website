@@ -1,5 +1,4 @@
-// Compile trusted Git
-// templates once and supply a separate context for every snapshot and window.
+// Compile trusted Git templates with separate contexts for each snapshot and time window.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { mediaWorkspace } from "./media.mjs";
@@ -36,7 +35,12 @@ function imageTransform(input) {
     directories: { input, output: ".cache/pilot" },
     addJavaScriptFunction() {},
     htmlTransformer: { addPosthtmlPlugin(_, factory) { plugin = factory; } },
-  }, { ...imageOptions(), statsOnly: true, transformOnRequest: false });
+  }, {
+    ...imageOptions(), statsOnly: true, transformOnRequest: false,
+    // The plugin otherwise retains a process-wide entry for every temporary
+    // poster directory, including discarded drafts.
+    useCache: input === "src",
+  });
   return async (html, path) => {
     const result = await posthtml().use(tree => tree.match({ tag: "img" }, node => {
       const attrs = node.attrs;
