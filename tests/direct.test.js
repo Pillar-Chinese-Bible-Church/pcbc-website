@@ -466,6 +466,25 @@ test("verified lesson and bulletin cache, corruption, eviction, age, expiry, and
   assert.equal(past.commits.length,0);
 });
 
+test("a closing event or Pacific week cannot orphan a staged release",async()=>{
+  for(const boundary of ["2026-12-28T08:00:00Z","2027-01-03T08:00:00Z","2027-01-03T04:00:00Z"]){
+    const f=await fixture();
+    const root=await call(f.portal,"active");
+    f.flags.wall=Date.parse(boundary)-300000;
+    const portal=f.app("portal",{...f.options,clock:()=>f.flags.wall});
+    const proposed=boundary.endsWith("04:00:00Z")?event(f.data,root.releaseId):lesson(f.data,root.releaseId);
+    const preview=await call(portal,"preview",proposed);
+    const uploads=f.flags.uploads.length;
+    let stages=0;
+    f.store.stage=async()=>{stages++;};
+    const response=await call(portal,"publish",{...proposed,approvalId,previewDigest:preview.previewDigest},409);
+    assert.equal(response.error,"writerBusy");
+    assert.equal(stages,0);
+    assert.equal(f.flags.uploads.length,uploads);
+    assert.equal(f.commits.length,1);
+  }
+});
+
 test("cache respects Pacific Sunday and Monday changes, and the exact event end",()=>{
   const data=body();
   for(const boundary of ["2026-12-27T08:00:00Z","2026-12-28T08:00:00Z",data.content.events.items[0].end]){

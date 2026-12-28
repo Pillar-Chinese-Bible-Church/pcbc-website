@@ -141,7 +141,13 @@ export function publisher({env=process.env,store=googleStore(),clock=Date.now,bu
       if(rebuild&&!view.bootstrap&&next.releaseId===baseReleaseId&&pointer.fields.websiteBuild?.stringValue===build)
         return {...result,unchanged:true};
       return await store.exclusive(next.releaseId,async lease=>{
-        if(publish)requireInput(sameWindow(data,now,clock()),409,"previewChanged");
+        // A complete staged release without its activation history blocks
+        // retention. Ensure the whole remaining write interval fits before
+        // creating any media or staging record, never reject time after upload.
+        if(publish){
+          requireInput(sameWindow(data,now,clock()),409,"previewChanged");
+          requireInput(sameWindow(data,now,lease.writeUntil),409,"writerBusy");
+        }
         // Render concurrently, but serialize *all* uploads with activation
         // and retirement. Reject a loser before its first object creation.
         const latest=await store.active();
@@ -158,7 +164,6 @@ export function publisher({env=process.env,store=googleStore(),clock=Date.now,bu
         }
         if(publish)create.push(["websiteApprovals/"+approvalId,{requestHash,result}]);
         await store.stage(next,join(dir,"output"),lease);
-        if(publish)requireInput(sameWindow(data,now,clock()),409,"previewChanged");
         try{
           await store.activate(pointer,next,canonical(data.content),{build,create,lease});
         }catch(error){

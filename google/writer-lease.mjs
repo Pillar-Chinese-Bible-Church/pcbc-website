@@ -35,11 +35,12 @@ export function writerLease({doc,commit,database,clock=Date.now}) {
     const stamp=acquired.writeResults[0].updateTime;
     const start=Date.parse(stamp);
     assert(Number.isFinite(start));
+    const writeUntil=start+leaseMs-drainMs;
     const release=update(idle,stamp);
     let complete=false;
     function check(){
-      const ms=clock()-start;
-      if(complete || ms < -30_000 || ms>=leaseMs-drainMs)conflict();
+      const now=clock();
+      if(complete || now<start-30_000 || now>=writeUntil)conflict();
     }
     async function verify(){
       check();
@@ -49,7 +50,7 @@ export function writerLease({doc,commit,database,clock=Date.now}) {
     }
     try{
       await verify();
-      return await run({candidate,verify,check,release,done(){complete=true;}});
+      return await run({candidate,verify,check,writeUntil,release,done(){complete=true;}});
     }finally{
       // A lost activation response or expired lease may already have a
       // successor. Never unlock anything other than our exact acquisition.
