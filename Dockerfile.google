@@ -5,13 +5,19 @@ RUN chmod a+r /app/*.json
 FROM base AS dependencies
 RUN npm ci --no-audit --no-fund
 
-FROM dependencies AS renderer
+FROM dependencies AS renderer-base
 COPY .pages.yml eleventy.config.js ./
 COPY lib/ lib/
 COPY scripts/ scripts/
 COPY schemas/ schemas/
-COPY src/ src/
 COPY google/ google/
+
+FROM renderer-base AS static-inputs
+COPY src/ src/
+RUN node --input-type=module -e "import { packageStatic } from './google/workspace.mjs';packageStatic('/selected')"
+
+FROM renderer-base AS renderer
+COPY --from=static-inputs /selected/src/ src/
 USER node
 ENTRYPOINT ["node", "google/prepare.mjs", "render"]
 
@@ -95,5 +101,5 @@ CMD ["node", "google/canonical-active.mjs"]
 
 # Dedicated private Cloud Run services and the code-only re-render job.
 FROM mirror-retention AS direct
-RUN node --input-type=module -e "import { verifySeed } from './google/direct.mjs';verifySeed()"
+RUN node --input-type=module -e "import { staticFiles } from './google/workspace.mjs';staticFiles()"
 ENTRYPOINT ["node", "google/direct.mjs"]

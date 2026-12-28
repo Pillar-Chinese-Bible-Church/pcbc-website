@@ -46,7 +46,7 @@ export function inventory() {
       const name = path + "." + field.name + (field.list ? "[]" : "");
       if (field.fields) collect(field.fields, name, source);
       else rows.push({ path:name, type:field.type, source:field.supplement ? "existing public data" : source,
-        validation:"checkSettings + validateContent", editor:"Portal settings", owner:"website editors (proposed)" });
+        validation:"checkSettings + validateContent", editor:"Git", owner:"website maintainers" });
     }
   }
   for (const key of settings) collect(sections[key], "settings." + key, "src/_data/" + key + ".yml");

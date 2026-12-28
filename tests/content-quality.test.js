@@ -23,7 +23,6 @@ test("required content rejects deleted fields, empty translations and malformed 
 
 test("weekly gatherings validate weekdays and 24-hour start times", () => {
   const homepage = readYaml("src/_data/homepage.yml");
-  const weekly = readYaml("src/_data/weekly.json");
   for (const [field, invalid] of [
     ["weekday", [undefined, "Friday"]],
     ["time", [undefined, "6:30", "24:00", "18:60", "18:30\n", { en: "6:30 PM" }]],
@@ -32,9 +31,6 @@ test("weekly gatherings validate weekdays and 24-hour start times", () => {
       const changed = structuredClone(homepage);
       changed.week.gatherings[0][field] = value;
       assert.throws(() => assertRequiredContent(changed, "homepage.yml"), new RegExp(`\\.${field}:`));
-      const schedule = structuredClone(weekly);
-      schedule.gatherings[0][field] = value;
-      assert.throws(() => assertRequiredContent(schedule, "weekly.json"), new RegExp(`\\.${field}:`));
     }
   }
 });

@@ -8,7 +8,7 @@ import { publicPosters } from "./posters.mjs";
 import { rendererFingerprint, withRenderer, writeInput, readInput, importTree, reverseExport } from "./workspace.mjs";
 
 const { values: args, positionals } = parseArgs({ allowPositionals: true,
-  options: { "retain-posters": { type: "string", multiple: true }, ...Object.fromEntries(["out", "source", "input", "compare", "renderer", "at","calendar-at"].map(key => [key, { type: "string" }])) } });
+  options: { "git-settings": { type: "boolean" }, "retain-posters": { type: "string", multiple: true }, ...Object.fromEntries(["out", "source", "input", "compare", "renderer", "at","calendar-at"].map(key => [key, { type: "string" }])) } });
 const [command] = positionals;
 assert.ok(positionals.length === 1 && ["import","render","export","verify"].includes(command),
   "Use import --source SHA, render/export/verify --input directory. Optional --out new-directory, --compare directory");
@@ -57,7 +57,7 @@ function render(data, out, posters) {
     const manifest = verifyManifest({ ...body, releaseId }, releaseId);
     writeFileSync(join(out, "manifest.json"), canonical(manifest));
     return manifest;
-  });
+  }, args["git-settings"] === true);
 }
 
 function check(dir, pin) {

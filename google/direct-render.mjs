@@ -98,7 +98,7 @@ export function render(data,dir,now,key,path,paths,calendarAt=now) {
   writeInput(input,data);
   let raw;
   try{
-    raw=prepare("render","--input",input,"--out",out,"--at",new Date(now).toISOString(),
+    raw=prepare("render","--git-settings","--input",input,"--out",out,"--at",new Date(now).toISOString(),
       "--calendar-at",new Date(calendarAt).toISOString());
   } catch { throw new Rejection(400,"render"); }
   const pin=productionContact(out,raw.releaseId,key);

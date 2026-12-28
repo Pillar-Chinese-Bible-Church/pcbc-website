@@ -9,11 +9,9 @@
 !scripts/**
 !schemas/**
 !src/**
-src/_data/*.yml
-src/images/**
-!src/images/favicon.svg
-!src/images/logo-pillar.svg
-!src/images/church-logo-white.png
+# Only Git-managed artwork. Uploaded event and bulletin files come from the publisher.
+src/images/event-*
+src/images/bulletin-*
 !.cache/benchmark/manifest.json
 !.cache/benchmark/files/**
 
@@ -21,31 +19,3 @@ src/images/**
 
 !.cache/canonical/manifest.json
 !.cache/canonical/files/**
-
-# Pinned handoff media. No CMS records, settings or draft inputs.
-!src/images/bbq.jpg
-!src/images/board.jpg
-!src/images/building.jpg
-!src/images/bulletin-b032fdf029fa9886b139d99afe86e0df4893668f8871496baecff67ed52a35dc.jpg
-!src/images/bulletin-bf6b099826f03e08fcc848d44bea1d378d39c9316526c51ccab685c7bef5da0c.jpg
-!src/images/bulletin-f20b26d5527ed44604225ce0bf4123ea07fc8fd70fdb26b119bf0c473499bdbe.jpg
-!src/images/cake.jpg
-!src/images/dinner-together.jpg
-!src/images/dinner.jpg
-!src/images/event-christmas-eve-2026-f7f8adf9b6099715.jpg
-!src/images/food.jpg
-!src/images/giving-zelle.webp
-!src/images/hero-sanctuary.jpg
-!src/images/home-worship.jpg
-!src/images/kids.jpg
-!src/images/night.jpg
-!src/images/pastor-yang.png
-!src/images/pingpong.jpg
-!src/images/retreat-games.jpg
-!src/images/serve.jpg
-!src/images/sing.jpg
-!src/images/sisters.jpg
-!src/images/smile.jpg
-!src/images/study-group.jpg
-!src/images/witness.jpg
-!src/images/worship-team.jpg

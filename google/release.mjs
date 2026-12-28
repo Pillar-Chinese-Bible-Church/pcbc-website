@@ -32,7 +32,7 @@ export function changes(before, after) {
 }
 
 export function records(content) {
-  const rows = settings.map(key => ["settings/" + key, content.settings[key]]);
+  const rows = content.version === 1 ? settings.map(key => ["settings/" + key, content.settings[key]]) : [];
   for (const [name, key] of Object.entries(collections)) {
     for (const [order, row] of content[name].items.entries()) {
       rows.push([name + "/" + row[key], { order, row }]);

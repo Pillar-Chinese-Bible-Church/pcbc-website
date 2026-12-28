@@ -48,7 +48,7 @@ week:
         zh: 姐妹会
         hant: 姐妹會
         en: Women’s Fellowship
-      weekday: mon
+      weekday: tue
       time: "10:45"
       place:
         zh: 教会
@@ -117,8 +117,8 @@ life:
         zh: 一起查经
         en: Study the Bible together
       text:
-        zh: 每周一上午姐妹会，周三线上祷告会，周四晚线上查经。周五晚的团契也会进行查经和讨论。不需要有任何圣经基础，带着你的问题和思考，我们一起探讨生命、寻求真理。
-        en: Every Monday morning there’s Women’s Fellowship, every Wednesday night there’s an online Prayer Meeting, every Thursday night there’s an online Bible study, and every Friday night we study the Bible and hold small group discussions. You don’t need to know anything about the Bible to join. Bring your questions and thoughts, and we will seek the truth and meaning of life together.
+        zh: 我们每周有姐妹会、线上祷告会和线上查经班。团契聚会时，我们也一起查经、分组讨论。不需要有任何圣经基础，带着你的问题和思考，我们一起探讨生命、寻求真理。
+        en: Each week we gather for Women’s Fellowship, an online prayer meeting and an online Bible study. We also study the Bible in small groups at our fellowship meetings. You don’t need to know anything about the Bible to join. Bring your questions and thoughts, and we will seek the truth and meaning of life together.
       image: /images/study-group.jpg
       image_alt:
         zh: 大家围坐在屏幕前一起查经讨论
