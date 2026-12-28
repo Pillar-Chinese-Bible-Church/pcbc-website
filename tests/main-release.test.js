@@ -8,7 +8,7 @@ import {activeBuild,verifyBuild} from "../google/check-source.mjs";
 test("only code builds, pure editorial work keeps its approval flow, and mixed changes fail",()=>{
   const before=new Map();
   const action=(...files)=>plan(before,new Map(files.map(p=>[p,Buffer.from("add")])),files);
-  for(const p of ["src/index.njk","google/reader.mjs","functions/api/contact.js","Dockerfile.google","lib/sermons.js"])
+  for(const p of ["src/index.njk","src/_data/weekly.json","google/reader.mjs","functions/api/contact.js","Dockerfile.google","lib/sermons.js"])
     assert.equal(action(p),"build");
   for(const p of ["content/events.yml","content/sermons.yml","content/sunday-school.yml","src/images/new.jpg","src/_data/site.yml"]){
     assert.equal(action(p),"content");

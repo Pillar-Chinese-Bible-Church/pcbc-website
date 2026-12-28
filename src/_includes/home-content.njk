@@ -51,7 +51,7 @@
       {%- if h.week.intro | t(c) %}
       <p class="week-intro">{{ h.week.intro | t(c) }}</p>
       {%- endif %}
-      {%- set schedule = h.week.gatherings | weeklySchedule(c) %}
+      {%- set schedule = weekly.gatherings | weeklySchedule(c) %}
       {%- if schedule.length %}
       <ol class="week-timeline" role="list">
         {%- for day in schedule %}
@@ -90,7 +90,7 @@
         <div class="pic"><img src="{{ row.image }}" alt="{{ row.image_alt | t(c) }}" sizes="(max-width: 760px) 100vw, 620px"></div>
         <div>
           <h3>{{ row.title | t(c) }}</h3>
-          <p>{{ row.text | t(c) }}</p>
+          <p>{{ (weekly.study.text if row.image == weekly.study.image else row.text) | t(c) }}</p>
         </div>
       </div>
       {%- endfor %}

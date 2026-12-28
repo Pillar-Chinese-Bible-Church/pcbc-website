@@ -1,4 +1,5 @@
-import { stat } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
+import { weeklySchedule } from "../../lib/gatherings.js";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
 import { documentHeaders } from "../../lib/security-headers.js";
@@ -18,6 +19,28 @@ test.beforeEach(async ({ page }) => {
     const prefix = ["/en/", "/zh-hant/"].find(locale => pathname.startsWith(locale)) || "/";
     return route.fulfill({ status: 404, path: path.join(output, prefix, "404.html"), headers: documentHeaders });
   });
+});
+
+test("the homepage and footer follow the Git weekly schedule in all languages", async ({ page }) => {
+  const weekly = JSON.parse(await readFile("src/_data/weekly.json", "utf8"));
+  for (const [url, locale] of [["/?lang=zh-Hans", "zh-Hans"], ["/zh-hant/", "zh-Hant"], ["/en/", "en"]]) {
+    await page.goto(origin + url);
+    const days = weeklySchedule(weekly.gatherings, locale);
+    await expect(page.locator(".week-day h3")).toHaveText(days.map(day => day.label));
+    for (const day of days) {
+      for (const slot of day.slots) {
+        const meeting = page.locator(".week-day").filter({ hasText: day.label })
+          .locator('.week-slot').filter({ has: page.locator('time[datetime="' + slot.time + '"]') });
+        const names = await meeting.locator("h4").allTextContents();
+        expect(names).toHaveLength(slot.gatherings.length);
+        for (const name of names) {
+          const suffix = locale === "en" ? ": " + day.label + ", " : "：" + day.label + " ";
+          await expect(page.locator("footer")).toContainText(name + suffix + slot.label);
+        }
+      }
+    }
+    await expect(page.locator("#church-life")).not.toContainText(/Every Monday morning there’s Women’s Fellowship|每[周週]一上午姐妹[会會]/);
+  }
 });
 
 test("mobile navigation, photo dialog, focus, and language switching", async ({ page }) => {
