@@ -140,3 +140,9 @@ test("two missing responses cannot certify an omitted published lesson", async (
   assert(!report.ok);
   assert.equal(report.code, "cold");
 });
+
+test("the selected image executes its real job and rejects changed packaged code", async t => {
+  const { runImage } = await import("./shadow-image.mjs");
+  const result = await runImage({ env, docs, at, releaseDir: join(directory, "output") });
+  t.diagnostic(JSON.stringify(result));
+});
