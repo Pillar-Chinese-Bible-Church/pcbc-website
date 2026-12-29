@@ -13,6 +13,52 @@ import website_release as config
 from website_release import verification
 import direct_retention as retirement
 from io import BytesIO
+from email.message import Message
+
+
+class Homepages(unittest.TestCase):
+    @patch("website_release.verification.HTTPSConnection")
+    def test_one_sequential_public_pass_after_activation(self, connection):
+        conn = connection.return_value
+        page = conn.getresponse.return_value
+        page.status = 200
+        page.headers = Message()
+        page.headers["Content-Type"] = "text/html; charset=utf-8"
+        page.headers["X-PCBC-Build"] = "b"*64
+        page.read.return_value = b"<html></html>"
+        with patch("builtins.print") as log:
+            verification.preload_homepages("b"*64)
+        self.assertEqual(connection.call_args_list, [call("pillarcbc.org", timeout=5)]*3)
+        self.assertEqual(conn.request.call_args_list, [
+            call("GET", path, headers={"User-Agent": "PCBC-release-check/1.0"})
+            for path in ("/", "/en/", "/zh-hant/")])
+        self.assertEqual(conn.close.call_count, 3)
+        self.assertEqual([item.args[0] for item in log.call_args_list], ["Loaded homepage"]*3)
+
+    @patch("website_release.verification.HTTPSConnection")
+    def test_timeout_redirect_or_old_build_only_warn(self, connection):
+        conn = connection.return_value
+        old = type("Old", (), {"status": 200, "headers": {"X-PCBC-Build": "a"*64}})
+        conn.getresponse.side_effect = [TimeoutError(), type("Redirect", (), {"status": 302}), old]
+        with patch("builtins.print") as log:
+            verification.preload_homepages("b"*64)
+        self.assertEqual(conn.request.call_count, 3)
+        self.assertEqual(conn.close.call_count, 3)
+        self.assertEqual(sum(item.args[0].startswith("::warning::") for item in log.call_args_list), 3)
+
+    def test_only_a_verified_release_preloads(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {
+            "RUNNER_TEMP": tmp, "GITHUB_SHA": "a"*40, "FINGERPRINT": "b"*64, "GITHUB_EVENT_NAME": "push",
+            "GITHUB_REF": "refs/heads/main", "GITHUB_REPOSITORY": "Pillar-Chinese-Bible-Church/pcbc-website",
+        }), patch.object(d, "rerender") as release, patch.object(d, "preload_homepages") as preload, \
+                patch.object(sys, "argv", ["deploy.py", "verify"]):
+            (Path(tmp)/"website-release.json").write_text("{}")
+            release.side_effect = [RuntimeError("not active"), None]
+            with self.assertRaisesRegex(RuntimeError, "not active"):
+                d.main()
+            preload.assert_not_called()
+            d.main()
+            preload.assert_called_once_with("b"*64)
 
 
 class Isolation(unittest.TestCase):

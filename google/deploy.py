@@ -19,7 +19,7 @@ spec.loader.exec_module(package)
 
 from website_release import PROFILE, JOB, PRIVATE, PROJECT, READER, REGION, TARGETS, require, run
 from website_release.registry import build_all, tag
-from website_release.verification import client_hash, proof, publication_state, state, verify
+from website_release.verification import client_hash, preload_homepages, proof, publication_state, state, verify
 
 
 def cloud(*args):
@@ -332,6 +332,7 @@ def main():
             restore(json.loads(record.read_text()))
     elif command == "verify":
         rerender(json.loads(record.read_text()), target, fingerprint)
+        preload_homepages(fingerprint)
     else:
         raise ValueError(command)
 

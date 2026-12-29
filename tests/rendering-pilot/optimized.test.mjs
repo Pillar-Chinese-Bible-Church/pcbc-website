@@ -101,3 +101,30 @@ test("approved poster inventory skips workers, shares exact transforms and rejec
   await assert.rejects(view(data.content, [...variants, variants[0]]).render(paths[0]));
   assert.equal(existsCache.size, before);
 });
+
+test("precomputed Git photos match all localized pages and require exact attributes", async () => {
+  const { compilePhotos } = await import("../../pilot/static-photos.mjs");
+  const { imageTransform } = await import("../../pilot/image-transform.mjs");
+  const { imageOptions } = await import("../../eleventy.config.js");
+  const photos = await compilePhotos();
+  const seed = fixture(), data = candidate(seed, edit(seed), at, build);
+  const expected = renderer(at, "fixture").views(data.content, at, async name => data.media[name]);
+  let hits = 0;
+  const transform = imageTransform("src", imageOptions(), { lookup(key) {
+    if (photos.has(key)) hits++;
+    return photos.get(key);
+  } });
+  const actual = renderer(at, "fixture", "src", transform).views(data.content, at, async name => data.media[name]);
+  for (const prefix of prefixes) for (const page of ["/index.html", "/about/index.html"]) {
+    const path = prefix + page;
+    const before = hits;
+    assert.equal(await actual.render(path), await expected.render(path));
+    assert(hits > before);
+  }
+  const changed = '<img class="hero-img" src="/images/hero-sanctuary.jpg" alt="New caption" loading="eager" fetchpriority="high">';
+  const before = hits;
+  const updated = await transform(changed, "/index.html");
+  assert.equal(hits, before);
+  assert.match(updated, /alt="New caption"/);
+  assert.equal(updated, await imageTransform("src", imageOptions())(changed, "/index.html"));
+});

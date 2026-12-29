@@ -61,6 +61,14 @@ time window after rendering. A transient reader GET can retry once within
 wrong digest or failed authorization does not qualify. Persistent failure
 returns an uncached 503. This does not resubmit approvals or mail.
 
+At image build time, the reader runs the normal image plugin on the home
+and About templates in every language with empty editorial collections.
+It saves only the Git photos’ responsive markup inside the reader image,
+bound to the build by checksum. A page can reuse an entry only for the
+same path and exact image attributes. Other images take the normal path.
+Displayed text, events, links and visibility windows still use the current
+approval. Image bytes still come from verified release storage.
+
 The reader takes poster URLs from the verified full-release event page or
 the current data release’s media index. It checks the original bytes and
 reads image dimensions without a worker or resize. Drafts still use isolated

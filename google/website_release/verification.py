@@ -1,10 +1,11 @@
 """Read-only runtime, origin and public release checks."""
 import hashlib
-from http.client import HTTPSConnection
+from http.client import HTTPException, HTTPSConnection
 import json
 import re
 import time
 from urllib.request import Request, urlopen
+from urllib.parse import urlsplit
 
 from . import APEX, DIGEST, FORM, GOOGLE, JOB, PRIVATE, PROJECT, READER, REGION, REGISTRY, TARGETS, require
 
@@ -108,6 +109,25 @@ def client_hash():
         require(page.status == 200 and page.geturl() == url and len(data) < 262145 and b"grecaptcha" in data
                 and "no-store" in page.headers.get("Cache-Control", ""), "Invalid production form client")
         return hashlib.sha256(data).hexdigest()
+
+
+def preload_homepages(fingerprint):
+    """One public pass after activation. A cache miss never replays the release."""
+    for path in ("/", "/en/", "/zh-hant/"):
+        connection = HTTPSConnection(urlsplit(APEX).hostname, timeout=5)
+        try:
+            connection.request("GET", path, headers={"User-Agent": "PCBC-release-check/1.0"})
+            response = connection.getresponse()
+            if (response.status == 200 and response.headers.get("X-PCBC-Build") == fingerprint
+                    and response.headers.get_content_type() == "text/html"
+                    and 0 < len(response.read(1_048_577)) <= 1_048_576):
+                print("Loaded homepage", path, flush=True)
+            else:
+                print("::warning::Homepage preload did not confirm the current build at " + path, flush=True)
+        except (HTTPException, OSError):
+            print("::warning::Homepage preload unavailable at " + path, flush=True)
+        finally:
+            connection.close()
 
 
 def verify_private():

@@ -7,10 +7,10 @@ import { tmpdir } from "node:os";
 import { canonical } from "./release.mjs";
 import { editorial } from "./workspace.mjs";
 import { candidate,expire,hydrate,mediaIndex,requireInput } from "./direct-content.mjs";
-import { reviewPaths } from "./direct-render.mjs";
+import { render,retain,reviewPaths } from "./direct-render.mjs";
 import { previewProof,savePreview,reusePreview,sameWindow } from "./preview-cache.mjs";
 
-export async function processCandidate({action,request,requestHash,pointer,view,store,clock,build,key,renderer,retention,deadline,transition}){
+export async function processCandidate({action,request,requestHash,pointer,view,store,clock,build,key,renderer=render,retention=retain,deadline,transition}){
   const publish=action==="publish",expireOnly=action==="expire",rebuild=action==="rebuild";
   const preview=action==="preview"||action==="render";
   const {releaseId:baseReleaseId,sourceSha:current}=view.summary;

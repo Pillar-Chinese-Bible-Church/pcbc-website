@@ -1,8 +1,12 @@
 import assert from "node:assert/strict";
 import { basename } from "node:path";
 import { pathToFileURL } from "node:url";
-import { readYaml } from "../lib/content.js";
+import { readFileSync } from "node:fs";
+import { load, JSON_SCHEMA } from "js-yaml";
 import { settings } from "./release.mjs";
+
+// Parse static field definitions without compiling the event editor's validators.
+const readYaml = file => load(readFileSync(file, "utf8"), { schema: JSON_SCHEMA });
 
 // The memo and memo title render today, even though Pages CMS omits them.
 const cms = readYaml(new URL("../.pages.yml",import.meta.url));

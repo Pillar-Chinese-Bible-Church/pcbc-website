@@ -51,6 +51,11 @@ export async function runImage({ env, docs, releaseDir, at, production }) {
     for (const path of ["tests", "content", "retention", "google/release-store.mjs", "google/direct.mjs",
       "google/direct-activation.mjs", "pilot/preview.mjs", "pilot/api.mjs", "pilot/publication.mjs"])
       assert(!existsSync(join(app, path)));
+    const photos = spawnSync(process.execPath, ["pilot/static-photos.mjs"], {
+      cwd: app, encoding: "utf8", timeout: 20000, env: { PATH: process.env.PATH },
+    });
+    assert.equal(photos.status, 0, photos.stderr.slice(0, 500));
+    assert(existsSync(join(app, "website-photos.json")));
     if (production) {
       const { runCanonical } = await import("./canonical-image.mjs");
       return runCanonical({ app, parent, build, env, docs, releaseDir, at, ...production });

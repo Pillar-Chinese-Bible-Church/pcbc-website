@@ -18,7 +18,7 @@ export function runCanonical({ app, parent, build, env, docs, releaseDir, at, ne
   writeFileSync(stub, `
     import assert from "node:assert/strict";
     import http from "node:http";
-    import { syncBuiltinESMExports } from "node:module";
+    import { registerHooks, syncBuiltinESMExports } from "node:module";
     import { readFileSync } from "node:fs";
     Date.now = () => ${at};
     const build = ${JSON.stringify(build)};
@@ -65,6 +65,17 @@ export function runCanonical({ app, parent, build, env, docs, releaseDir, at, ne
           const result = await get(page);
           assert.match(result.body,generation % 2 ? /example1234/ : /preview0001/);
           assert.equal(pageReads,Number(generation >= 2));
+          if (generation === 1) {
+            // This release has no active event poster. The packaged homepage
+            // must not need the image plugin, even on first visit.
+            const hook = registerHooks({ resolve(name, context, next) {
+              assert(!["sharp", "@11ty/eleventy-img"].includes(name));
+              return next(name, context);
+            } });
+            const home = await get("/");
+            hook.deregister();
+            assert.equal(home.body, readFileSync(dirs[1] + "/files/index.html", "utf8"));
+          }
           const proof = await get(marker);
           assert.equal(JSON.parse(proof.body).branch,"live");
           assert.equal(proof.headers["cache-control"],"no-store");
