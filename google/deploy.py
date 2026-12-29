@@ -17,9 +17,9 @@ package = importlib.util.module_from_spec(spec)
 sys.modules[spec.name] = package
 spec.loader.exec_module(package)
 
-from website_release import JOB, PRIVATE, PROJECT, READER, REGION, TARGETS, require, run
+from website_release import PROFILE, JOB, PRIVATE, PROJECT, READER, REGION, TARGETS, require, run
 from website_release.registry import build_all, tag
-from website_release.verification import client_hash, proof, state, verify
+from website_release.verification import client_hash, proof, publication_state, state, verify
 
 
 def cloud(*args):
@@ -53,7 +53,14 @@ def update(name, image, previous):
     return state_after
 
 
-def install(old, images, target, previous):
+def check_hold(record):
+    if PROFILE == "data":
+        require(type(record.get("frozen")) is bool and
+                publication_state() == (record["proof"], "1", False, record["frozen"]),
+                "Unexpected change to publisher state, hold deployment")
+
+
+def install(old, images, target, previous, record=None):
     staged = {}
     for name in TARGETS:
         guard(target)
@@ -61,6 +68,7 @@ def install(old, images, target, previous):
         result = old[name]
         if old[name]["image"] != images[name]:
             tag(name, old[name]["image"], "rollback")
+            check_hold(record or {})
             result = update(name, images[name], previous)
             require(result["config"] == old[name]["config"], "Runtime configuration changed")
         staged[name] = result
@@ -70,6 +78,7 @@ def install(old, images, target, previous):
 
 
 def restore(record, staged=None):
+    check_hold(record)
     require(proof() == record["proof"], "Active release changed, hold rollback")
     for name in reversed(TARGETS):
         before = record["old"][name]
@@ -80,6 +89,7 @@ def restore(record, staged=None):
             continue
         require(now["image"] == record["images"][name] and now["config"] == before["config"], "Concurrent change")
         require(proof() == record["proof"], "Active release changed, hold rollback")
+        check_hold(record)
         update(name, before["image"], before["previous"])
         tag(name, before["image"], "live")
 
@@ -142,7 +152,100 @@ def recover(record, prior, fingerprint):
     print("Previous serving images restored, release still failed", flush=True)
 
 
+def completed(name):
+    # Never issue a second request after an uncertain launch. Nine minutes
+    # of publisher work may outlast the shorter public readiness check.
+    for attempt in range(76):
+        result = latest()
+        if result.get("name") == name and result.get("completionTimestamp"):
+            return result
+        if attempt < 75:
+            time.sleep(8)
+    raise RuntimeError("Exact execution not confirmed complete, hold rollback")
+
+
+def set_job_mode(expected, release_id, *, restore=False):
+    """Use the existing scoped job, with no execution overrides or new identity."""
+    require(re.fullmatch("[0-9a-f]{64}", release_id), "Invalid recovery pin")
+    prior = state(JOB, describe(JOB), recovery_id=release_id if restore else None)
+    require(prior == expected, "Job changed before mode switch")
+    change = (["--update-env-vars=PUBLISHER_MODE=rebuild", "--remove-env-vars=RECOVERY_RELEASE_ID"]
+              if restore else ["--update-env-vars=PUBLISHER_MODE=recover,RECOVERY_RELEASE_ID="+release_id])
+    cloud("run", "jobs", "update", JOB, "--region="+REGION, *change)
+    after = state(JOB, describe(JOB), recovery_id=None if restore else release_id)
+    require(after["image"] == expected["image"] and after["config"] == expected["config"],
+            "Unexpected job configuration change")
+    return after
+
+
+def prepare_release(target, old, baseline, expected=None):
+    """Hold data writes before installing a reader with a different build."""
+    active, version, enabled, frozen = publication_state()
+    require(active == baseline and (expected is None or expected == (active, version, enabled, frozen)),
+            "Approval changed before preparation")
+    if PROFILE != "data":
+        require(not enabled and not frozen and version != "2", "Do not downgrade a data publisher")
+        return baseline
+    require(version is not None, "Deploy and verify the compatible reader first")
+    if not enabled:
+        # First upgrade from the reader profile, or an already verified hold.
+        require(version == "1", "Full base required")
+        return baseline
+    guard(target)
+    for name in TARGETS:
+        require(current(name) == old[name], "Changed runtime before recovery")
+    prior = latest()
+    require(not prior or prior.get("completionTimestamp"), "Prior recovery still running")
+    require(publication_state() == (active, version, True, False), "Approval changed before recovery")
+    held_job = set_job_mode(old[JOB], active["release"])
+    # No automatic replay on timeout. A verified completed job can safely
+    # return to normal configuration. An unknown outcome needs inspection.
+    try:
+        guard(target)
+        require(latest() == prior and publication_state() == (active, version, True, False),
+                "Execution or approval changed before recovery")
+        require(state(JOB, describe(JOB), recovery_id=active["release"]) == held_job, "Recovery job changed")
+    except (RuntimeError, OSError, subprocess.SubprocessError):
+        if latest() == prior:
+            set_job_mode(held_job, active["release"], restore=True)
+        raise
+    try:
+        name = launch()
+    except RejectedLaunch:
+        if latest() == prior:
+            set_job_mode(held_job, active["release"], restore=True)
+        raise
+    require(name != prior.get("name"), "Expected a new recovery execution")
+    result = completed(name)
+    old[JOB] = set_job_mode(held_job, active["release"], restore=True)
+    require(result.get("completionStatus") == "EXECUTION_SUCCEEDED", "Recovery failed, inspect before retry")
+
+    def snapshot():
+        saved, kind, writing, held = publication_state()
+        require(kind == "1" and held and not writing, "Full release is not frozen")
+        require(saved["revision"] == active["revision"] and saved["build"] == active["build"],
+                "Recovery changed the approved content or build")
+        return saved
+
+    recovered = wait_for(snapshot)
+    verify(recovered["revision"], recovered["build"])
+    require(latest() == result, "Execution changed after recovery")
+    guard(target)
+    require(publication_state() == (recovered, "1", False, True), "Recovery hold was lost")
+    return recovered
+
+
+def verify_activation(record, fingerprint):
+    revision = record["proof"]["revision"]
+    verify(revision, fingerprint)
+    if PROFILE != "full":
+        active, version, writing, frozen = publication_state()
+        require(active["revision"] == revision and active["build"] == fingerprint and version == "1"
+                and writing == (PROFILE == "data") and not frozen, "Deployment did not activate expected writer")
+
+
 def rerender(record, target, fingerprint):
+    check_hold(record)
     require(proof() == record["proof"], "Publication changed. Rerun from the current snapshot")
     check_staged(record)
     prior = latest()
@@ -153,6 +256,7 @@ def rerender(record, target, fingerprint):
         # No launch attempted. A newer main push can proceed after recovery.
         recover(record, prior, fingerprint)
         raise
+    check_hold(record)
     try:
         name = launch()
     except RejectedLaunch:
@@ -160,19 +264,13 @@ def rerender(record, target, fingerprint):
         raise
     require(name != prior.get("name"), "Execution was not new, hold rollback")
 
-    def finished():
-        execution = latest()
-        require(execution.get("name") == name and execution.get("completionTimestamp"),
-                "Exact execution not confirmed complete, hold rollback")
-        return execution
-
-    result = wait_for(finished)
+    result = completed(name)
     status = result["completionStatus"]
     if status in ("EXECUTION_FAILED", "EXECUTION_CANCELLED"):
         recover(record, result, fingerprint)
         raise RuntimeError("Rebuild failed")
     require(status == "EXECUTION_SUCCEEDED", "Execution status uncertain, hold rollback")
-    wait_for(lambda: verify(record["proof"]["revision"], fingerprint))
+    wait_for(lambda: verify_activation(record, fingerprint))
 
 
 def main():
@@ -191,9 +289,16 @@ def main():
         previous = client_hash()
         images = build_all(fingerprint, target)
         require(proof() == baseline, "Publication during build, rerun safely")
+        initial = publication_state()
+        require(initial[0] == baseline, "Release changed before handoff")
+        baseline = prepare_release(target, old, baseline, initial)
         saved = dict(images=images, old=old, proof=baseline)
+        if PROFILE == "data":
+            saved["frozen"] = initial[2] or initial[3]
+            check_hold(saved)
         record.write_text(json.dumps(saved))
-        saved["staged"] = install(old, images, target, previous)
+        saved["staged"] = install(old, images, target, previous, saved)
+        check_hold(saved)
         verify(baseline["revision"])
         record.write_text(json.dumps(saved))
     elif command == "restore":

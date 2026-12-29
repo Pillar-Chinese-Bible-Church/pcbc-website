@@ -1,7 +1,6 @@
 import fs from "node:fs";
 import * as yaml from "js-yaml";
-import * as OpenCC from "opencc-js";
-import { eleventyImageTransformPlugin } from "@11ty/eleventy-img";
+import { createRequire } from "node:module";
 import { eventDetails } from "./lib/event-details.js";
 import { eventCalendar } from "./lib/event-calendar.js";
 import { eventData, formatEventDate } from "./lib/events.js";
@@ -17,7 +16,12 @@ import { validateContent } from "./scripts/validate-content.mjs";
 
 // 简体 → 繁體 (Taiwan characters) for any text an editor left without a 繁體 version.
 // "tw" changes characters only; "twp" also swaps vocabulary and turns 信息 into 資訊, which is wrong for church writing.
-const opencc = OpenCC.Converter({ from: "cn", to: "tw" });
+const require = createRequire(import.meta.url);
+let converter;
+function opencc(text) {
+  converter ??= require("opencc-js").Converter({ from: "cn", to: "tw" });
+  return converter(text);
+}
 // OpenCC guesses wrong on a few characters that come up a lot in church writing.
 const HANT_FIXES = [
   [/(?<![公英千萬鄰故鄉])里(?![程長])/g, "裡"], // 教會里 → 教會裡, 位格里 → 位格裡 (keeps 公里, 鄰里…)
@@ -73,95 +77,15 @@ export default function (eleventyConfig) {
   eleventyConfig.addWatchTarget("content/");
   eleventyConfig.addWatchTarget("schemas/");
   eleventyConfig.addWatchTarget("src/_includes/styles/");
-  eleventyConfig.addGlobalData("eventData", getEvents);
-  eleventyConfig.addGlobalData("documentHeaders", documentHeaders);
-  eleventyConfig.addGlobalData("lessonPreview", lessonPreview);
-  eleventyConfig.addGlobalData("lessonPages", () => lessons.pages.flatMap(page =>
-    locales.map(language => ({ ...page, language }))));
-  eleventyConfig.addGlobalData("lessonSearchPages", () => locales.map(language => ({
-    path: language.prefix + "/sunday-school/search.json",
-    items: lessons.past.map(item => ({
-      id: item.id, date: item.date, title: pick(item.title, language.code),
-      speaker: pick(item.speaker, language.code), series: pick(item.series, language.code),
-      video: !!item.youtube_id, slides: !!item.slides, youtube_id: lessonPreview ? undefined : item.youtube_id,
-    })),
-  })));
-  eleventyConfig.addGlobalData("sermonData", getSermons);
-  eleventyConfig.addGlobalData("sermonArchiveManifest", () => ({
-    version: 1, weeks: getArchiveWeeks().map(({ week }) => week),
-    dates: getSermons().datedItems.map(item => item.date),
-  }));
-  eleventyConfig.addGlobalData("sermonArchivePages", () => getArchiveWeeks().flatMap(({ prefix, data }) =>
-    paginatePastSermons(data.recent).flatMap(page => locales.map(language => ({
-      ...page, language, prefix, current: data.current, hasContent: data.hasContent,
-    })))));
-  eleventyConfig.addGlobalData("sermonPreviewEnabled", () => previewAllowed());
-  eleventyConfig.addGlobalData("sermonPreviewPages", getSermonPreviews);
-  eleventyConfig.addGlobalData("sermonSearchPages", () => {
-    const indexPage = (language, base, items) => ({
-      path: `${base}/sermons/search.json`,
-      items: items.map(item => ({
-        date: item.date,
-        title: pick(item.title, language.code),
-        speaker: pick(item.speaker, language.code),
-        scripture: pick(item.bulletin?.scripture, language.code),
-        bulletin: !!item.bulletin,
-      })),
-    });
-    const pages = getArchiveWeeks().flatMap(({ prefix, data }) =>
-      locales.map(language => indexPage(language, prefix + language.prefix, data.recent)));
-    for (const page of getSermonPreviews()) {
-      if (page.archivePage?.number === 1 && page.data.recent.length) {
-        pages.push(indexPage(page.language, page.language.prefix + page.prefix, page.data.recent));
-      }
-    }
-    return pages;
+  registerPages(eleventyConfig, {
+    getEvents, getLessons: () => lessons, lessonPreview, getSermons,
+    getArchiveWeeks, getSermonPreviews, sermonPreviewEnabled: () => previewAllowed(),
   });
-  eleventyConfig.addGlobalData("bulletinManifest", () => ({ version: 1, preview: previewAllowed(), dates: getSermons().datedItems.filter(item => item.bulletin).map(item => item.date) }));
-  eleventyConfig.addGlobalData("sermonPages", () => getSermons().datedItems.flatMap((sermon, index, items) => locales.flatMap(language => {
-    const page = { sermon, language, newer: items[index - 1], older: items[index + 1] };
-    return [{ ...page, view: "sermon", path: `/sermons/${sermon.date}/` }, ...(sermon.bulletin ? [{ ...page, view: "bulletin", path: `/sermons/${sermon.date}/bulletin/` }] : [])];
-  })));
-  eleventyConfig.addGlobalData("eventPages", () => getEvents().items.flatMap(event => locales.map(language => ({ event, language }))));
   eleventyConfig.addDataExtension("yml,yaml", (contents) => yaml.load(contents));
-  eleventyConfig.addFilter("json", value => JSON.stringify(value));
-  eleventyConfig.addFilter("absoluteUrl", (value, origin) => new URL(value, origin).href);
+  registerFilters(eleventyConfig, renderTime, Number(process.env.PCBC_CALENDAR_STAMP ?? renderTime));
 
-  // {{ field | t(lang) }} gives plain text; {{ field | tt(lang) | safe }} also turns line breaks into <br>.
-  eleventyConfig.addFilter("t", (field, lang) => pick(field, lang));
-  eleventyConfig.addFilter("tt", (field, lang) => escape(pick(field, lang)).replace(/\n/g, "<br>"));
-  eleventyConfig.addFilter("hant", (s) => toHant(s || ""));
-  eleventyConfig.addFilter("sermonDate", formatSermonDate);
-  eleventyConfig.addFilter("sermonArchiveReturn", sermonArchiveReturn);
-  eleventyConfig.addFilter("eventDetails", (field, lang) =>
-    lang === "zh-Hant" && !field.hant ? eventDetails(field.zh, toHant) : eventDetails(pick(field, lang)));
-  // A direct proposal and its fallback rebuild share the same revision
-  // timestamp. Only ICS metadata uses it. Visibility still uses renderTime.
-  const calendarStamp=Number(process.env.PCBC_CALENDAR_STAMP ?? renderTime);
-  eleventyConfig.addFilter("eventCalendar", renderTime === undefined ? eventCalendar :
-    (event, origin) => eventCalendar(event, origin, new Date(calendarStamp)));
-  eleventyConfig.addFilter("eventDate", (s, lang) => formatEventDate(s, lang));
-  eleventyConfig.addFilter("eventTime", (s, lang) => formatEventDate(s, lang, true));
-  eleventyConfig.addFilter("weeklySchedule", weeklySchedule);
-  for (const [name, part] of [["eventMonth", "month"], ["eventDay", "day"]]) {
-    eleventyConfig.addFilter(name, (s, lang) => new Intl.DateTimeFormat(lang, {
-      timeZone, [part]: part === "month" ? "long" : "numeric",
-    }).format(new Date(s)));
-  }
-
-  // Designer-approved mark, inlined to inherit white in the header and footer.
-  const logo = fs.readFileSync("src/images/logo-pillar.svg", "utf8").replace(/<!--[\s\S]*?-->/g, "");
-  eleventyConfig.addShortcode("logo", (cls, w, h) =>
-    logo.replace("<svg ", `<svg class="${cls}" width="${w}" height="${h}" aria-hidden="true" `));
-
-  // Every <img> is resized into several sizes and re-encoded; this also drops photo metadata such as GPS location.
-  eleventyConfig.addPlugin(eleventyImageTransformPlugin, {
-    formats: ["webp", "jpeg"],
-    widths: [480, 960, 1280, 1600],
-    htmlOptions: {
-      imgAttributes: { loading: "lazy", decoding: "async", sizes: "100vw" },
-    },
-  });
+  // Every image is re-encoded to strip metadata and generate responsive variants.
+  eleventyConfig.addPlugin(require("@11ty/eleventy-img").eleventyImageTransformPlugin, imageOptions());
 
   eleventyConfig.addPassthroughCopy({ "src/assets": "assets" });
   eleventyConfig.addPassthroughCopy({ "src/_redirects": "_redirects" });
@@ -177,4 +101,106 @@ export default function (eleventyConfig) {
     dir: { input: "src", output: "_site" },
     templateFormats: ["njk"],
   };
+}
+
+export function imageOptions() {
+  return {
+    formats: ["webp", "jpeg"],
+    widths: [480, 960, 1280, 1600],
+    htmlOptions: {
+      imgAttributes: { loading: "lazy", decoding: "async", sizes: "100vw" },
+    },
+  };
+}
+
+export function registerPages(eleventyConfig, {
+  getEvents, getLessons, lessonPreview, getSermons, getArchiveWeeks, getSermonPreviews, sermonPreviewEnabled,
+  deferSearch = false,
+}) {
+  // The reader enumerates paths for all languages before serving a page.
+  // Compute the multilingual search payload only for the requested index.
+  function searchPage(path, items) {
+    return deferSearch ? { path, get items() { return items(); } } : { path, items: items() };
+  }
+  eleventyConfig.addGlobalData("eventData", getEvents);
+  eleventyConfig.addGlobalData("documentHeaders", documentHeaders);
+  eleventyConfig.addGlobalData("lessonPreview", lessonPreview);
+  eleventyConfig.addGlobalData("lessonPages", () => getLessons().pages.flatMap(page =>
+    locales.map(language => ({ ...page, language }))));
+  eleventyConfig.addGlobalData("lessonSearchPages", () => locales.map(language => searchPage(
+    language.prefix + "/sunday-school/search.json",
+    () => getLessons().past.map(item => ({
+      id: item.id, date: item.date, title: pick(item.title, language.code),
+      speaker: pick(item.speaker, language.code), series: pick(item.series, language.code),
+      video: !!item.youtube_id, slides: !!item.slides, youtube_id: lessonPreview ? undefined : item.youtube_id,
+    })),
+  )));
+  eleventyConfig.addGlobalData("sermonData", getSermons);
+  eleventyConfig.addGlobalData("sermonArchiveManifest", () => ({
+    version: 1, weeks: getArchiveWeeks().map(({ week }) => week),
+    dates: getSermons().datedItems.map(item => item.date),
+  }));
+  eleventyConfig.addGlobalData("sermonArchivePages", () => getArchiveWeeks().flatMap(({ prefix, data }) =>
+    paginatePastSermons(data.recent).flatMap(page => locales.map(language => ({
+      ...page, language, prefix, current: data.current, hasContent: data.hasContent,
+    })))));
+  eleventyConfig.addGlobalData("sermonPreviewEnabled", sermonPreviewEnabled);
+  eleventyConfig.addGlobalData("sermonPreviewPages", getSermonPreviews);
+  eleventyConfig.addGlobalData("sermonSearchPages", () => {
+    const indexPage = (language, base, items) => searchPage(
+      `${base}/sermons/search.json`,
+      () => items.map(item => ({
+        date: item.date,
+        title: pick(item.title, language.code),
+        speaker: pick(item.speaker, language.code),
+        scripture: pick(item.bulletin?.scripture, language.code),
+        bulletin: !!item.bulletin,
+      })),
+    );
+    const pages = getArchiveWeeks().flatMap(({ prefix, data }) =>
+      locales.map(language => indexPage(language, prefix + language.prefix, data.recent)));
+    for (const page of getSermonPreviews()) {
+      if (page.archivePage?.number === 1 && page.data.recent.length) {
+        pages.push(indexPage(page.language, page.language.prefix + page.prefix, page.data.recent));
+      }
+    }
+    return pages;
+  });
+  eleventyConfig.addGlobalData("bulletinManifest", () => ({ version: 1, preview: sermonPreviewEnabled(), dates: getSermons().datedItems.filter(item => item.bulletin).map(item => item.date) }));
+  eleventyConfig.addGlobalData("sermonPages", () => getSermons().datedItems.flatMap((sermon, index, items) => locales.flatMap(language => {
+    const page = { sermon, language, newer: items[index - 1], older: items[index + 1] };
+    return [{ ...page, view: "sermon", path: `/sermons/${sermon.date}/` }, ...(sermon.bulletin ? [{ ...page, view: "bulletin", path: `/sermons/${sermon.date}/bulletin/` }] : [])];
+  })));
+  eleventyConfig.addGlobalData("eventPages", () => getEvents().items.flatMap(event => locales.map(language => ({ event, language }))));
+}
+
+export function registerFilters(eleventyConfig, renderTime, calendarStamp) {
+  eleventyConfig.addFilter("json", value => JSON.stringify(value));
+  eleventyConfig.addFilter("absoluteUrl", (value, origin) => new URL(value, origin).href);
+
+  // {{ field | t(lang) }} gives plain text; {{ field | tt(lang) | safe }} also turns line breaks into <br>.
+  eleventyConfig.addFilter("t", (field, lang) => pick(field, lang));
+  eleventyConfig.addFilter("tt", (field, lang) => escape(pick(field, lang)).replace(/\n/g, "<br>"));
+  eleventyConfig.addFilter("hant", (s) => toHant(s || ""));
+  eleventyConfig.addFilter("sermonDate", formatSermonDate);
+  eleventyConfig.addFilter("sermonArchiveReturn", sermonArchiveReturn);
+  eleventyConfig.addFilter("eventDetails", (field, lang) =>
+    lang === "zh-Hant" && !field.hant ? eventDetails(field.zh, toHant) : eventDetails(pick(field, lang)));
+  // A direct proposal and its fallback rebuild share the same revision
+  // timestamp. Only ICS metadata uses it. Visibility still uses renderTime.
+  eleventyConfig.addFilter("eventCalendar", renderTime === undefined ? eventCalendar :
+    (event, origin) => eventCalendar(event, origin, new Date(calendarStamp)));
+  eleventyConfig.addFilter("eventDate", (s, lang) => formatEventDate(s, lang));
+  eleventyConfig.addFilter("eventTime", (s, lang) => formatEventDate(s, lang, true));
+  eleventyConfig.addFilter("weeklySchedule", weeklySchedule);
+  for (const [name, part] of [["eventMonth", "month"], ["eventDay", "day"]]) {
+    eleventyConfig.addFilter(name, (s, lang) => new Intl.DateTimeFormat(lang, {
+      timeZone, [part]: part === "month" ? "long" : "numeric",
+    }).format(new Date(s)));
+  }
+
+  // Designer-approved mark, inlined to inherit white in the header and footer.
+  const logo = fs.readFileSync("src/images/logo-pillar.svg", "utf8").replace(/<!--[\s\S]*?-->/g, "");
+  eleventyConfig.addShortcode("logo", (cls, w, h) =>
+    logo.replace("<svg ", `<svg class="${cls}" width="${w}" height="${h}" aria-hidden="true" `));
 }

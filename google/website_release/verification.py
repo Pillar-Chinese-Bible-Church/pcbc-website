@@ -9,7 +9,7 @@ from urllib.request import Request, urlopen
 from . import APEX, DIGEST, FORM, GOOGLE, JOB, PRIVATE, PROJECT, READER, REGION, REGISTRY, TARGETS, require
 
 
-def state(name, resource):
+def state(name, resource, *, recovery_id=None):
     package, _, account, _ = TARGETS[name]
     if name in PRIVATE and name != JOB:
         annotations = resource["metadata"].get("annotations", {})
@@ -40,6 +40,16 @@ def state(name, resource):
     require(env["CONTACT_MODE"]["value"] == "production" and env["WEBSITE_ORIGIN"]["value"] == APEX,
             "Wrong website origin or mode")
     previous = None
+    require(len(env) == len(container["env"]), "Duplicate runtime setting")
+    if recovery_id is not None:
+        require(name == JOB and re.fullmatch("[0-9a-f]{64}", recovery_id)
+                and env.get("PUBLISHER_MODE") == {"name": "PUBLISHER_MODE", "value": "recover"}
+                and env.pop("RECOVERY_RELEASE_ID", None) == {"name": "RECOVERY_RELEASE_ID", "value": recovery_id},
+                "Recovery mode or pin mismatch")
+        # Compare the remaining configuration with the original rebuild job.
+        env["PUBLISHER_MODE"] = {"name": "PUBLISHER_MODE", "value": PRIVATE[JOB]}
+    else:
+        require("RECOVERY_RELEASE_ID" not in env, "Recovery configuration left active")
     if name in PRIVATE:
         require(env["PUBLISHER_MODE"]["value"] == PRIVATE[name], "Unexpected publisher mode")
         require(env.pop("MIRROR_BUILD")["value"] == image.split("@")[1], "Mirror build mismatch")
@@ -60,13 +70,29 @@ def get(url, origin=None):
         return json.loads(response.read(2049)), response.headers
 
 
-def marker(host):
+def marker(host, *, details=False):
     body, headers = get(host+"/assets/release.json?check="+str(time.time_ns()))
     require(body.get("version") == 1 and body.get("branch") == "live" and
             re.fullmatch("[0-9a-f]{40}", body.get("revision", "")), "Stale marker at "+host)
     release, build = headers["X-PCBC-Release"], headers["X-PCBC-Build"]
     require(all(re.fullmatch("[0-9a-f]{64}", value or "") for value in (release, build)), "Google proof missing")
-    return dict(revision=body["revision"], release=release, build=build)
+    result = dict(revision=body["revision"], release=release, build=build)
+    if details:
+        version = headers.get("X-PCBC-Direct-Version")
+        writer = headers.get("X-PCBC-Writer-Version")
+        frozen = headers.get("X-PCBC-Publication-Frozen")
+        require((version, writer, frozen) in {
+            (None, None, None), ("1", None, None), ("1", "2", None),
+            ("2", "2", None), ("1", None, "1"),
+        }, "Inconsistent publisher state")
+        return result, version, writer == "2", frozen == "1"
+    return result
+
+
+def publication_state():
+    active = marker(APEX, details=True)
+    require(active == marker(GOOGLE, details=True), "Public and origin publisher states disagree")
+    return active
 
 
 def proof():

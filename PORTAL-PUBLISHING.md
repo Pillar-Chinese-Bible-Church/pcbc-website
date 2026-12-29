@@ -2,11 +2,16 @@
 
 Use the Portal to save a draft, review its private preview and approve exactly one change. Events, Sunday School lessons and sermons including bulletin images use the [direct API](DIRECT-PUBLISHING.md). Existing private draft ownership and publication permissions remain in Dashboard. Before activation, Dashboard records the approval and any separate notification decision. The website cannot send subscriber mail.
 
-The publisher reads the current release, accepts one key and full public row or removal, verifies attached image digests, runs the website validations, and binds the preview to the resulting manifest, base release and code build. A stale preview requires re-review. No draft or preview is routed through public Hosting. The publisher stages files privately, reads each back and advances the active pointer with the approval receipt in one Firestore commit.
+## What Publish does
 
-For an unknown result, check the exact approval ID, parent, public marker and current history. Retry using the same request and approval ID only if still needed. If the base changed or a result is ambiguous, keep the draft locked and ask a maintainer to reconcile the original approval. Never retry by approving or sending again. The read-only subscriber history includes the exact parent and expiration timestamp for server-generated expiry. One scheduled path removes ended events after seven complete days. It retains past sermons and previously issued image links.
+1. Dashboard records the editor's approval and optional email decision. The draft stays private until the website accepts the change.
+2. The private website API checks the reviewed input and current revision. It prepares any new media, then commits content, history, an approval receipt and the active version together in Firestore. A concurrent edit makes this write fail.
+3. With the [data profile](DATA-PUBLISHING.md), Dashboard accepts the matching receipt without waiting for a public page or an email. The website renders requested pages against the new version. A shared HTML cache can still serve the previous page for up to 30 seconds.
+4. For an approved email, the subscriber worker independently checks the public revision, exact approval, content and media before delivery. Publishing alone does not authorize a send.
 
-Code deployments follow [the release runbook](AUTOMATIC-RELEASE.md). Repository editorial fixtures and the retired dual-publishing workflow have no authority over production. The optional preview cache can save a second render for up to an hour. A cache miss triggers another render and the result must still match the reviewed digest. The private Portal review record is separate. Keep its hold during unresolved retries.
+If the response is lost, reconcile the original approval ID, parent and target against private history. Keep unresolved drafts locked. Retry only the identical request under the original approval ID. Check the current public revision before any delivery. Never create a second approval to resolve an uncertain result.
+
+The full publisher still stages a complete release and checks its public revision. Code deployments follow the [release runbook](AUTOMATIC-RELEASE.md). Git owns static content. The scheduled expiry removes ended events after seven complete days and retains past sermons and original image links.
 
 ## Email covers
 

@@ -1,5 +1,5 @@
 import { extname } from "node:path";
-import { marker } from "./release.mjs";
+import { marker, variant, imageOverlap, overlapIndex } from "./release.mjs";
 import { weeklyBulletin } from "../lib/weekly-bulletin.js";
 import { weeklySermons } from "../lib/sermon-archive.js";
 import { documentHeaders as originalHeaders } from "../lib/security-headers.js";
@@ -91,7 +91,9 @@ export function websiteFromRelease(current,clock,config) {
         let name = target.pathname.slice(1);
         if (!name || name.endsWith("/")) name += "index.html";
         const event = name.match(/^(?:en\/|zh-hant\/)?events\/([a-z0-9-]+)\//)?.[1];
-        const missing = !Object.hasOwn(files, name) || (event && !(eventEnds[event] > now));
+        const until = variant.test(name) && files[overlapIndex] ? (await imageOverlap(files, bytes))[name] : undefined;
+        const missing = !Object.hasOwn(files, name) || (event && !(eventEnds[event] > now)) ||
+          (until !== undefined && until <= now);
         if (missing) name = (path.match(locale)?.[1] ? path.match(locale)[1] + "/" : "") + "404.html";
         const ext = extname(name);
         const type = types[ext];

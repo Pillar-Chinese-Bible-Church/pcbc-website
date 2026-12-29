@@ -15,7 +15,7 @@ const hash=value=>digest(canonical(value));
 export const previewProof=(base,build,manifest)=>hash([base,build,manifest.releaseId]);
 
 // Repeated edits of a row replace one slot. A collision can only cause a miss.
-function slot(store,{baseReleaseId,collection,key}){
+export function slot(store,{baseReleaseId,collection,key}){
   return store.previewSlot(parseInt(hash([baseReleaseId,collection,key]).slice(0,2),16)%8);
 }
 
@@ -28,7 +28,7 @@ export function sameWindow(data,from,to) {
     data.content.events.items.every(event=>(Date.parse(event.end)>from)===(Date.parse(event.end)>to));
 }
 
-function fresh(doc,pointer,now) {
+export function fresh(doc,pointer,now) {
   const at=Number(doc.fields.at?.integerValue);
   return doc.fields.baseVersion?.stringValue===pointer.updateTime &&
     Number.isSafeInteger(at) && at<=now && now-at<ttl && now-Date.parse(doc.updateTime)<ttl;

@@ -13,6 +13,7 @@ export function localSource(dir) {
 
 // No storage or Firestore write dependency in the public reader. The pinned
 // benchmark reader needs access only to its isolated approved object prefix.
+export const activeProject = "pcbc-production";
 export function googleSource({ WEBSITE_BUCKET: bucket, RELEASE_ID: pin, WEBSITE_DATABASE: db }, request = fetch) {
   assert.match(bucket || "", /^[a-z0-9][a-z0-9-]{2,61}[a-z0-9]$/);
   assert.ok(Boolean(pin) !== Boolean(db), "Choose one release source");
@@ -26,7 +27,7 @@ export function googleSource({ WEBSITE_BUCKET: bucket, RELEASE_ID: pin, WEBSITE_
   }
   async function activeFields() {
     assert.ok(db);
-    const response = await get("https://firestore.googleapis.com/v1/projects/pcbc-production/databases/" + db + "/documents/website/active");
+    const response = await get("https://firestore.googleapis.com/v1/projects/" + activeProject + "/databases/" + db + "/documents/website/active");
     return (await response.json()).fields;
   }
   return {

@@ -25,3 +25,12 @@ src/images/bulletin-*
 
 !.cache/canonical/manifest.json
 !.cache/canonical/files/**
+
+!pilot/reader.mjs
+!pilot/pages.mjs
+!pilot/media.mjs
+!pilot/window.mjs
+!pilot/snapshot.mjs
+!pilot/image-transform.mjs
+!pilot/image-worker.mjs
+!pilot/preview.mjs

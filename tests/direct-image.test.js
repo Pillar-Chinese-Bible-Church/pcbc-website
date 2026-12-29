@@ -8,7 +8,7 @@ import { packageStatic } from "../google/workspace.mjs";
 
 // Exercise the real copy lists without Docker, a registry, or deployment credentials.
 // Image builds separately check the pinned infrastructure files and Linux runtime.
-test("the private image loads from selected source and excludes retired publishing adapters",t=>{
+for (const stage of ["direct","direct-v2"]) test(stage+" loads from selected source without retired adapters",t=>{
   const dir=mkdtempSync(join(tmpdir(),"pcbc-direct-image-"));
   t.after(()=>rmSync(dir,{recursive:true,force:true}));
   const docker=readFileSync("Dockerfile.google","utf8");
@@ -21,7 +21,7 @@ test("the private image loads from selected source and excludes retired publishi
       stages.set(name,current=[...stages.get(parent)??[]]);
     }else if(line.startsWith("COPY "))current.push(line);
   }
-  const copies=stages.get("direct");
+  const copies=stages.get(stage);
   assert.ok(copies.includes("COPY --from=static-inputs /selected/src/ src/"));
   assert.ok(ignore.includes("google/*.md"));
   symlinkSync(resolve("node_modules"),join(dir,"node_modules"),"dir");
@@ -38,6 +38,7 @@ test("the private image loads from selected source and excludes retired publishi
         assert.ok(["lib/","schemas/"].includes(file));
         cpSync(file,target,{recursive:true,filter:path=>!ignore.includes(path)});
       }else{
+        if(file.startsWith("pilot/"))assert(ignore.includes("!"+file));
         assert.ok(!ignore.includes(file));
         cpSync(file,join(target,basename(file)));
       }
@@ -49,8 +50,19 @@ test("the private image loads from selected source and excludes retired publishi
     "google/website_release","google/deploy.py","lib/portal-publication.js","lib/lesson-publication.js",
     "scripts/check-lesson-trees.mjs","scripts/prune-published-content.mjs","content"])
     assert.ok(!existsSync(join(dir,path)),path);
+  assert.equal(existsSync(join(dir,"google/publisher-v2.mjs")),stage==="direct-v2");
+  for(const path of ["pilot/publication.mjs","pilot/loopback.mjs","pilot/api.mjs","google/shadow.mjs","google/shadow-source.json","tests"])
+    assert(!existsSync(join(dir,path)),path);
   execFileSync(process.execPath,["--input-type=module","-e",`
     import "./google/direct.mjs";
+    if ("${stage}"==="direct-v2") {
+      const {publisherV2} = await import("./google/publisher-v2.mjs");
+      for (const mode of ["portal","history","expire","rebuild","recover"]) {
+        const instance = publisherV2({env: { CONTACT_MODE:"production", WEBSITE_ORIGIN:"https://pillarcbc.org",
+           RECAPTCHA_SITE_KEY:"fixture-only", PUBLISHER_MODE:mode }, store:{}});
+        if (typeof instance.handle!=="function" || typeof instance.rebuild!=="function") throw Error();
+      }
+    }
     import "./scripts/check-site.mjs";
     import "./scripts/validate-content.mjs";
     import { staticFiles } from "./google/workspace.mjs";

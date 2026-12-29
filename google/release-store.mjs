@@ -181,6 +181,29 @@ export function googleStore(request=fetch,legacy,clock=Date.now) {
       if(lease)await lease.verify();
       await put(prefix+"manifest.json",Buffer.from(canonical(manifest)),lease);
     },
+    async activateData(previous, fields, content, create, lease) {
+      assert(!legacy && !previous.fields.publicationFrozen);
+      assert.equal(fields.directVersion.integerValue, "2");
+      const pin = fields.releaseId.stringValue;
+      assert.match(pin, id);
+      assert.equal(lease.candidate, pin);
+      assert.equal(previous.fields.websiteBuild.stringValue, fields.websiteBuild.stringValue);
+      const writes = [lease.release];
+      const add = (path, value, currentDocument = { exists: false }) =>
+        writes.push({ update: { name: database + "/" + path, fields: value }, currentDocument });
+      add("websiteReleases/" + pin, { ...fields, contentJson: { stringValue: content } });
+      for (const [path, record] of create) {
+        assert.match(path, /^website(?:Revisions\/[0-9a-f]{40}|Approvals\/[0-9a-f-]{36})$/);
+        add(path, { record: { stringValue: canonical(record) } });
+      }
+      add("website/active", { ...fields, rollbackId: previous.fields.releaseId }, { updateTime: previous.updateTime });
+      // The data publisher just verified ownership after uploads and before
+      // the final clock check. The atomic release write fences its exact stamp.
+      lease.check();
+      if (!await commit(writes, lease.check)) return false;
+      lease.done();
+      return true;
+    },
     async activate(previous,manifest,content,direct) {
       assert.ok(!previous?.fields.directVersion || direct, "Direct publication already active");
       const fields=Object.fromEntries(Object.entries(marker(manifest)).filter(([k])=>k!=="version")
@@ -201,6 +224,8 @@ export function googleStore(request=fetch,legacy,clock=Date.now) {
         writes.push(direct.lease.release);
         fields.websiteBuild={stringValue:direct.build};
         fields.directVersion={integerValue:"1"};
+        if(direct.transition==="freeze")fields.publicationFrozen={booleanValue:true};
+        if(direct.transition==="enable")fields.dataPublisher={booleanValue:true};
         for(const [path,record] of direct.create) {
           assert.match(path,/^website(?:Revisions\/[0-9a-f]{40}|Approvals\/[0-9a-f-]{36})$/);
           writes.push({update:{name:database+"/"+path,fields:{record:{stringValue:canonical(record)}}},

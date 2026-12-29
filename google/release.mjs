@@ -64,3 +64,31 @@ export function verifyManifest(manifest, expected) {
   }
   return manifest;
 }
+
+// This existing reader prefix is never directly routable. Keep both the
+// release and each file's metadata in the unmodified retention schema.
+export const overlapIndex = "assets/sermon-weeks/image-overlap.txt";
+export const variant = /^img\/[A-Za-z0-9_-]{10}-[1-9]\d{0,4}\.(?:jpeg|webp)$/;
+export const overlapMs = 15 * 60 * 1000;
+export const overlapLimit = { count: 128, bytes: 16 << 20 };
+
+export async function imageOverlap(files, read) {
+  if (!Object.hasOwn(files, overlapIndex)) return {};
+  const entry = files[overlapIndex];
+  assert(entry.size <= 16384);
+  const bytes = await read(overlapIndex);
+  assert.equal(bytes.length, entry.size);
+  assert.equal(digest(bytes), entry.sha256);
+  const table = JSON.parse(bytes);
+  assert.equal(canonical(table), bytes.toString());
+  assert(table && typeof table === "object" && !Array.isArray(table));
+  assert(Object.keys(table).length <= overlapLimit.count);
+  let total = 0;
+  for (const [name, until] of Object.entries(table)) {
+    assert(variant.test(name) && Number.isSafeInteger(until) && until > 0);
+    assert(Object.hasOwn(files, name));
+    total += files[name].size;
+  }
+  assert(total <= overlapLimit.bytes);
+  return table;
+}

@@ -39,27 +39,42 @@ async function receipt(store,approvalId,requestHash){
   return record.result;
 }
 
-function cleanup(env){
+export function cleanupEnvironment(env,lease){
+  assert(["expire","rebuild"].includes(env.PUBLISHER_MODE));
+  assert.equal(lease.candidate,"cleanup");
+  const stamp=lease.release.currentDocument.updateTime;
+  assert(Number.isFinite(Date.parse(stamp)));
+  return {RELEASE_CLEANUP:env.RELEASE_CLEANUP,RELEASE_PINS:env.RELEASE_PINS,
+    RELEASE_CLEANUP_LEASE:stamp,...(env.RELEASE_ASSET_CLEANUP==="active"?{RELEASE_ASSET_CLEANUP:"active"}:{})};
+}
+function cleanup(env,lease){
   if(!env.RELEASE_CLEANUP)return;
   const report=execFileSync("/usr/bin/python3",["-I","-B","/app/google/direct_retention.py"],{
-    env:{RELEASE_CLEANUP:env.RELEASE_CLEANUP,RELEASE_PINS:env.RELEASE_PINS},
+    env:cleanupEnvironment(env,lease),
     timeout:180000,stdio:"pipe",encoding:"utf8"});
   console.log(JSON.stringify({retention:JSON.parse(report)}));
 }
 export function publisher({env=process.env,store=googleStore(),clock=Date.now,build=packaged,
-    renderer=render,retention=retain}={}){
+    renderer=render,retention=retain,publication}={}){
   productionConfig(env);
   assert.match(build||"",id);
   const mode=env.PUBLISHER_MODE;
   assert(["portal","history","expire","rebuild"].includes(mode));
   const key=env.RECAPTCHA_SITE_KEY;
+  const activeView=publication?.activeView??readPublished;
+  const processRequest=publication?.process??processCandidate;
+  function legacyAllowed(pointer){
+    return pointer?.fields?.directVersion?.integerValue==="1" &&
+      !pointer.fields.publicationFrozen && !pointer.fields.dataPublisher;
+  }
   async function execute(action,request,deadline=clock()+writeBudgetMs){
     try{
       const result=await reconcile(action,request,deadline);
       if(action==="publish")await discardPreview(store,request);
       return result;
     }finally{
-      if(action==="expire")await sweepPreviews(store,clock());
+      if(action==="expire" && (publication || legacyAllowed(await store.active())))
+        await sweepPreviews(store,clock());
     }
   }
   async function reconcile(action,request,deadline){
@@ -95,9 +110,11 @@ export function publisher({env=process.env,store=googleStore(),clock=Date.now,bu
       if(action==="render")requireInput(typeof request.path==="string");
     }else keys(request,[]);
     const pointer=await store.active();
-    const view=await readPublished(store,pointer);
+    if(!publication)requireInput(legacyAllowed(pointer),409,"buildChanged");
+    const view=await activeView(store,pointer);
     const {releaseId:baseReleaseId}=view.summary;
     if(!rebuild){
+      requireInput(!pointer.fields.publicationFrozen,409,"buildChanged");
       requireInput(pointer.fields.websiteBuild?.stringValue===build,409,"buildChanged");
       if(!expireOnly)requireInput(request.baseReleaseId===baseReleaseId,409,"stale");
     }
@@ -106,13 +123,14 @@ export function publisher({env=process.env,store=googleStore(),clock=Date.now,bu
     // release retention still run in the outer handlers.
     if(expireOnly && !eventRetention(view.content.events.items,clock()).expired.length)
       return {...view.summary,unchanged:true};
-    return processCandidate({action,request,requestHash,pointer,view,store,clock,build,key,renderer,retention,deadline});
+    return processRequest({action,request,requestHash,pointer,view,store,clock,build,key,renderer,retention,deadline});
   }
 
   async function retire(){
     if(env.RELEASE_CLEANUP)await store.exclusive("cleanup",async lease=>{
       await lease.verify();
-      cleanup(env);
+      if(!publication)requireInput(legacyAllowed(await store.active()),409,"buildChanged");
+      cleanup(env,lease);
     });
   }
   async function dispatch(request){
@@ -123,11 +141,15 @@ export function publisher({env=process.env,store=googleStore(),clock=Date.now,bu
     if(request.method==="GET" && ["history","portal"].includes(mode)){
       if(path==="/v1/active"&&!url.search){
         const pointer=await store.active();
-        const {summary,content}=await readPublished(store,pointer);
+        const {summary,content}=await activeView(store,pointer);
         if(mode==="portal"){
           const activeBuild=pointer.fields.websiteBuild?.stringValue;
           assert.match(activeBuild,id);
-          return {...summary,content:editorial(content),build:activeBuild};
+          const enabled=publication && !pointer.fields.publicationFrozen &&
+            (pointer.fields.dataPublisher?.booleanValue===true || pointer.fields.directVersion.integerValue==="2");
+          const paused=pointer.fields.publicationFrozen || (publication ? !enabled : pointer.fields.dataPublisher);
+          return {...summary,content:editorial(content),build:activeBuild,...(paused?{publishingPaused:true}:{}),
+            ...(enabled?{previewVersion:2,previewEpoch:digest(pointer.updateTime)}:{})};
         }
         return {...summary,content:editorial(content)};
       }
