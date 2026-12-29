@@ -4,8 +4,8 @@ import { posterVariants } from "../pilot/media.mjs";
 import { windowFor } from "../pilot/window.mjs";
 import { processCandidate } from "./direct-activation.mjs";
 import { retainMedia } from "./direct-render.mjs";
-import { readPublished, hydrate, expire, image, indexedCandidate, mediaIndex, requireInput, capacitySignal } from "./direct-content.mjs";
-import { bindAssets, dataFields, dataIdentity, original, priorIndex, staticBase, staticVariants, verifiedIndex } from "./approved-assets.mjs";
+import { hydrate, expire, image, indexedCandidate, mediaIndex, requireInput, capacitySignal } from "./direct-content.mjs";
+import { bindAssets, dataFields, original, priorIndex, staticBase, staticVariants, verifiedIndex } from "./approved-assets.mjs";
 import { canonical, digest, id, overlapMs } from "./release.mjs";
 import { editorial } from "./workspace.mjs";
 import { fresh, sameWindow, slot } from "./preview-cache.mjs";
@@ -19,25 +19,6 @@ function dataSource(store) {
     get: (pin, name) => store.read("releases/" + pin + "/" + name),
     asset: hash => store.read("published-assets/" + hash),
   };
-}
-
-export async function activeView(store, pointer) {
-  const { fields } = pointer;
-  if (fields.directVersion.integerValue === "1") {
-    if (fields.dataPublisher) assert(enabled(fields) && !fields.publicationFrozen);
-    if (fields.publicationFrozen) assert.equal(fields.publicationFrozen.booleanValue, true);
-    return readPublished(store, pointer);
-  }
-  dataIdentity(fields);
-  assert(!fields.publicationFrozen && !fields.dataPublisher);
-  return readPublished({ async doc(path) {
-    const doc = await store.doc(path);
-    if (path.startsWith("websiteReleases/")) {
-      assert.deepEqual(doc.fields.directVersion, fields.directVersion);
-      assert.deepEqual(doc.fields.websiteBuild, fields.websiteBuild);
-    }
-    return doc;
-  } }, pointer, "2");
 }
 
 async function rebuild(context, recover, expected) {

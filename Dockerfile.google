@@ -29,7 +29,7 @@ COPY schemas/ schemas/
 COPY scripts/validate-content.mjs scripts/check-event-contract.mjs scripts/check-portal-events.mjs scripts/
 COPY --from=static-inputs /selected/src/ src/
 COPY google/fields.mjs google/legacy-settings.mjs google/legacy-settings.json google/direct-seed.json google/
-COPY google/workspace.mjs google/direct-content.mjs google/release.mjs google/source-inventory.mjs google/
+COPY google/workspace.mjs google/direct-read.mjs google/direct-content.mjs google/release.mjs google/source-inventory.mjs google/
 COPY google/canonical.mjs google/canonical-reader.mjs google/review-headers.mjs google/reader.mjs google/
 COPY google/credentials.mjs google/storage.mjs google/server.mjs google/
 COPY google/canonical-active.mjs google/shadow-source.mjs google/shadow-source.json google/
@@ -147,9 +147,9 @@ CMD ["node", "google/canonical-active.mjs"]
 
 # Dedicated private Cloud Run services and the code-only re-render job.
 FROM retained-renderer AS direct
-COPY --chown=node:node google/direct.mjs google/direct-activation.mjs google/direct-content.mjs google/direct-render.mjs google/
+COPY --chown=node:node google/direct.mjs google/direct-activation.mjs google/direct-read.mjs google/direct-content.mjs google/direct-render.mjs google/
 COPY --chown=node:node google/direct_retention.py google/preview-cache.mjs google/server.mjs google/
-RUN node --input-type=module -e "import { staticFiles } from './google/workspace.mjs';staticFiles()"
+RUN node --input-type=module -e "import './google/direct-activation.mjs';import { staticFiles } from './google/workspace.mjs';staticFiles()"
 ENTRYPOINT ["node", "google/direct.mjs"]
 
 # Activated only by the reviewed data profile. The full renderer stays
@@ -158,7 +158,7 @@ FROM direct AS direct-v2
 COPY --chown=node:node google/publisher-v2.mjs google/data-activation.mjs google/approved-assets.mjs google/storage.mjs google/
 COPY --chown=node:node pilot/snapshot.mjs pilot/preview.mjs pilot/pages.mjs pilot/window.mjs pilot/media.mjs pilot/
 COPY --chown=node:node pilot/image-transform.mjs pilot/image-worker.mjs pilot/
-RUN node --input-type=module -e "import { publisherV2 } from './google/publisher-v2.mjs';if (typeof publisherV2 !== 'function') process.exit(1)"
+RUN node --input-type=module -e "import './google/data-activation.mjs';import { publisherV2 } from './google/publisher-v2.mjs';if (typeof publisherV2 !== 'function') process.exit(1)"
 ENTRYPOINT ["node", "google/publisher-v2.mjs"]
 
 # Preserve the original default even when the caller omits --target.

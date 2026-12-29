@@ -6,23 +6,14 @@ import { existsSync,lstatSync,mkdirSync,mkdtempSync,readFileSync,readdirSync,rea
 import { dirname,join,resolve,sep } from "node:path";
 import { parseHTML } from "linkedom";
 import { canonical,describe,digest,id,marker,sha,verifyManifest } from "./release.mjs";
-import { deliveryPolicy,directEndpoint } from "./review-headers.mjs";
+import { apex,deliveryPolicy,directEndpoint,publicKey } from "./review-headers.mjs";
+export { apex,productionConfig } from "./review-headers.mjs";
 
-export const apex="https://pillarcbc.org";
 export const publicRobots="User-agent: *\nAllow: /\nSitemap: "+apex+"/sitemap.xml\n";
 export const locales=[["","zh-Hans"],["en/","en"],["zh-hant/","zh-Hant"]];
 const policy=deliveryPolicy(directEndpoint).contactPolicy;
 const contact=/^(?:en\/|zh-hant\/)?contact\/index\.html$/;
-const publicKey=/^[a-zA-Z0-9_-]{1,128}$/;
 const scriptHash=digest(readFileSync(new URL("../src/assets/contact.js",import.meta.url)));
-
-export function productionConfig(env) {
-  assert.equal(env.CONTACT_MODE,"production");
-  assert.equal(env.WEBSITE_ORIGIN,apex);
-  assert.match(env.RECAPTCHA_SITE_KEY||"",publicKey);
-  for(const name of ["RESEND_API_KEY","LIMITER_SALT","TURNSTILE_SECRET_KEY","RELEASE_DIR","RELEASE_ID","FIRESTORE_EMULATOR_HOST"])
-    assert.ok(!env[name],"Unexpected active reader or mirror configuration");
-}
 
 export async function verifyActiveForm(release,key,previous) {
   // During a rolling release, accept the precise prior client under the same

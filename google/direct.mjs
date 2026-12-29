@@ -1,17 +1,13 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { processCandidate } from "./direct-activation.mjs";
 import { canonical,digest,id,sha } from "./release.mjs";
-import { eventRetention } from "../lib/events.js";
 import { editorial } from "./workspace.mjs";
 import { packaged } from "./packaged.mjs";
-import { productionConfig } from "./canonical.mjs";
+import { productionConfig } from "./review-headers.mjs";
 import { LeaseConflict,writeBudgetMs } from "./writer-lease.mjs";
 import { googleStore } from "./release-store.mjs";
 import { serve } from "./server.mjs";
-import { capacitySignal,historical,image,keys,readPublished,Rejection,requireInput,uuid } from "./direct-content.mjs";
-import { render,retain } from "./direct-render.mjs";
-import { discardPreview,sweepPreviews } from "./preview-cache.mjs";
+import { capacitySignal,historical,image,keys,readPublished,Rejection,requireInput,uuid } from "./direct-read.mjs";
 
 const input=["baseReleaseId","collection","key","row","media"];
 const bodyLimit=24*1024*1024;
@@ -55,21 +51,21 @@ function cleanup(env,lease){
   console.log(JSON.stringify({retention:JSON.parse(report)}));
 }
 export function publisher({env=process.env,store=googleStore(),clock=Date.now,build=packaged,
-    renderer=render,retention=retain,publication}={}){
+    renderer,retention,publication}={}){
   productionConfig(env);
   assert.match(build||"",id);
   const mode=env.PUBLISHER_MODE;
   assert(["portal","history","expire","rebuild"].includes(mode));
   const key=env.RECAPTCHA_SITE_KEY;
   const activeView=publication?.activeView??readPublished;
-  const processRequest=publication?.process??processCandidate;
   function legacyAllowed(pointer){
     return pointer?.fields?.directVersion?.integerValue==="1" &&
       !pointer.fields.publicationFrozen && !pointer.fields.dataPublisher;
   }
   async function execute(action,request,deadline=clock()+writeBudgetMs){
+    const {discardPreview,sweepPreviews}=await import("./preview-cache.mjs");
     try{
-      const result=await reconcile(action,request,deadline);
+      const result=await reconcile(action,request,deadline,discardPreview);
       if(action==="publish")await discardPreview(store,request);
       return result;
     }finally{
@@ -77,7 +73,7 @@ export function publisher({env=process.env,store=googleStore(),clock=Date.now,bu
         await sweepPreviews(store,clock());
     }
   }
-  async function reconcile(action,request,deadline){
+  async function reconcile(action,request,deadline,discardPreview){
     try{return await attempt(action,request,deadline);}
     catch(error){
       // A winning request can commit between our first receipt lookup and
@@ -121,11 +117,15 @@ export function publisher({env=process.env,store=googleStore(),clock=Date.now,bu
     // The release and editorial index are verified above. An expiry with
     // nothing due needs no original uploads. Preview sweeping and normal
     // release retention still run in the outer handlers.
-    if(expireOnly && !eventRetention(view.content.events.items,clock()).expired.length){
-      const contentBytes = Buffer.byteLength(canonical(editorial(view.content)));
-      console.log(JSON.stringify({ pcbcPublishing: capacitySignal(contentBytes) ?? "capacityOK", contentBytes }));
-      return {...view.summary,unchanged:true};
+    if(expireOnly){
+      const {eventRetention}=await import("../lib/events.js");
+      if(!eventRetention(view.content.events.items,clock()).expired.length){
+        const contentBytes = Buffer.byteLength(canonical(editorial(view.content)));
+        console.log(JSON.stringify({ pcbcPublishing: capacitySignal(contentBytes) ?? "capacityOK", contentBytes }));
+        return {...view.summary,unchanged:true};
+      }
     }
+    const processRequest=publication?.process??(await import("./direct-activation.mjs")).processCandidate;
     return processRequest({action,request,requestHash,pointer,view,store,clock,build,key,renderer,retention,deadline});
   }
 

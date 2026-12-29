@@ -2,8 +2,28 @@
 // query parameter, preview proof or an environment flag in the v1 image.
 import assert from "node:assert/strict";
 import { publisher } from "./direct.mjs";
-import { activeView, processData } from "./data-activation.mjs";
+import { readPublished } from "./direct-read.mjs";
+import { dataIdentity } from "./approved-assets.mjs";
 import { serve } from "./server.mjs";
+
+async function activeView(store, pointer) {
+  const { fields } = pointer;
+  if (fields.directVersion.integerValue === "1") {
+    if (fields.dataPublisher) assert(fields.dataPublisher.booleanValue === true && !fields.publicationFrozen);
+    if (fields.publicationFrozen) assert.equal(fields.publicationFrozen.booleanValue, true);
+    return readPublished(store, pointer);
+  }
+  dataIdentity(fields);
+  assert(!fields.publicationFrozen && !fields.dataPublisher);
+  return readPublished({ async doc(path) {
+    const doc = await store.doc(path);
+    if (path.startsWith("websiteReleases/")) {
+      assert.deepEqual(doc.fields.directVersion, fields.directVersion);
+      assert.deepEqual(doc.fields.websiteBuild, fields.websiteBuild);
+    }
+    return doc;
+  } }, pointer, "2");
+}
 
 export function publisherV2({ env = process.env, ...options } = {}) {
   const recover = env.PUBLISHER_MODE === "recover";
@@ -13,7 +33,10 @@ export function publisherV2({ env = process.env, ...options } = {}) {
     assert.match(expected, /^[a-f0-9]{64}$/);
   }
   return publisher({ ...options, env: recover ? { ...env, PUBLISHER_MODE: "rebuild", RELEASE_CLEANUP: undefined, RELEASE_ASSET_CLEANUP: undefined } : env,
-    publication: { activeView, process: context => processData(context, recover, expected) } });
+    publication: { activeView, async process(context) {
+      const { processData } = await import("./data-activation.mjs");
+      return processData(context, recover, expected);
+    } } });
 }
 
 if (import.meta.main) {

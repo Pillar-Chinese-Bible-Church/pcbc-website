@@ -2,7 +2,6 @@
 // are reachable only through the validated active release and its index.
 import assert from "node:assert/strict";
 import { canonical, digest, id, sha, imageOverlap, overlapIndex, overlapLimit, variant } from "./release.mjs";
-import { parseHTML } from "linkedom";
 import { releaseReader } from "./storage.mjs";
 
 export const original = /^images\/(?:bulletin-([a-f0-9]{64})\.jpg|event-[a-z0-9]+(?:-[a-z0-9]+)*-([a-f0-9]{16})\.(?:jpe?g|webp|png))$/;
@@ -96,6 +95,7 @@ function imagePaths(tags) {
 // Check exact widths in the verified base, excluding dynamic event cards. A
 // gallery can share the poster's bytes but only some of its responsive sizes.
 export async function staticVariants(base) {
+  const { parseHTML } = await import("linkedom");
   const pages = await Promise.all(["index.html", "about/index.html"].map(name => base.bytes(name)));
   const paths = new Set();
   for (const html of pages) {
@@ -110,6 +110,7 @@ export async function staticVariants(base) {
 // Read only the approved detail page. The same lookup supplies both the
 // initial data-release inventory and the full-release reader.
 export async function posterPaths(base, slug) {
+  const { parseHTML } = await import("linkedom");
   const html = (await base.bytes("events/" + slug + "/index.html")).toString();
   const { document } = parseHTML(html);
   const tags = document.querySelectorAll(".event-description img, .event-description source");
