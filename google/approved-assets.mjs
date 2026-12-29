@@ -80,6 +80,33 @@ export async function staticBase(source, pointer) {
   return base;
 }
 
+function imagePaths(tags) {
+  const paths = new Set();
+  for (const tag of tags) {
+    for (const key of ["src", "srcset"]) {
+      const attr = tag.getAttribute(key);
+      if (!attr) continue;
+      for (const item of attr.split(",")) paths.add(item.trim().split(/\s+/)[0]);
+    }
+  }
+  return paths;
+}
+
+// The shared home and about templates render the Git artwork in every locale.
+// Check exact widths in the verified base, excluding dynamic event cards. A
+// gallery can share the poster's bytes but only some of its responsive sizes.
+export async function staticVariants(base) {
+  const pages = await Promise.all(["index.html", "about/index.html"].map(name => base.bytes(name)));
+  const paths = new Set();
+  for (const html of pages) {
+    const { document } = parseHTML(html.toString());
+    for (const card of document.querySelectorAll(".event-card")) card.remove();
+    for (const path of imagePaths(document.querySelectorAll("img, source")))
+      if (path.startsWith("/") && variant.test(path.slice(1))) paths.add(path.slice(1));
+  }
+  return paths;
+}
+
 export async function priorIndex(source, pointer, view, base) {
   const { files, eventEnds } = base.manifest;
   if (pointer.fields.directVersion.integerValue === "2") {
@@ -103,19 +130,11 @@ export async function priorIndex(source, pointer, view, base) {
     assert.equal(files[name].sha256, view.media[name.slice(7)]);
     const html = (await base.bytes("events/" + row.slug + "/index.html")).toString();
     const { document } = parseHTML(html);
-    const paths = [];
-    for (const tag of document.querySelectorAll(".event-description img, .event-description source")) {
-      for (const key of ["src", "srcset"]) {
-        const attr = tag.getAttribute(key);
-        if (!attr) continue;
-        for (const item of attr.split(",")) {
-          const path = item.trim().split(/\s+/)[0];
-          assert(path.startsWith("/") && variant.test(path.slice(1)));
-          paths.push(path.slice(1));
-        }
-      }
-    }
-    index.posters[name] = [...new Set(paths)].sort();
+    const tags = document.querySelectorAll(".event-description img, .event-description source");
+    index.posters[name] = [...imagePaths(tags)].map(path => {
+      assert(path.startsWith("/") && variant.test(path.slice(1)));
+      return path.slice(1);
+    }).sort();
   }
   return verifiedIndex(index, files);
 }

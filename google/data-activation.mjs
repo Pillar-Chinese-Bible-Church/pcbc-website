@@ -5,7 +5,7 @@ import { windowFor } from "../pilot/window.mjs";
 import { processCandidate } from "./direct-activation.mjs";
 import { retainMedia } from "./direct-render.mjs";
 import { readPublished, hydrate, expire, image, indexedCandidate, mediaIndex, requireInput } from "./direct-content.mjs";
-import { bindAssets, dataFields, dataIdentity, original, priorIndex, staticBase, verifiedIndex } from "./approved-assets.mjs";
+import { bindAssets, dataFields, dataIdentity, original, priorIndex, staticBase, staticVariants, verifiedIndex } from "./approved-assets.mjs";
 import { canonical, digest, id, overlapMs } from "./release.mjs";
 import { editorial } from "./workspace.mjs";
 import { fresh, sameWindow, slot } from "./preview-cache.mjs";
@@ -124,7 +124,11 @@ async function planAssets({ store, pointer, view }, data, now) {
     index.posters[path] = paths.sort();
   }
   const active = new Set(Object.values(index.posters).flat());
-  for (const name of Object.values(previous).flat()) if (!active.has(name)) expires[name] ??= now + overlapMs;
+  const retired = Object.values(previous).flat().filter(name => !active.has(name));
+  if (retired.some(name => Object.hasOwn(base.manifest.files, name))) {
+    for (const name of await staticVariants(base)) active.add(name);
+  }
+  for (const name of retired) if (!active.has(name)) expires[name] ??= now + overlapMs;
   for (const [name, until] of Object.entries(expires)) {
     if (active.has(name)) delete expires[name];
     else if (until <= now) {

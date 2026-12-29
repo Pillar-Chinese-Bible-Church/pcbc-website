@@ -3,7 +3,7 @@ import test from "node:test";
 import { randomUUID } from "node:crypto";
 import { Worker } from "node:worker_threads";
 import { execFileSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import sharp from "sharp";
 import { start, call } from "./fixture.mjs";
@@ -82,14 +82,14 @@ test("verified media reuse, interrupted upload, immutable subscriber links, date
   let transforms = 0;
   const send = Worker.prototype.postMessage;
   t.mock.method(Worker.prototype, "postMessage", function (message, ...args) {
-    if (message?.html || message?.bytes) transforms++;
+    if (message?.html || message?.bytes || message?.names) transforms++;
     return send.call(this, message, ...args);
   });
   async function text(number) {
     const row = { ...data.content.events.items[0], title: { zh: "聚会", en: "Edit " + number } };
     transforms = 0;
     const approval = await prepare({ collection:"events", key:row.slug, row, media:{} });
-    if (number < 3) assert.equal(transforms, 6, "only the private review transforms six pages");
+    assert.equal(transforms, 0, "a text-only event preview skips unrelated posters");
     const reads = f.reads.length;
     const uploads = f.uploads.length;
     transforms = 0;
@@ -181,4 +181,51 @@ test("verified media reuse, interrupted upload, immutable subscriber links, date
     ...[firstCover,nextCover].map(value=>["/images/bulletin-"+digest(value)+".jpg",value])])
     assert.deepEqual(await get(url),bytes);
   await get(coverPath,404);
+});
+
+test("retiring posters keeps Git artwork and gallery widths, but expires poster-only sizes", async t => {
+  const initial = fixture(), row = initial.content.events.items[0];
+  const gallery = poster(row, readFileSync("src/images/dinner.jpg"));
+  const hero = poster({ ...row, slug: "other" }, readFileSync("src/images/building.jpg"));
+  // The gallery poster is already in the full base. The second poster is added by v2.
+  const data = candidate(initial, { ...gallery, baseReleaseId: "c".repeat(64) }, at, "b".repeat(64));
+  const f = await start({ data });
+  t.after(f.close);
+  const portal = f.app();
+  let baseReleaseId = f.manifest.releaseId;
+  async function publish(change) {
+    const input = { ...change, baseReleaseId };
+    const { previewDigest } = await call(portal, "preview", input);
+    const result = await call(portal, "publish", { ...input, previewDigest, approvalId: randomUUID() });
+    baseReleaseId = result.releaseId;
+    const hash = f.docs.get("website/active").fields.assetDigest.stringValue;
+    const index = JSON.parse(f.objects.get("published-assets/" + hash));
+    verifyRetention(f, index);
+    return index;
+  }
+  const before = await publish(hero);
+  const heroPaths = before.posters[hero.row.image.slice(1)];
+  const galleryPaths = before.posters[gallery.row.image.slice(1)];
+  const onlyPoster = galleryPaths.filter(name => name.includes("-1280."));
+  assert.equal(onlyPoster.length, 2);
+  const shared = [...heroPaths, ...galleryPaths.filter(name => !onlyPoster.includes(name))];
+  const remove = key => publish({ collection: "events", key, row: null, media: {} });
+  await remove(gallery.key);
+  const after = await remove(hero.key);
+  assert.deepEqual(Object.keys(after.expires).sort(), onlyPoster.sort());
+  f.time.now += overlapMs + 1;
+  const home = await (await f.read("/")).text();
+  for (const name of shared) {
+    assert(home.includes(name), name);
+    const res = await f.read("/" + name);
+    assert.equal(res.status, 200, name);
+    assert.equal(digest(Buffer.from(await res.arrayBuffer())), before.files[name].sha256);
+  }
+  for (const name of onlyPoster) {
+    assert(!home.includes(name));
+    assert.equal((await f.read("/" + name)).status, 404);
+  }
+  const pruned = await publish({ collection: "events", key: row.slug, row, media: {} });
+  for (const name of onlyPoster) assert(!pruned.files[name]);
+  for (const name of shared) assert.deepEqual(pruned.files[name], before.files[name]);
 });
