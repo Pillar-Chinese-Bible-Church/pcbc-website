@@ -42,6 +42,25 @@
 .sermon-play { position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%); display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; background: rgba(19,40,63,.88); color: white; font-size: 18px; }
 .sermon-sample-thumbnail .sermon-play { position: static; transform: none; background: rgba(255,255,255,.14); }
 .sermon-no-recording { background: #F5F2EB; color: var(--muted); padding: 20px; text-align: center; font-size: .9rem; }
+/* Use the finished archive grids and line heights while individual records load. */
+.archive-feedback:not(.sermon-actions) { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 18px; }
+.archive-feedback .archive-placeholder > span { visibility: hidden; }
+.archive-feedback .sermon-text-link.archive-placeholder { border-radius: 4px; background: linear-gradient(var(--line), var(--line)) center / 100% .8em no-repeat; }
+[data-archive-error]:not([hidden]) ~ :is(.archive-placeholder, [role="status"]) { display: none; }
+@media (scripting: enabled) { [data-archive-error][hidden] ~ a { display: none; } }
+@media (scripting: none) { .archive-feedback .archive-placeholder[aria-hidden] { display: none; } }
+.archive-placeholder, .archive-line::before { background: var(--line); }
+.archive-line { display: flex; align-items: center; height: 1lh; }
+.archive-line::before { content: ""; width: min(74%, 22em); height: .8em; border-radius: 4px; }
+.sermon-meta.archive-line::before { width: min(44%, 13em); }
+.sermon-actions.archive-line { font-size: .95rem; }
+.sermon-actions.archive-line::before { width: min(62%, 17em); }
+.sermon-search-field .archive-placeholder { height: calc(1lh + 18px); border-radius: 6px; }
+.sermon-search-field:nth-child(2) .archive-placeholder { width: 10em; }
+@media (prefers-reduced-motion: no-preference) {
+  .archive-placeholder, .archive-line::before { animation: archive-pulse 1.5s ease-in-out 3; }
+  @keyframes archive-pulse { 50% { opacity: .55; } }
+}
 .sermon-channel, .sermon-not-ready, .sermon-no-bulletin { padding-block: 24px; }
 .sermon-empty { padding-block: 24px; max-width: 44em; }
 .sermon-empty p { color: var(--muted); margin-top: 14px; }

@@ -4,6 +4,9 @@
     <div class="wrap"><h1>{{ s.title }}</h1></div>
   </section>
 
+  {% if archivePending %}
+  {% include "sermons/archive-skeleton.njk" %}
+  {% else %}
   {% if sd.current %}
   {% set e = sd.current %}
   {% set entryUrl = sermonBase + "/sermons/" + e.date + "/" %}
@@ -87,4 +90,5 @@
     {% endif %}
     {% if sd.preview %}<p class="sample-label">{{ s.sample }}</p>{% endif %}
   </section>
+  {% endif %}
 </main>

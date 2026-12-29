@@ -66,7 +66,7 @@
           <a href="{{ L.prefix }}/sunday-school/"{% if lessonPage %} aria-current="page"{% endif %}>{{ school.title }}</a>
         </div>
       </details>
-      {% if eventData.upcoming.length %}<a href="{{ home }}#events" data-nav-section="events" data-events-nav data-last-event-end="{{ eventData.latestEnd }}">{{ u.nav.events }}</a>{% endif %}
+      {% if eventData.upcoming.length or eventData.latestEnd or eventData.pending %}<a href="{{ home }}#events" data-nav-section="events" data-events-nav data-last-event-end="{{ eventData.latestEnd }}">{{ u.nav.events }}</a>{% endif %}
       <a href="{{ home }}#groups" data-nav-section="groups">{{ u.nav.groups }}</a>
       <a href="{{ L.prefix }}/about/"{% if pagePath == '/about/' %} aria-current="page"{% endif %}>{{ u.nav.about }}</a>
       <a href="{{ L.prefix }}/teach/"{% if pagePath == "/teach/" %} aria-current="page"{% endif %}>{{ u.nav.beliefs }}</a>

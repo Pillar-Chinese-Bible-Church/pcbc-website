@@ -1,5 +1,65 @@
-const search = document.querySelector("[data-sermon-search]");
-if (search) initializeSearch(search);
+const pendingArchive = document.querySelector("main [data-archive-pending]");
+if (pendingArchive) loadArchive(pendingArchive);
+else {
+  const search = document.querySelector("[data-sermon-search]");
+  if (search) initializeSearch(search);
+}
+
+// Keep the page frame, title and navigation live. Both archive types use
+// the same approved server-rendered markup as their full-page fallback.
+function loadArchive(placeholder) {
+  const main = placeholder.closest("main");
+  const heading = main.querySelector(".page-heading");
+  const retry = main.querySelector("[data-archive-retry]");
+  const error = main.querySelector("[data-archive-error]");
+  let active;
+  async function populate() {
+    if (active || !placeholder.isConnected) return;
+    const request = new AbortController();
+    active = request;
+    const timeout = setTimeout(() => request.abort(), 12000);
+    error.hidden = true;
+    retry.hidden = true;
+    try {
+      const url = new URL(location.pathname, location.origin);
+      url.searchParams.set("view", "full");
+      const response = await fetch(url, { signal: request.signal, redirect: "error", cache: "no-store" });
+      if (!response.ok) throw new Error("Archive unavailable");
+      const template = document.createElement("template");
+      template.innerHTML = await response.text();
+      if (active !== request) return;
+      const populated = template.content.querySelector("main#main");
+      const title = populated?.querySelector(".page-heading");
+      if (!title || populated.className !== main.className || populated.querySelector("[data-archive-pending]") ||
+          title.textContent.trim() !== heading.textContent.trim()) throw new Error("Unexpected archive");
+      const restoreFocus = main.contains(document.activeElement) && !heading.contains(document.activeElement);
+      title.remove();
+      main.replaceChildren(heading, ...populated.children);
+      const search = main.querySelector("[data-sermon-search]");
+      if (search) initializeSearch(search);
+      if (restoreFocus) {
+        heading.tabIndex = -1;
+        heading.focus({ preventScroll: true });
+      }
+      const anchor = document.getElementById(location.hash.slice(1));
+      if (anchor && main.contains(anchor) && !window.scrollY) anchor.scrollIntoView();
+    } catch {
+      if (active !== request) return;
+      error.hidden = false;
+      retry.hidden = false;
+    } finally {
+      clearTimeout(timeout);
+      if (active === request) active = null;
+    }
+  }
+  retry.addEventListener("click", populate);
+  window.addEventListener("pagehide", () => {
+    active?.abort();
+    active = null;
+  });
+  window.addEventListener("pageshow", event => { if (event.persisted) populate(); });
+  populate();
+}
 
 function initializeSearch(search) {
   const base = search.dataset.sermonSearch;
