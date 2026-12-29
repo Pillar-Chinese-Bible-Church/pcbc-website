@@ -228,8 +228,19 @@
       event.preventDefault();
       loadEvents(true);
     });
+    // A page saved for Back/Forward keeps its skeletons. Ignore the
+    // cancelled request and resume that batch when the page is restored.
+    var resumeEvents = false;
     window.addEventListener("pagehide", function () {
-      if (loadingEvents) loadingEvents.abort();
+      if (!loadingEvents) return;
+      resumeEvents = true;
+      loadingEvents.abort();
+      loadingEvents = null;
+    });
+    window.addEventListener("pageshow", function (event) {
+      if (!event.persisted || !resumeEvents) return;
+      resumeEvents = false;
+      loadEvents(false);
     });
     if (section.hasAttribute("data-event-pending")) {
       // A direct listing or an explicit jump should not wait for a scroll.

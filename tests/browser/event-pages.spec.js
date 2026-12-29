@@ -107,6 +107,33 @@ test("homepage waits for the viewport, then replaces only the pending cards", as
   expect(attempts).toBe(2);
 });
 
+test("Back resumes an interrupted event batch without prompting for retry", async ({ page }) => {
+  const body = render([], { pending: true, pendingPath: first, placeholders: cards("One") });
+  await page.route(origin + "/en/", route => route.fulfill({ contentType: "text/html", body }));
+  const firstRequest = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  let attempts = 0;
+  await page.route(origin + full, async route => {
+    if (++attempts === 1) {
+      firstRequest.resolve();
+      await release.promise;
+      return route.abort();
+    }
+    await route.fulfill({ contentType: "text/html", body: render(cards("One"), { listing: true }) });
+  });
+  try {
+    await page.goto(origin + "/en/#events");
+    await firstRequest.promise;
+    await page.evaluate(() => {
+      window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
+      window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+    });
+    await expect(page.locator(".event-card[data-event-end] h3")).toHaveText("One");
+    await expect(page.locator("#event-track")).not.toHaveAttribute("aria-busy");
+    expect(attempts).toBe(2);
+  } finally { release.resolve(); }
+});
+
 test("an events hash loads immediately on arrival and on same-page navigation", async ({ page }) => {
   // Hold automatic observations so only the explicit navigation can trigger a load.
   await page.addInitScript(() => {
