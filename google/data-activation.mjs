@@ -40,13 +40,28 @@ export async function activeView(store, pointer) {
   } }, pointer, "2");
 }
 
-async function rebuild(context, recover) {
+async function rebuild(context, recover, expected) {
   const { store, pointer, view, build, clock } = context;
   const { fields } = pointer;
   const isData = fields.directVersion.integerValue === "2";
-  const freeze = isData || enabled(fields);
-  if (recover) requireInput(freeze, 409, "alreadyFull");
-  if (freeze) requireInput(fields.websiteBuild.stringValue === build, 409, "buildChanged");
+  const sameBuild = fields.websiteBuild.stringValue === build;
+  const unchanged = { ...view.summary, unchanged: true };
+  if (recover) {
+    requireInput(sameBuild, 409, "buildChanged");
+    if (fields.publicationFrozen) {
+      requireInput(!expected || expected === view.summary.releaseId ||
+        expected === fields.rollbackId?.stringValue, 409, "stale");
+      return unchanged;
+    }
+    requireInput(isData || enabled(fields), 409, "writerDisabled");
+    requireInput(!expected || expected === view.summary.releaseId, 409, "stale");
+  } else {
+    requireInput(!isData, 409, "recoveryRequired");
+    if (enabled(fields)) {
+      requireInput(sameBuild, 409, "recoveryRequired");
+      return unchanged;
+    }
+  }
   // An approved data release must be materialized with its own renderer,
   // preserving editorial IDs and all live links before changing builds.
   if (isData) {
@@ -59,7 +74,7 @@ async function rebuild(context, recover) {
       return retainMedia(current.manifest.files, current.bytes, dir, manifest, key, now);
     } };
   }
-  return processCandidate({ ...context, transition: freeze ? "freeze" : "enable" });
+  return processCandidate({ ...context, transition: recover ? "freeze" : "enable" });
 }
 
 async function planAssets({ store, pointer, view }, data, now) {
@@ -133,13 +148,13 @@ async function prepare(context) {
     requireInput(Object.hasOwn(proof.pages, path), 404, "path");
     return { baseReleaseId: input.baseReleaseId, sourceSha: proof.sourceSha, previewDigest: reviewed, html: proof.pages[path] };
   }
-  if (action === "preview") return { ...proof, previewDigest: reviewed, previewVersion: 2, validUntil };
+  if (action === "preview") return { ...proof, previewDigest: reviewed, previewVersion: 2, previewEpoch: digest(pointer.updateTime), validUntil };
   return { data, now };
 }
 
-export async function processData(context, recover) {
+export async function processData(context, recover, expected) {
   const { action, request, requestHash, pointer, view, store, clock, build, deadline } = context;
-  if (action === "rebuild") return rebuild(context, recover);
+  if (action === "rebuild") return rebuild(context, recover, expected);
   requireInput(enabled(pointer.fields) || pointer.fields.directVersion.integerValue === "2", 409, "buildChanged");
   if (action === "preview" || action === "render") return prepare(context);
   const publish = action === "publish";

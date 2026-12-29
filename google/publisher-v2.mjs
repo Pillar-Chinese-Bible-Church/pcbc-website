@@ -7,8 +7,13 @@ import { serve } from "./server.mjs";
 
 export function publisherV2({ env = process.env, ...options } = {}) {
   const recover = env.PUBLISHER_MODE === "recover";
+  const expected = env.RECOVERY_RELEASE_ID;
+  if (expected !== undefined) {
+    assert(recover);
+    assert.match(expected, /^[a-f0-9]{64}$/);
+  }
   return publisher({ ...options, env: recover ? { ...env, PUBLISHER_MODE: "rebuild" } : env,
-    publication: { activeView, process: context => processData(context, recover) } });
+    publication: { activeView, process: context => processData(context, recover, expected) } });
 }
 
 if (import.meta.main) {

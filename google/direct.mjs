@@ -132,7 +132,10 @@ export function publisher({env=process.env,store=googleStore(),clock=Date.now,bu
         if(mode==="portal"){
           const activeBuild=pointer.fields.websiteBuild?.stringValue;
           assert.match(activeBuild,id);
-          return {...summary,content:editorial(content),build:activeBuild,...(publication?{previewVersion:2}:{})};
+          const enabled=publication && !pointer.fields.publicationFrozen &&
+            (pointer.fields.dataPublisher?.booleanValue===true || pointer.fields.directVersion.integerValue==="2");
+          return {...summary,content:editorial(content),build:activeBuild,
+            ...(enabled?{previewVersion:2,previewEpoch:digest(pointer.updateTime)}:{})};
         }
         return {...summary,content:editorial(content)};
       }
