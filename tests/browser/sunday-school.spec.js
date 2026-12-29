@@ -1,27 +1,27 @@
 import { test, expect } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
-import os from "node:os";
+import { siteFixture } from "../fixtures/site.js";
 import path from "node:path";
 import { locales } from "../../lib/locales.js";
 import { documentHeaders } from "../../lib/security-headers.js";
+import { sermonPreviewScenarios } from "../../lib/sermon-previews.js";
 import lessonUi from "../../src/_data/lessonUi.js";
 import fixture from "../fixtures/sunday-school.js";
 
 const origin = "https://church.test";
-let root;
+const renderTime = Date.parse("2026-12-27T18:00:00Z");
+const sermons = sermonPreviewScenarios(renderTime).find(s => s.id === "past-only")
+  .data.items.slice(0, 2).map(item => ({ ...item, sample: false }));
+let site;
 
 // Exercise normal rendering, including actual thumbnail URLs, without touching the real collection or _site.
 test.beforeAll(() => {
-  root = fs.mkdtempSync(path.join(os.tmpdir(), "pcbc-school-browser-"));
-  for (const name of ["src", "lib", "schemas", "scripts", "content", "package.json", ".pages.yml", "eleventy.config.js"]) {
-    fs.cpSync(name, path.join(root, name), { recursive: true });
-  }
-  fs.symlinkSync(fs.realpathSync("node_modules"), path.join(root, "node_modules"));
+  site = siteFixture(renderTime, { SUNDAY_SCHOOL_PREVIEW: "1" });
+  const { root } = site;
   fs.writeFileSync(path.join(root, "content/sunday-school.yml"), JSON.stringify(fixture));
-  execFileSync(process.execPath, ["scripts/build.mjs"], {
-    cwd: root, env: { ...process.env, CF_PAGES_BRANCH: "live", SUNDAY_SCHOOL_PREVIEW: "1" },
-  });
+  fs.writeFileSync(path.join(root, "content/sermons.yml"), JSON.stringify({ version: 1, items: sermons }));
+  execFileSync(process.execPath, ["scripts/build.mjs"], site.options);
   const website = path.join(root, "_site");
   const sitemap = fs.readFileSync(path.join(website, "sitemap.xml"), "utf8");
   for (const { prefix } of locales) {
@@ -32,7 +32,7 @@ test.beforeAll(() => {
   }
   expect(sitemap).not.toContain("draft-only");
 });
-test.afterAll(() => { if (root) fs.rmSync(root, { recursive: true, force: true }); });
+test.afterAll(() => { site?.close(); });
 
 test.beforeEach(async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
@@ -42,7 +42,7 @@ test.beforeEach(async ({ page }) => {
       return route.fulfill({ contentType: "text/html", body: "<p>Test player</p>" });
     }
     if (url.origin !== origin) return route.abort();
-    const file = path.join(root, "_site", url.pathname, url.pathname.endsWith("/") ? "index.html" : "");
+    const file = path.join(site.root, "_site", url.pathname, url.pathname.endsWith("/") ? "index.html" : "");
     return route.fulfill({ path: file, headers: documentHeaders });
   });
 });
@@ -142,12 +142,13 @@ test.describe("static Sunday resources", () => {
 
 test("Sunday Worship still searches sermon scripture and links to dated bulletins", async ({ page }) => {
   const archive = "/en/sermons/";
-  const entries = JSON.parse(fs.readFileSync(path.join(root, "_site", archive, "search.json"), "utf8"));
-  const sermon = entries.find(entry => entry.scripture && entry.bulletin);
-  test.skip(!sermon, "No past sermon with scripture and bulletin");
+  const [sermon] = sermons;
+  const scripture = sermon.bulletin.scripture.en;
+  const bulletin = archive + sermon.date + "/bulletin/";
   await page.goto(origin + archive);
-  await page.getByRole("searchbox").fill(sermon.scripture);
-  const link = page.locator(`[data-result-bulletin][href="${archive}${sermon.date}/bulletin/"]`);
-  await link.click();
-  await expect(page.locator(".bulletin-page")).toBeVisible();
+  await page.getByRole("searchbox").fill(scripture);
+  await expect(page.locator("[data-result-title]")).toHaveText([sermon.title.en]);
+  await page.locator("[data-result-bulletin]").click();
+  await expect(page).toHaveURL(origin + bulletin);
+  await expect(page.locator(".bulletin-page")).toContainText(scripture);
 });

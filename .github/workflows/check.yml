@@ -10,22 +10,48 @@ concurrency:
   group: checks-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  check:
+  site:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - &node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
       - run: npm run check:contract
-      - run: python3 -I -B tests/test_website_deploy.py
-      - run: python3 -I -B tests/publisher-v2/deployment.py
-      - run: node --test tests/publisher-v2/*.test.mjs
       - run: npm run check
       - run: npx --no-install playwright install --with-deps chromium
       - run: npm run test:browser
+
+  publisher:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - *checkout
+      - *node
+      - run: npm ci
+      - run: python3 -I -B tests/test_website_deploy.py
+      - run: python3 -I -B tests/publisher-v2/deployment.py
+      - run: node --test tests/publisher-v2/*.test.mjs
+
+  # Keep the existing required status and fail it if either job was skipped.
+  check:
+    if: always()
+    needs: [site, publisher]
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: Require both suites to pass
+        env:
+          SITE: ${{ needs.site.result }}
+          PUBLISHER: ${{ needs.publisher.result }}
+        run: |
+          test "$SITE" = success
+          test "$PUBLISHER" = success

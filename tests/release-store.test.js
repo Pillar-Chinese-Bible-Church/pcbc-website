@@ -1,5 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { syncBuiltinESMExports } from "node:module";
+import timers from "node:timers/promises";
 import { LeaseConflict,writerLease } from "../google/writer-lease.mjs";
 import { googleStore } from "../google/release-store.mjs";
 
@@ -8,6 +10,19 @@ const active=async()=>({fields:{releaseId:{stringValue:pin},sourceSha:{stringVal
   directVersion:{integerValue:"1"}},updateTime:"previous"});
 const lease={candidate:pin,check:()=>540000,remaining:()=>540000,release:{delete:"lease"},verify:async()=>{},done:()=>{}};
 const direct=candidate=>({lease:{...lease,candidate},build:pin,create:[]});
+
+// The store imports setTimeout by name. Update that binding on both install
+// and cleanup, leaving AbortSignal deadlines and the lease clock independent.
+function recordBackoff(t) {
+  const waits = [];
+  const delay = t.mock.method(timers, "setTimeout", async ms => { waits.push(ms); });
+  syncBuiltinESMExports();
+  t.after(() => {
+    delay.mock.restore();
+    syncBuiltinESMExports();
+  });
+  return waits;
+}
 
 function mock(handler) {
   return googleStore(async (url,opts)=>{
@@ -42,6 +57,7 @@ test("an existing object must match exactly, and cannot be overwritten",async()=
 });
 
 test("a timed-out staging write can finish late without overwriting or activating twice",async t=>{
+  const waits=recordBackoff(t);
   const timeout=t.mock.method(AbortSignal,"timeout");
   const warn=t.mock.method(console,"warn",()=>{});
   let stored,posts=0,reads=0,checks=0;
@@ -70,6 +86,7 @@ test("a timed-out staging write can finish late without overwriting or activatin
   await store.stage({releaseId:pin,sourceSha:source,contentRevision:pin,rendererDigest:pin,files:{}},".",
     {...lease,verify:async()=>{checks++;}});
   assert.deepEqual([posts,reads,checks],[2,2,4]);
+  assert.deepEqual(waits,[250,250]);
   assert.deepEqual(warn.mock.calls.map(c=>{
     const {durationMs,sizeBytes,...details}=JSON.parse(c.arguments[0]).websiteStaging;
     assert.equal(sizeBytes,stored.length);
@@ -82,10 +99,11 @@ test("a timed-out staging write can finish late without overwriting or activatin
 });
 
 test("after three lost upload replies only a matching stored object can succeed",async t=>{
+  const waits=recordBackoff(t);
   const warnings=t.mock.method(console,"warn",()=>{});
   const info=t.mock.method(console,"log",()=>{});
   const bytes=Buffer.from("private bytes");
-  await Promise.all(["same","different","absent","lost lease"].map(async scenario=>{
+  for(const scenario of ["same","different","absent","lost lease"]){
     let posts=0,reads=0,checks=0;
     const store=mock((url,options)=>{
       if(options.method==="POST"){
@@ -105,7 +123,8 @@ test("after three lost upload replies only a matching stored object can succeed"
     else await assert.rejects(result,scenario==="absent"?/Storage request failed/:
       scenario==="different"?/file mismatch/:LeaseConflict);
     assert.deepEqual([posts,reads,checks],[3,scenario==="lost lease"?0:1,3]);
-  }));
+    assert.deepEqual(waits.splice(0),[250,500],scenario);
+  }
   const logs=warnings.mock.calls.map(c=>JSON.parse(c.arguments[0]).websiteStaging);
   const uploads=logs.filter(r=>r.operation==="create");
   assert.equal(uploads.length,12);
@@ -120,6 +139,7 @@ test("after three lost upload replies only a matching stored object can succeed"
 });
 
 test("a clipped timeout is logged and cannot start another upload or read",async t=>{
+  const waits=recordBackoff(t);
   const timeout=t.mock.method(AbortSignal,"timeout");
   const warn=t.mock.method(console,"warn",()=>{});
   let left=4000,posts=0;
@@ -136,6 +156,7 @@ test("a clipped timeout is logged and cannot start another upload or read",async
   });
   await assert.rejects(store.create("file",Buffer.from("x"),guarded),{name:"TimeoutError"});
   assert.equal(posts,2);
+  assert.deepEqual(waits,[250]);
   const logs=warn.mock.calls.map(c=>JSON.parse(c.arguments[0]).websiteStaging);
   assert.deepEqual(logs.map(row=>[row.reason,row.retry]),[["timeout",true],["timeout",false]]);
 });
@@ -168,7 +189,8 @@ test("a slow successful upload logs duration and byte count without its name",as
     [{operation:"create",attempt:1,status:200,durationMs:18000,sizeBytes:bytes.length}]);
 });
 
-test("staging never retries a denied upload or writes again after losing its lease",async()=>{
+test("staging never retries a denied upload or writes again after losing its lease",async t=>{
+  const waits=recordBackoff(t);
   for(const status of [403,429]){
     let writes=0;
     const store=mock((url,options)=>{
@@ -182,6 +204,7 @@ test("staging never retries a denied upload or writes again after losing its lea
     await assert.rejects(store.stage({releaseId:pin,sourceSha:source,contentRevision:pin,rendererDigest:pin,files:{}},".",guarded),
       status===403?/Storage request failed/:/Lease lost/);
     assert.equal(writes,1);
+    assert.deepEqual(waits.splice(0),status===403?[]:[250]);
   }
 });
 

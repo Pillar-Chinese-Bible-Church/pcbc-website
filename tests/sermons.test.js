@@ -10,7 +10,7 @@ import sermonUi from "../src/_data/sermonUi.js";
 import vm from "node:vm";
 import fs from "node:fs";
 import path from "node:path";
-import os from "node:os";
+import { siteFixture } from "./fixtures/site.js";
 import * as yaml from "js-yaml";
 import { execFileSync } from "node:child_process";
 
@@ -240,12 +240,9 @@ test("preview detail neighbors match production first, middle and last navigatio
   }
 });
 test("real detail and dated-bulletin metadata escape special characters exactly once", t => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "pcbc-sermon-metadata-"));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  for (const directory of ["src", "lib", "schemas", "scripts", "content"]) fs.cpSync(directory, path.join(root, directory), { recursive: true });
-  for (const file of ["package.json", ".pages.yml", "eleventy.config.js"]) fs.copyFileSync(file, path.join(root, file));
-  fs.symlinkSync(fs.realpathSync("node_modules"), path.join(root, "node_modules"));
-  const example = sermonPreviewScenarios().find(scene => scene.id === "bulletin").data.current;
+  const { root, close, options } = siteFixture(now, { SERMONS_PREVIEW: "1" });
+  t.after(close);
+  const example = sermonPreviewScenarios(now).find(scene => scene.id === "bulletin").data.current;
   const title = "God's love & grace <script>notCode()</script>";
   const real = { ...example, sample: false, title: { zh: title, en: title } };
   const future = { ...real, date: dateString(dateNumber(real.date) + 7 * 86400000) };
@@ -259,7 +256,7 @@ test("real detail and dated-bulletin metadata escape special characters exactly 
   fs.writeFileSync(sermonsFile, sermons);
   execFileSync(process.execPath, ["scripts/prune-published-content.mjs", "--write"], { cwd: root, stdio: "pipe" });
   assert.equal(fs.readFileSync(sermonsFile, "utf8"), sermons);
-  execFileSync(process.execPath, ["scripts/build.mjs"], { cwd: root, env: { ...process.env, CF_PAGES_BRANCH: "live", SERMONS_PREVIEW: "1" }, timeout: 60000, stdio: "pipe" });
+  execFileSync(process.execPath, ["scripts/build.mjs"], options);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(root, "_site/assets/bulletins.json"), "utf8")), { version: 1, preview: false, dates: [future.date, real.date, legacyBulletin.date] });
   for (const [prefix, speaker, scripture] of [
     ["", "示例讲员", "帖撒罗尼迦前书 5:16–18"],

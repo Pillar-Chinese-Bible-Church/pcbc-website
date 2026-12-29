@@ -12,12 +12,16 @@ Use Node 22.12 or later in the 22 series. Run commands from the repository root.
 | Lesson data or links | `node --test tests/sunday-school.test.js` |
 | Contact form and delivery handling | `node --test tests/google-form-flow.test.js tests/contact-delivery.test.js` |
 | Rendering and caching | `node --test tests/google-cold-reads.test.js tests/rendering-pilot/reader.test.mjs` |
+| Direct publisher rules, rendering, preview cache and packaging | `node --test tests/direct*.test.js` |
+| Storage retries and write conflicts | `node --test tests/release-store.test.js` |
 | Approval, media or publication | `node --test tests/publisher-v2/*.test.mjs` |
 | Release decisions and packaged inputs | `node --test tests/main-release.test.js tests/source-inventory.test.js` |
 
 Browser tests serve built files from `_site/` through Playwright. Generate a fresh build with `npm run check` and install Chromium as below. For example, check the weekly schedule in all three languages with `npm run test:browser -- tests/browser/site.spec.js -g "weekly schedule"`. For lessons use `npm run test:browser -- tests/browser/sunday-school.spec.js`.
 
 ## Run the full checks
+
+The required `check` status depends on two parallel jobs. The site job runs contract, generated-site and browser checks. The publisher job runs both Python suites and the publisher Node tests. Both must succeed.
 
 Run the [GitHub checks](../.github/workflows/check.yml) on the commit under review. Packaged reader tests use committed files. Check the working tree for uncommitted changes before relying on their result.
 

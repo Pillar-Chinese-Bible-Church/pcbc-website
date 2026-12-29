@@ -1,6 +1,7 @@
 import { stat } from "node:fs/promises";
 import { readYaml } from "../../lib/content.js";
 import { weeklySchedule } from "../../lib/gatherings.js";
+import { locales } from "../../lib/locales.js";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
 import { documentHeaders, deliveryPolicy, directEndpoint } from "../../lib/security-headers.js";
@@ -24,16 +25,22 @@ test.beforeEach(async ({ page }) => {
 
 test("the homepage and footer follow the Git weekly schedule in all languages", async ({ page }) => {
   const { week, life } = readYaml("src/_data/homepage.yml");
-  for (const [url, locale] of [["/?lang=zh-Hans", "zh-Hans"], ["/zh-hant/", "zh-Hant"], ["/en/", "en"]]) {
-    await page.goto(origin + url);
+  for (const { prefix, code: locale, field } of locales) {
+    await page.goto(origin + prefix + "/" + (prefix ? "" : "?lang=zh-Hans"));
+    await expect(page.locator("html")).toHaveAttribute("lang", locale);
     const days = weeklySchedule(week.gatherings, locale);
     await expect(page.locator(".week-day h3")).toHaveText(days.map(day => day.label));
     for (const day of days) {
       for (const slot of day.slots) {
         const meeting = page.locator(".week-day").filter({ hasText: day.label })
           .locator('.week-slot').filter({ has: page.locator('time[datetime="' + slot.time + '"]') });
+        await expect(meeting.locator("time")).toHaveText(slot.label);
         const names = await meeting.locator("h4").allTextContents();
         expect(names).toHaveLength(slot.gatherings.length);
+        // Traditional Chinese may be generated when an explicit translation is absent.
+        for (const [i, gathering] of slot.gatherings.entries()) {
+          if (gathering.name[field]) expect(names[i]).toBe(gathering.name[field]);
+        }
         for (const name of names) {
           const suffix = locale === "en" ? ": " + day.label + ", " : "：" + day.label + " ";
           await expect(page.locator("footer")).toContainText(name + suffix + slot.label);
@@ -94,12 +101,9 @@ test("the contact page is closed on unofficial hosts", async ({ page }) => {
   await expect(page.locator('.contact-email[href="mailto:info@pillarcbc.org"]')).toBeVisible();
 });
 
-test("weekly bulletin and localized missing-page recovery render without JavaScript", async ({ browser }) => {
-  const context = await browser.newContext({ javaScriptEnabled: false });
-  try {
-    const page = await context.newPage();
-    await page.route(origin + "/en/bulletin/", route => route.fulfill({ path: path.join(output, "en/bulletin/index.html"), headers: documentHeaders }));
-    await page.route(origin + "/zh-hant/events/expired/", route => route.fulfill({ status: 404, path: path.join(output, "zh-hant/404.html"), headers: documentHeaders }));
+test.describe("without JavaScript", () => {
+  test.use({ javaScriptEnabled: false });
+  test("weekly bulletin and localized missing-page recovery", async ({ page }) => {
     const bulletin = await page.goto(origin + "/en/bulletin/");
     expect(bulletin.headers()["content-security-policy"]).toContain("object-src 'none'");
     await expect(page.locator("[data-bulletin-week]")).toBeVisible();
@@ -110,14 +114,13 @@ test("weekly bulletin and localized missing-page recovery render without JavaScr
     await expect(page.locator("html")).toHaveAttribute("lang", "zh-Hant");
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("找不到這個頁面");
     await expect(page.locator('main a[href="/zh-hant/"]')).toBeVisible();
-  } finally {
-    await context.close();
-  }
+  });
 });
 
 test("short bulletins fill tall screens and the footer follows longer content", async ({ page }) => {
-  for (const prefix of ["", "/en", "/zh-hant"]) {
-    await page.goto(origin + prefix + "/bulletin/");
+  for (const { prefix, code } of locales) {
+    await page.goto(origin + prefix + "/bulletin/" + (prefix ? "" : "?lang=zh-Hans"));
+    await expect(page.locator("html")).toHaveAttribute("lang", code);
     await expect(page.locator(".bulletin-page .sermon-empty")).toBeVisible();
     for (const viewport of [{ width: 2442, height: 1288 }, { width: 390, height: 844 }]) {
       await page.setViewportSize(viewport);

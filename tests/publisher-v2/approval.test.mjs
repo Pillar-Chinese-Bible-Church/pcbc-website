@@ -35,6 +35,19 @@ function job(f, mode, pin, build = f.build) {
   return f.app(mode, { build, env: { ...f.env, PUBLISHER_MODE: mode, RECOVERY_RELEASE_ID: pin } });
 }
 
+test("corrupting one publisher's starting release cannot affect the next", async t => {
+  const first = await start();
+  t.after(first.close);
+  const path = "releases/" + first.manifest.releaseId + "/files/en/index.html";
+  const expected = Buffer.from(first.objects.get(path));
+  first.objects.get(path).fill(0);
+  delete first.manifest.files["en/index.html"];
+  const second = await start();
+  t.after(second.close);
+  assert.equal(second.manifest.files["en/index.html"].size, expected.length);
+  assert.deepEqual(second.objects.get(path), expected);
+});
+
 test("flat Portal approval survives blocked bulk upload and a lost response, with exact subscriber history", async t => {
   const f = await start();
   t.after(f.close);
