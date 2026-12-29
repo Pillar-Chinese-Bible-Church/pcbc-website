@@ -7,9 +7,6 @@ import { digest } from "./release.mjs";
 import { releaseReader } from "./storage.mjs";
 import { activeFromSource } from "./canonical-active.mjs";
 import { activeSelections, followSource } from "./shadow-google.mjs";
-import { approved } from "../pilot/snapshot.mjs";
-import { pilotReader } from "../pilot/reader.mjs";
-import { sermonData, sermonArchiveWeeks } from "../lib/sermons.js";
 import { sundayWindow } from "../lib/sermon-calendar.js";
 import { eventCalendar } from "../lib/event-calendar.js";
 
@@ -65,7 +62,9 @@ async function timed(stages, key, action) {
 async function snapshot(source, pointer, build) {
   const names = ["websiteReleases/" + pointer.fields.releaseId.stringValue,
     "websiteRevisions/" + pointer.fields.sourceSha.stringValue];
-  const docs = await Promise.all(names.map(name => source.doc(name)));
+  const [docs, { approved }] = await Promise.all([
+    Promise.all(names.map(name => source.doc(name))), import("../pilot/snapshot.mjs"),
+  ]);
   return approved({ doc: name => docs[names.indexOf(name)] }, pointer, build);
 }
 
@@ -81,7 +80,8 @@ async function prepare(source, pointer, settings, clock, onRender, timings, curr
   const loadView = timed(timings, "snapshotMs", () => snapshot(source, pointer, build));
   const [release, view] = await Promise.all([load, loadView]);
   const { manifest } = release;
-  const [calendarAt, index] = await timed(timings, "assetsMs", () => Promise.all([
+  const [[calendarAt, index], { pilotReader }, { sermonData, sermonArchiveWeeks }] = await Promise.all([
+    timed(timings, "assetsMs", () => Promise.all([
     calendarStamp(release, view, clock()),
     release.bytes("assets/sermon-weeks.json").then(bytes => JSON.parse(bytes)),
     verifyActiveForm(release, contactKey),
@@ -93,7 +93,9 @@ async function prepare(source, pointer, settings, clock, onRender, timings, curr
       const file = path.replace(/^img\//, "images/");
       assert.equal(digest(await release.bytes(path)), digest(readFileSync("src/" + file)));
     }),
-  ]));
+    ])),
+    import("../pilot/reader.mjs"), import("../lib/sermons.js"),
+  ]);
   assert.match(index.weeks[0], /^\d{4}-\d{2}-\d{2}$/);
   const weekAt = Date.parse(index.weeks[0] + "T12:00:00Z");
   const sermons = sermonData(view.content.sermons, weekAt);
@@ -140,8 +142,24 @@ export async function shadowReader(source, settings, clock = Date.now, onRender,
 // Every response is bracketed by fresh Firestore reads. Never mutate an
 // in-flight generation. One new load is shared and becomes eligible only
 // after validation, a successful marker and an unchanged active pointer.
-export async function followingReader(settings, request = fetch, clock = Date.now, onRender) {
-  return privateService(await follow(followSource(settings, request), settings, clock, onRender, false));
+export async function followingReader(settings, request = fetch, clock = Date.now, onRender, sample) {
+  const select = followSource(settings, request);
+  const observed = async () => {
+    const start = performance.now();
+    const current = await select();
+    if (sample) {
+      if (!sample.identity) {
+        sample.identity = current.identity;
+        sample.reads = current.source.reads;
+        sample.stages.pointerMs = performance.now() - start;
+      } else {
+        assert.equal(current.identity, sample.identity);
+        sample.stages.recheckMs += performance.now() - start;
+      }
+    }
+    return current;
+  };
+  return privateService(await follow(observed, settings, clock, onRender, false, sample?.stages));
 }
 
 // Offline rehearsal only. No Docker command selects this public policy.
@@ -150,7 +168,7 @@ export async function productionReader(settings, request = fetch, clock = Date.n
   return follow(activeSelections(settings, request), settings, clock, onRender, true);
 }
 
-async function follow(select, settings, clock, onRender, publicPolicy) {
+async function follow(select, settings, clock, onRender, publicPolicy, timings) {
   let latest;
   async function load(selected) {
     const { pointer, source, identity } = selected;
@@ -158,10 +176,10 @@ async function follow(select, settings, clock, onRender, publicPolicy) {
     if (publicPolicy && pointer.fields.websiteBuild.stringValue !== settings.build) {
       await snapshot(source, pointer, settings.build);
       const handle = activeFromSource({ get: source.get, activeFields: async () => pointer.fields },
-        { RECAPTCHA_SITE_KEY: settings.contactKey }, clock);
+        { RECAPTCHA_SITE_KEY: settings.contactKey, PREVIOUS_CONTACT_SHA: settings.PREVIOUS_CONTACT_SHA }, clock);
       page = { handle };
     } else {
-      page = await prepare(source, pointer, settings, clock, onRender, undefined, () => pointer);
+      page = await prepare(source, pointer, settings, clock, onRender, timings, () => pointer);
     }
     const check = await page.handle(new Request(apex + marker));
     assert(check.ok && check.headers.get("X-PCBC-Release") === selected.pin);

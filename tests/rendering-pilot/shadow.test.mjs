@@ -15,7 +15,7 @@ import { shadowSettings, shadowSource } from "../../google/shadow-google.mjs";
 const directory = mkdtempSync(join(tmpdir(), "pcbc-shadow-"));
 const root = "projects/demo-shadow/databases/test-site/documents/";
 const baseBuild = "b".repeat(64), build = "e".repeat(64);
-let docs, manifest, env, settings, objects;
+let docs, manifest, env, settings, objects, initialData;
 before(async () => {
   const seed = fixture();
   const poster = await sharp({ create: { width: 640, height: 360, channels: 3, background: "olive" } }).jpeg().toBuffer();
@@ -24,6 +24,7 @@ before(async () => {
   const next = candidate(seed, { collection: "events", key: image.slug, baseReleaseId: build, row: image,
     media: { [name]: poster.toString("base64") } }, at, baseBuild);
   const data = candidate(next, (await changes(next, build)).bulletin, at, baseBuild);
+  initialData = data;
   ({ manifest } = render(data, directory, at, "test-key", undefined, undefined, at - 1234567));
   docs = memory(data, manifest.releaseId, manifest.rendererDigest).docs;
   docs.get("website/active").fields.websiteBuild = { stringValue: baseBuild };
@@ -148,4 +149,140 @@ test("the selected image executes its real job and rejects changed packaged code
   const { runImage } = await import("./shadow-image.mjs");
   const result = await runImage({ env, docs, at, releaseDir: join(directory, "output") });
   t.diagnostic(JSON.stringify(result));
+});
+
+function switchable() {
+  const documents = new Map(docs);
+  const files = new Map([[manifest.releaseId, objects]]);
+  let generation = 0, pending = 0, max = 0;
+  const reads = [];
+  function activate(state, code = baseBuild) {
+    const { release, content, entries } = state;
+    files.set(release.releaseId, entries);
+    const record = memory(content, release.releaseId, release.rendererDigest);
+    const updateTime = new Date(at + ++generation).toISOString();
+    record.docs.get("website/active").fields.websiteBuild = { stringValue: code };
+    for (const [path, value] of record.docs)
+      documents.set(path, { ...value, name: root + path, updateTime });
+  }
+  async function request(url, opts) {
+    assert.equal(opts.redirect, "error");
+    if (url.startsWith("http://metadata.google.internal/")) return transport()(url, opts);
+    assert.equal(opts.method, "GET");
+    const path = new URL(url).pathname;
+    if (path.includes("/documents/")) {
+      const key = path.split("/documents/")[1];
+      reads.push(key);
+      assert(documents.has(key));
+      return Response.json(documents.get(key));
+    }
+    const [, pin, ...segments] = decodeURIComponent(path.split("/o/")[1]).split("/");
+    const name = segments.join("/");
+    reads.push(name);
+    max = Math.max(max, ++pending);
+    await new Promise(resolve => setTimeout(resolve, 2));
+    pending--;
+    const bytes = files.get(pin).get(name);
+    return bytes ? new Response(bytes) : new Response(null, { status: 404 });
+  }
+  return { request, activate, documents, reads, max: () => max };
+}
+
+function recode(data, original, previous) {
+  const { releaseId, ...body } = structuredClone(original);
+  const entries = new Map(objects);
+  for (const [name, bytes] of previous) {
+    body.files[name] = { size: bytes.length, sha256: digest(bytes) };
+    entries.set("files/" + name, bytes);
+  }
+  const release = { ...body, releaseId: digest(canonical(body)) };
+  entries.set("manifest.json", Buffer.from(canonical(release)));
+  return { release, content: data, entries };
+}
+
+test("private and production-shaped readers verify A to B to A, cold B, lag and mixed code", async () => {
+  const data = candidate(fixture(), (await changes(fixture(), build)).lesson, at, baseBuild);
+  const dir = join(directory, "switch");
+  const { manifest: release } = render(data, dir, at, "test-key");
+  assert.equal(release.rendererDigest, manifest.rendererDigest);
+  const entries = new Map([["manifest.json", Buffer.from(canonical(release))]]);
+  for (const path of Object.keys(release.files))
+    entries.set("files/" + path, readFileSync(join(dir, "output/files", path)));
+  const second = { release, content: data, entries };
+  const path = "/en/sunday-school/lift-my-eyes/";
+  const first = { release: manifest, content: initialData, entries: objects };
+  const real = { ...settings, build: baseBuild };
+  for (const privateMode of [true, false]) {
+    const stream = switchable();
+    let switchMidRender = false;
+    const run = privateMode ? followingReader : productionReader;
+    const read = await run(privateMode ? settings : real, stream.request, () => at, () => {
+      if (switchMidRender) { switchMidRender = false; stream.activate(second); }
+    });
+    const get = url => read(req(url));
+    const header = privateMode ? "x-pcbc-shadow-release" : "x-pcbc-release";
+    const a = await get(path);
+    assert.equal(a.headers.get(header), manifest.releaseId);
+    assert.match(await a.text(), /preview0001/);
+    if (privateMode) {
+      assert.match(a.headers.get("X-PCBC-Shadow-Cache-Control"), /s-maxage=30/);
+      assert.equal(a.headers.get("Cache-Control"), "private, no-store");
+      assert.equal((await read(new Request(req(path), { method: "HEAD" }))).body, null);
+    }
+    switchMidRender = true;
+    const changed = await get("/sunday-school/lift-my-eyes/");
+    assert.equal(changed.headers.get(header), release.releaseId);
+    assert.match(await changed.text(), /example1234/);
+    assert.equal((await get("/events/welcome/")).status, 200);
+    const many = await Promise.all(Array.from({ length: 8 }, () => get(path)));
+    assert(many.every(r => r.headers.get(header) === release.releaseId));
+    assert.equal(stream.reads.filter(s => s === "websiteReleases/" + release.releaseId).length, 1);
+    assert(stream.max() <= 6 && stream.max() > 1);
+    if (privateMode) await assert.rejects(followingReader(settings, stream.request, () => at));
+    const coldB = await productionReader(real, stream.request, () => at);
+    assert.equal((await coldB(req(path))).headers.get("x-pcbc-release"), release.releaseId);
+    stream.activate(first);
+    assert.match(await (await get(path)).text(), /preview0001/);
+    stream.activate(second);
+    const css = entries.get("files/assets/site.css");
+    entries.delete("files/assets/site.css");
+    for (const url of [path, "/assets/release.json"]) {
+      const missing = await get(url);
+      assert.equal(missing.status, 503);
+      assert.equal(missing.headers.get(header), null);
+    }
+    entries.set("files/assets/site.css", css);
+    assert.equal((await get(path)).status, 200);
+    stream.activate(first, "f".repeat(64));
+    const marker = await get("/assets/release.json");
+    if (privateMode) assert.equal(marker.status, 503);
+    else {
+      assert.equal(marker.headers.get("x-pcbc-build"), "f".repeat(64));
+      assert.equal(marker.headers.get(header), manifest.releaseId);
+      assert.match(await (await get(path)).text(), /preview0001/);
+      assert(stream.reads.includes("files" + path + "index.html"));
+    }
+    stream.activate(second);
+    assert.equal((await get(path)).headers.get(header), release.releaseId);
+  }
+});
+
+test("mixed code accepts only the exact configured prior contact client", async () => {
+  const old = Buffer.from("// previously approved contact client");
+  const hash = digest(old);
+  const changed = new Map([["assets/contact.js", old]]);
+  for (const prefix of ["", "en/", "zh-hant/"]) {
+    const path = prefix + "contact/index.html";
+    const html = objects.get("files/" + path).toString();
+    changed.set(path, Buffer.from(html.replace(manifest.files["assets/contact.js"].sha256.slice(0,16), hash.slice(0,16))));
+  }
+  const prior = recode(initialData, manifest, changed);
+  const stream = switchable();
+  stream.activate(prior);
+  await assert.rejects(productionReader(settings, stream.request, () => at));
+  await assert.rejects(productionReader({ ...settings, PREVIOUS_CONTACT_SHA: build }, stream.request, () => at));
+  const read = await productionReader({ ...settings, PREVIOUS_CONTACT_SHA: hash }, stream.request, () => at);
+  assert.equal((await read(req("/contact/"))).status, 200);
+  await assert.rejects(followingReader({ ...settings, pin: prior.release.releaseId,
+    PREVIOUS_CONTACT_SHA: hash }, stream.request, () => at));
 });

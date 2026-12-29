@@ -14,14 +14,15 @@ async function first(which) {
   if (candidate) (await import("./shadow-source.mjs")).verifyImage(process.env.SHADOW_BUILD);
   const { shadowSettings, shadowSource } = await import("./shadow-google.mjs");
   const settings = shadowSettings(process.env, process.env.SHADOW_BUILD);
-  const source = shadowSource(settings);
+  const source = candidate ? undefined : shadowSource(settings);
+  const sample = { stages };
   const { apex } = await import("./canonical.mjs");
   const url = apex + "/sunday-school/";
   const mod = await import(candidate ? "./shadow-reader.mjs" : "./canonical-active.mjs");
   const boot = performance.now();
   let handle, renders = 0;
   if (candidate) {
-    ({ handle } = await mod.shadowReader(source, settings, Date.now, () => renders++, stages));
+    handle = await mod.followingReader(settings, fetch, Date.now, () => renders++, sample);
   } else {
     let assets;
     // Preserve the live lazy call order, including the first active read,
@@ -50,10 +51,15 @@ async function first(which) {
   const bytes = Buffer.from(await response.arrayBuffer());
   const done = performance.now();
   assert.equal(response.status, 200);
-  assert.equal(response.headers.get("X-PCBC-Release"), settings.pin);
+  assert.equal(response.headers.get(candidate ? "X-PCBC-Shadow-Release" : "X-PCBC-Release"), settings.pin);
+  if (candidate) {
+    assert.equal(response.headers.get("X-PCBC-Shadow-Build"), settings.build);
+    assert.equal(response.headers.get("Cache-Control"), "private, no-store");
+    assert(!response.headers.has("X-PCBC-Build") && !response.headers.has("X-PCBC-Release"));
+  }
   assert(bytes.length > 0 && renders === Number(candidate));
-  const { documents, objects } = source.reads;
-  process.send({ body: digest(bytes), pointer: digest(source.identity()), measures: {
+  const { documents, objects } = candidate ? sample.reads : source.reads;
+  process.send({ body: digest(bytes), pointer: digest(candidate ? sample.identity : source.identity()), measures: {
     ...stages, bootMs: boot, setupMs: ready - boot, firstMs: done - ready,
     peakRssMiB: process.resourceUsage().maxRSS / 1024, documents, objects,
   } });
