@@ -92,7 +92,13 @@ function transport(settings, request, allowMixed = false) {
       reads,
       async doc(path) {
         assert(path === "websiteReleases/" + pin || path === "websiteRevisions/" + revision ||
-          (fields.storageFormat?.integerValue === "3" && /^websiteContentPages\/[0-9a-f]{64}$/.test(path)));
+          (fields.storageFormat?.integerValue === "3" && /^websiteContentPages\/[0-9a-f]{64}$/.test(path)) ||
+          (fields.readRoot && /^websiteReadIndexes\/[0-9a-f]{64}$/.test(path)));
+        return doc(path);
+      },
+      async record(path) {
+        assert(fields.readRoot && fields.storageFormat?.integerValue === "3");
+        assert(/^(?:sermons\/\d{4}-\d{2}-\d{2}|(?:sundaySchoolLessons|events)\/[a-z0-9-]{1,80})$/.test(path));
         return doc(path);
       },
       async get(release, name) {
@@ -153,6 +159,10 @@ export function shadowSource(settings, request = fetch) {
       }
       assert(initial);
       return initial.source.doc(path);
+    },
+    async record(path) {
+      assert(initial);
+      return initial.source.record(path);
     },
     async get(release, name) {
       assert(initial);
