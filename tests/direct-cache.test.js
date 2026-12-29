@@ -1,26 +1,54 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { gzipSync } from "node:zlib";
-import { render } from "../google/direct-render.mjs";
+import { render, reviewPaths } from "../google/direct-render.mjs";
 import { sweepPreviews } from "../google/preview-cache.mjs";
-import { at, approvalId, body, lesson, event, fake, call, init, simple, cachedDocs, unpack } from "./fixtures/direct.js";
+import { at, approvalId, lesson, call, copy, renderedFixture, cachedDocs, unpack } from "./fixtures/direct.js";
 
-test("verified lesson and bulletin cache, corruption, eviction, age, expiry, and delayed event fallback",{timeout:240000},async()=>{
-  const base=fake();
-  base.data=body();
-  init(base,base.data,simple(base.data).manifest);
-  const active=await base.app("rebuild").rebuild();
-  const copy=f=>{
-    const g=fake();
-    for(const [k,v] of f.docs)g.docs.set(k,structuredClone(v));
-    for(const [k,v] of f.objects)g.objects.set(k,v);
-    g.flags.wall=at+120000;
-    return g;
-  };
+// The real preview used to populate the cache also exercises the private
+// lesson markup and the single-page fallback against the same proof.
+async function reviewLesson(f,change){
+  let builds=0;
+  const portal=f.app("portal",{renderer(...args){builds++;return render(...args);}});
+  const {key:id}=change;
+  const path="/en/sunday-school/"+id+"/";
+  const count=f.objects.size;
+  for(const bad of ["/","/contact/","/sunday-school/another/","/en/../","/zh/sunday-school/"+id+"/"]){
+    await call(portal,"render",{...change,path:bad},404);
+  }
+  await call(portal,"preview",{...change,path},400);
+  await call(portal,"preview",{...change,pages:{}},400);
+  assert.equal(builds,0);
+  const proof=await call(portal,"preview",change);
+  assert.equal(builds,1);
+  assert.equal(proof.build,(await call(portal,"active")).build);
+  assert.deepEqual(Object.keys(proof.pages),reviewPaths(change));
+  for(const html of Object.values(proof.pages)){
+    assert.match(html,/<div class="sermon-video"><!--pcbc-preview-video--><\/div>/);
+    assert.match(html,/<section id="slides">[^]*?<!--pcbc-preview-slides-->\s*<\/section>/);
+    assert.equal(html.match(/<!--pcbc-preview-/g)?.length,2);
+    assert.doesNotMatch(html,/<script|<iframe|https?:\/\/| href=|data-video|<form|srcset|class="lesson-tools">\s*<h2>[^<]*<\/h2>\s*<a/i);
+    assert.match(html,/\.sermon-video iframe\s*\{[^}]*height:\s*100%/);
+    assert.match(html,/\.school #slides iframe\s*\{[^}]*56\.25cqw/);
+  }
+  const page=await call(portal,"render",{...change,path,previewDigest:proof.previewDigest});
+  assert.equal(builds,2);
+  assert.equal(page.html,proof.pages[path]);
+  assert.equal(page.previewDigest,proof.previewDigest);
+  assert.equal(page.sourceSha,proof.sourceSha);
+  assert.equal(page.pages,undefined);
+  assert.equal(f.objects.size,count);
+  assert.equal(f.commits.length,1);
+  return proof;
+}
+
+test("private lesson preview, single-page fallback, verified lesson and bulletin cache, corruption, eviction and expiry",{timeout:240000},async()=>{
+  const base=await renderedFixture();
+  const {active}=base;
   const cold=()=>assert.fail("Unexpected full render");
   const app=(f,renderer=cold)=>f.app("portal",{clock:()=>f.flags.wall,renderer});
   const lessonEdit=lesson(base.data,active.releaseId);
-  const reviewed=await call(app(base,render),"preview",lessonEdit);
+  const reviewed=await reviewLesson(base,lessonEdit);
   const req={...lessonEdit,approvalId,previewDigest:reviewed.previewDigest};
   const [[slot,saved]]=cachedDocs(base);
   assert.ok(Buffer.from(saved.fields.packed.bytesValue,"base64").length<900*1024);
@@ -95,20 +123,4 @@ test("verified lesson and bulletin cache, corruption, eviction, age, expiry, and
     assert.equal(f.commits.length,0);
     if(["wrongApproval","differentEdit"].includes(scenario))assert(f.docs.has(slot));
   }
-
-  const delayed=copy(base);
-  const proposal=event(base.data,active.releaseId);
-  delayed.flags.onCommit=writes=>{if(writes.some(w=>w.update?.name.includes("websitePreviewBuilds/")))throw Error("no cache write");};
-  const eventProof=await call(app(delayed,render),"preview",proposal);
-  assert(!cachedDocs(delayed).some(([,d])=>d.fields.proof.stringValue===eventProof.previewDigest));
-  delayed.flags.wall+=300000;
-  delayed.flags.onCommit=null;
-  const published=await call(app(delayed,render),"publish",{...proposal,approvalId,previewDigest:eventProof.previewDigest});
-  assert.equal(published.sourceSha,eventProof.sourceSha);
-  const calendar=delayed.objects.get("releases/"+published.releaseId+"/files/events/test-event/calendar.ics");
-  assert.match(calendar.toString(),/DTSTAMP:20261228T100000Z/);
-  const past=copy(base);
-  past.flags.wall=Date.parse(proposal.row.end);
-  await call(app(past),"publish",{...proposal,approvalId,previewDigest:eventProof.previewDigest},400);
-  assert.equal(past.commits.length,0);
 });

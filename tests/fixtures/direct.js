@@ -106,6 +106,22 @@ function simple(data){
   const body={version:2,files,rendererDigest:hash,contentRevision:data.contentRevision,sourceSha:data.content.sourceSha};
   return {manifest:{...body,releaseId:digest(canonical(body))}};
 }
+// Give each file its own committed release and keep all later writes local.
+export async function renderedFixture(){
+  const f=fake(),data=body();
+  init(f,data,simple(data).manifest);
+  const active=await f.app("rebuild").rebuild();
+  return {...f,data,active};
+}
+
+export function copy(f,now=at+120000){
+  const g=fake();
+  for(const [k,v] of f.docs)g.docs.set(k,structuredClone(v));
+  for(const [k,v] of f.objects)g.objects.set(k,v);
+  g.flags.wall=now;
+  return g;
+}
+
 async function fixture(){
   const f=fake(),data=body();
   init(f,data,simple(data).manifest);
