@@ -74,5 +74,10 @@ export async function stageCollections({ store, pointer, view, content, media, l
     current.set(path, { fields, currentDocument: doc ? { updateTime: doc.updateTime } : { exists: false } });
   }, lease);
   await batch([...pages], ([hash, fields]) => store.stageContentPage(hash, fields, lease), lease);
-  return { roots, current, maxDocumentBytes };
+  let readRoot;
+  if (store.stageReadIndex) {
+    const { stageReadIndex } = await import("./read-index.mjs");
+    readRoot = await stageReadIndex(store, next, media, lease);
+  }
+  return { roots, current, readRoot, maxDocumentBytes };
 }

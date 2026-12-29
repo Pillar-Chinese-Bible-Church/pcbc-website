@@ -61,6 +61,12 @@ test("interrupted seed stages only immutable pages and rejects collisions before
   assert(!f.docs.has("website/collectionMigration"));
   assert(!f.docs.has(event) && !f.docs.has("websiteReleases/" + converted));
   const page = [...f.docs.keys()].find(key => key.startsWith("websiteContentPages/"));
+  const index = [...f.docs.keys()].find(key => key.startsWith("websiteReadIndexes/"));
+  const stagedIndex = f.docs.get(index);
+  f.set(index, { payload: { stringValue: "index collision" } });
+  await assert.rejects(seed(f), /page verification/);
+  assert.equal(f.docs.get(index).fields.payload.stringValue, "index collision");
+  f.docs.set(index, stagedIndex);
   const original = f.docs.get(page);
   f.set(page, { payload: { stringValue: "corrupt" } });
   await assert.rejects(seed(f), /page verification/);
@@ -75,6 +81,8 @@ test("interrupted seed stages only immutable pages and rejects collisions before
   assert.equal(f.docs.get("website/collectionMigration").fields.activatedRelease.stringValue, converted);
   assert.deepEqual(f.docs.get(page), original);
   const snapshot = f.docs.get("websiteReleases/" + converted).fields;
+  assert.equal(snapshot.readRoot.stringValue, (await f.store.active()).fields.readRoot.stringValue);
+  assert(f.docs.has("websiteReadIndexes/" + snapshot.readRoot.stringValue));
   assert(!snapshot.contentJson && snapshot.storageFormat.integerValue === "3");
   assert.deepEqual(JSON.parse(snapshot.contentRoots.stringValue), packContent(f.data.content, {}).roots);
   for (const path of currentRecords(f.data.content).keys()) {
@@ -179,4 +187,25 @@ test("the current-record inventory follows page tokens only for the three publis
   await assert.rejects(store.listCurrent("websiteApprovals"));
   assert.equal((await store.listCurrent("sermons")).length, 2);
   assert.deepEqual(calls, [null, "page+2="]);
+});
+
+test("a deterministic full reactivation binds the index without mutating an older release", async () => {
+  const f = setup();
+  await seed(f);
+  const path = "websiteReleases/" + converted;
+  const prior = f.docs.get(path).fields;
+  const root = prior.readRoot.stringValue;
+  delete prior.readRoot;
+  delete f.docs.get("website/active").fields.readRoot;
+  const pointer = await f.store.active(), view = await readPublished(f.store, pointer);
+  await f.store.exclusive(converted, async lease => {
+    const collections = await stageCollections({ store: f.store, pointer, view, content: view.content,
+      media: view.media, lease });
+    await f.store.activate(pointer, { ...f.manifest, releaseId: converted }, undefined,
+      { build, create: [], lease, transition: "freeze", collections });
+  });
+  assert.equal((await f.store.active()).fields.readRoot.stringValue, root);
+  assert.deepEqual(f.docs.get(path).fields, prior);
+  assert.equal(f.docs.get(path).fields.readRoot, undefined);
+  assert(!f.commits.at(-1).some(k => k.startsWith("websiteContentHistory/")));
 });
