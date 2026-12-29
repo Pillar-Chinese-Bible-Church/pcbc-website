@@ -48,7 +48,10 @@ def tag(name, image, suffix):
     except HTTPError as error:
         if error.code != 409:
             raise
-        tag_request("PATCH", path + "?updateMask=version", {"version":version})
+        # A fixed source tag may already exist. Verify its digest below
+        # without ever displacing the protected source of an older image.
+        if suffix in ("incoming", "live", "rollback"):
+            tag_request("PATCH", path + "?updateMask=version", {"version":version})
     require(tag_request("GET", path)["version"].endswith("/versions/" + image[len(prefix):]),
             "Artifact Registry tag verification failed")
 
@@ -61,7 +64,6 @@ def build_all(fingerprint, target):
         reader_inventory(target, fingerprint)
     subprocess.run(["docker", "login", "-u", "oauth2accesstoken", "--password-stdin", REGION+"-docker.pkg.dev"],
                    input=os.environ["CLOUDSDK_AUTH_ACCESS_TOKEN"], text=True, check=True)
-    tag(JOB, source, "retention-source-v2" if PROFILE == "data" else "retention-source")
     Path("retention").mkdir()
     cid = run("docker", "create", source)
     try:
@@ -72,6 +74,7 @@ def build_all(fingerprint, target):
                     "Unreviewed retention file")
     finally:
         run("docker", "rm", cid)
+    tag(JOB, source, "retention-source-v2" if PROFILE == "data" else "retention-source")
     with open("google/deployed-source.sha256", "x") as out:
         print(fingerprint, file=out)
     images, built = {}, {}
