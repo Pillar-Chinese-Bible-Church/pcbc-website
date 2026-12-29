@@ -282,3 +282,38 @@ test("calendar changes use this approval's time and survive lost replies and rec
   await job(f, "recover", first.releaseId).rebuild();
   assert.equal(await calendar(), updated);
 });
+
+test("the final active read cannot carry a cached event or Sunday alias into a new window", async t => {
+  const f = await start();
+  t.after(f.close);
+  const portal = f.app();
+  const request = await review(portal, change(await call(portal, "active"), "Window change"));
+  await call(portal, "publish", request);
+  let reads = 0, advanceTo;
+  const transport = async (url, options) => {
+    const result = await f.request(url, options);
+    if (advanceTo && url.endsWith("/website/active") && ++reads === 2) f.time.now = advanceTo;
+    return result;
+  };
+  const handler = await productionReader(f.settings, transport, f.clock);
+  async function advance(url, from, to) {
+    reads = 0;
+    advanceTo = to;
+    f.time.now = from;
+    const res = await handler(new Request(f.env.WEBSITE_ORIGIN + url));
+    assert.equal(f.clock(), to);
+    advanceTo = undefined;
+    return res;
+  }
+  const expires = Date.parse(end);
+  const warm = await advance(path, expires - 5000, expires - 1500);
+  assert.equal(warm.status, 200);
+  assert.match(warm.headers.get("Cache-Control"), /s-maxage=1,/);
+  const expired = await advance(path, expires - 10, expires + 2);
+  assert.equal(expired.status, 404);
+  assert.equal(expired.headers.get("Cache-Control"), "no-store");
+  const monday = Date.parse("2026-12-28T00:00:00-08:00");
+  const bulletin = await advance("/en/bulletin/", monday - 10, monday + 2);
+  assert.equal(bulletin.status, 302);
+  assert.equal(bulletin.headers.get("Location"), "/en/sermons/2027-01-03/bulletin/");
+});

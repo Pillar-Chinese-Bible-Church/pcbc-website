@@ -236,9 +236,13 @@ async function follow(select, settings, clock, onRender, publicPolicy, timings) 
       try {
         const page = await ready(selected);
         if (!req) return;
-        const result = await page.handle(req);
+        let recheckWindow;
+        const result = await page.handle(req, { onWindow: check => { recheckWindow = check; } });
         if (result.status >= 500) return unavailable();
         if ((await select()).identity === selected.identity) {
+          // The final pointer read can cross event expiry or a Pacific week
+          // boundary even when the active Firestore version is unchanged.
+          if (recheckWindow && !recheckWindow()) continue;
           if (publicPolicy && result.ok && new URL(req.url).pathname === marker) {
             result.headers.set("X-PCBC-Direct-Version", selected.pointer.fields.directVersion.integerValue);
             if (selected.pointer.fields.directVersion.integerValue === "2" || selected.pointer.fields.dataPublisher?.booleanValue === true)

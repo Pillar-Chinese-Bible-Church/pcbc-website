@@ -34,6 +34,17 @@ function cache(maxPages, maxBytes) {
   };
 }
 
+// Recheck both time and remaining shared cache life after any final network wait.
+function applyWindow(response, { from, until }, now) {
+  if (now < from || now >= until) return false;
+  const ttl = Math.min(30, Math.floor((until - now) / 1000));
+  const policy = response.headers.get("Cache-Control") ?? "";
+  if (!response.ok || (!ttl && !policy.includes("immutable"))) response.headers.set("Cache-Control", "no-store");
+  else if (policy.includes("s-maxage="))
+    response.headers.set("Cache-Control", "public, max-age=0, s-maxage=" + ttl + ", must-revalidate");
+  return true;
+}
+
 // One current snapshot and one Pacific window. Replacing either drops the
 // entire page cache in all languages. There is no draft input on this path.
 export function pilotReader({ store, clock, build, calendarAt, contactKey, assets, input, onRender,
@@ -98,7 +109,7 @@ export function pilotReader({ store, clock, build, calendarAt, contactKey, asset
     return { ...window, manifest, views, pages: cache(maxPages, maxBytes), pending: new Map() };
   }
 
-  return async request => {
+  return async (request, { onWindow } = {}) => {
     for (let attempt = 0; attempt < 3; attempt++) {
       let selected;
       const handle = canonicalHandler(async () => {
@@ -152,14 +163,9 @@ export function pilotReader({ store, clock, build, calendarAt, contactKey, asset
           if (timings) timings.recheckMs += performance.now() - start;
           if (identity(next) !== key) continue;
         }
-        const now = clock();
-        if (now < window.from || now >= window.until) continue;
+        if (!applyWindow(response, window, clock())) continue;
+        onWindow?.(() => applyWindow(response, window, clock()));
         if (response.ok) for (const [name, body] of fresh) window.pages.save(name, body);
-        const ttl = Math.min(30, Math.floor((window.until - now) / 1000));
-        const policy = response.headers.get("Cache-Control") ?? "";
-        if (!response.ok || (!ttl && !policy.includes("immutable"))) response.headers.set("Cache-Control", "no-store");
-        else if (policy.includes("s-maxage="))
-          response.headers.set("Cache-Control", "public, max-age=0, s-maxage=" + ttl + ", must-revalidate");
         response.headers.set("X-PCBC-Release", window.manifest.releaseId);
         response.headers.set("X-PCBC-Build", build);
         return response;
