@@ -24,7 +24,7 @@ def run(*args):
 
 # This selection changes the source fingerprint. Never take it from a request
 # or an environment variable. Advance in separately reviewed releases.
-PROFILE = "full"
+PROFILE = "reader"
 
 
 def release_targets(profile):
