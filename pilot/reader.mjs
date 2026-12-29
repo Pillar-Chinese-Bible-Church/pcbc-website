@@ -37,7 +37,7 @@ function cache(maxPages, maxBytes) {
 // One current snapshot and one Pacific window. Replacing either drops the
 // entire page cache in all languages. There is no draft input on this path.
 export function pilotReader({ store, clock, build, calendarAt, contactKey, assets, input, onRender,
-  pinnedV1, timings, maxPages = 64, maxBytes = 4 << 20 }) {
+  pinnedV1, pinnedData, timings, maxPages = 64, maxBytes = 4 << 20 }) {
   assert.match(build, id);
   assert(Number.isSafeInteger(maxPages) && maxPages >= 0 && Number.isSafeInteger(maxBytes) && maxBytes >= 0);
   const engine = renderer(calendarAt, contactKey, input);
@@ -46,8 +46,9 @@ export function pilotReader({ store, clock, build, calendarAt, contactKey, asset
   const identity = pointer => canonical([build, pointer.updateTime, pointer.fields]);
 
   async function load(pointer) {
-    if (pinnedV1) assert.equal(identity(pointer), identity(pinnedV1.pointer));
-    const view = pinnedV1?.view ?? await approved(store, pointer, build);
+    const pinned = pinnedV1 ?? pinnedData;
+    if (pinned) assert.equal(identity(pointer), identity(pinned.pointer));
+    const view = pinned?.view ?? await approved(store, pointer, build);
     const { content, summary } = view;
     const release = await assets?.(summary.releaseId, pointer, view);
     const files = {};
@@ -58,13 +59,13 @@ export function pilotReader({ store, clock, build, calendarAt, contactKey, asset
       for (const key of ["releaseId", "sourceSha", "contentRevision", "rendererDigest"])
         assert.equal(manifest[key], pointer.fields[key].stringValue);
       const required = ["assets/site.css", "assets/contact.js", "assets/site.js", "assets/sermons.js", "assets/sermon-search.js"];
-      if (pinnedV1) required.push("assets/lang.js");
+      if (pinned) required.push("assets/lang.js");
       await Promise.all(required.map(async name => {
         const expected = name.endsWith(".css") ? Buffer.from(templates.css) : name === "assets/lang.js"
           ? Buffer.from(templates.lang) : readFileSync(new URL("../src/" + name, import.meta.url));
         const entry = manifest.files[name];
         assert.equal(entry.sha256, digest(expected));
-        if (pinnedV1) assert.equal(entry.size, expected.length);
+        if (pinned) assert.equal(entry.size, expected.length);
         if (!pinnedV1 || name === "assets/site.css" || name === "assets/contact.js")
           assert.equal(digest(await release.bytes(name)), entry.sha256);
       }));

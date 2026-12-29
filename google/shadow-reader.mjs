@@ -65,7 +65,31 @@ async function snapshot(source, pointer, build) {
   const [docs, { approved }] = await Promise.all([
     Promise.all(names.map(name => source.doc(name))), import("../pilot/snapshot.mjs"),
   ]);
+  if (pointer.fields.directVersion.integerValue === "2") {
+    for (const key of ["websiteBuild", "directVersion"]) assert.deepEqual(docs[0].fields[key], pointer.fields[key]);
+  }
   return approved({ doc: name => docs[names.indexOf(name)] }, pointer, build);
+}
+
+async function prepareData(source, pointer, settings, clock, onRender) {
+  const { build, contactKey } = settings;
+  const { staticBase, priorIndex, bindAssets, dataIdentity } = await import("./approved-assets.mjs");
+  const identity = dataIdentity(pointer.fields);
+  assert.equal(identity.websiteBuild, build);
+  const [view, base, { pilotReader }] = await Promise.all([
+    snapshot(source, pointer, build), staticBase(source, pointer), import("../pilot/reader.mjs"),
+  ]);
+  const [index] = await Promise.all([priorIndex(source, pointer, view, base), verifyActiveForm(base, contactKey)]);
+  const release = bindAssets(source, pointer, view, base, index, clock());
+  const store = { doc: async () => pointer, read: async path => {
+    const item = Object.entries(view.media).find(([name, hash]) =>
+      name.startsWith("event-") && path === "publisher-media/" + hash);
+    assert(item);
+    return release.bytes("images/" + item[0]);
+  } };
+  const handle = pilotReader({ store, clock, build, contactKey, calendarAt: Date.parse(identity.calendarAt),
+    onRender, pinnedData: { pointer, view }, assets: async () => release });
+  return { handle };
 }
 
 async function prepare(source, pointer, settings, clock, onRender, timings, current) {
@@ -179,7 +203,9 @@ async function follow(select, settings, clock, onRender, publicPolicy, timings) 
   async function load(selected) {
     const { pointer, source, identity } = selected;
     let page;
-    if (publicPolicy && pointer.fields.websiteBuild.stringValue !== settings.build) {
+    if (publicPolicy && pointer.fields.directVersion.integerValue === "2") {
+      page = await prepareData(source, pointer, settings, clock, onRender);
+    } else if (publicPolicy && pointer.fields.websiteBuild.stringValue !== settings.build) {
       await snapshot(source, pointer, settings.build);
       const handle = activeFromSource({ get: source.get, activeFields: async () => pointer.fields },
         { RECAPTCHA_SITE_KEY: settings.contactKey, PREVIOUS_CONTACT_SHA: settings.PREVIOUS_CONTACT_SHA }, clock);

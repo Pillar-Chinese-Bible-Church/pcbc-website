@@ -51,7 +51,11 @@ function transport(settings, request, allowMixed = false) {
   async function select() {
     const pointer = await doc("website/active");
     const { fields } = pointer;
-    assert.equal(fields.directVersion.integerValue, "1");
+    const data = allowMixed && fields.directVersion.integerValue === "2";
+    if (data) {
+      assert.match(fields.staticReleaseId.stringValue, id);
+      assert.equal(fields.websiteBuild.stringValue, settings.build);
+    } else assert.equal(fields.directVersion.integerValue, "1");
     assert.match(fields.websiteBuild.stringValue, id);
     if (!allowMixed) assert.equal(fields.websiteBuild.stringValue, baseBuild);
     const pin = fields.releaseId.stringValue;
@@ -68,16 +72,24 @@ function transport(settings, request, allowMixed = false) {
         return doc(path);
       },
       async get(release, name) {
-        assert(release === pin);
+        assert(release === (data ? fields.staticReleaseId.stringValue : pin));
         assert(name === "manifest.json" || (name.startsWith("files/") && safePath.test(name)));
-        const path = encodeURIComponent("releases/" + pin + "/" + name);
-        reads.objects++;
-        const bytes = await get("https://storage.googleapis.com/storage/v1/b/" + bucket + "/o/" + path + "?alt=media",
-          async res => Buffer.from(await res.arrayBuffer()));
-        reads.objectBytes += bytes.length;
-        return bytes;
+        return object("releases/" + release + "/" + name);
+      },
+      async asset(hash) {
+        assert(data);
+        assert.match(hash, id);
+        return object("published-assets/" + hash);
       },
     };
+    async function object(key) {
+      const path = encodeURIComponent(key);
+      reads.objects++;
+      const bytes = await get("https://storage.googleapis.com/storage/v1/b/" + bucket + "/o/" + path + "?alt=media",
+        async res => Buffer.from(await res.arrayBuffer()));
+      reads.objectBytes += bytes.length;
+      return bytes;
+    }
     return { source, pin, pointer, identity };
   }
   return { reads, select };
