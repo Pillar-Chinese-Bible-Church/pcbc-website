@@ -8,7 +8,8 @@ import subprocess
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-from . import DIGEST, JOB, PRIVATE, PROJECT, READER, REGION, REGISTRY, TARGETS, require, run
+from .package_inputs import data_retention, docker_build, reader_inventory
+from . import PROFILE, DIGEST, JOB, PRIVATE, PROJECT, READER, REGION, REGISTRY, TARGETS, require, run
 
 # Reuse just the four private, reviewed retention modules from the protected
 # original mirror. No infra checkout credentials and no private source in Git.
@@ -36,7 +37,7 @@ def tag(name, image, suffix):
     package = TARGETS[name][0]
     prefix = REGISTRY + package + "@"
     require(image.startswith(prefix) and re.fullmatch(DIGEST, image[len(prefix):]), "Invalid tag destination")
-    require(suffix in ("retention-source","incoming","live","rollback"), "Invalid tag")
+    require(suffix in ("retention-source","retention-source-v2","incoming","live","rollback"), "Invalid tag")
     label = ("pcbc-production-" if name == READER else "pcbc-") + suffix
     parent = f"projects/{PROJECT}/locations/{REGION}/repositories/website/packages/{package}"
     tags = parent + "/tags"
@@ -53,13 +54,18 @@ def tag(name, image, suffix):
 
 
 def build_all(fingerprint, target):
+    source, files = RETENTION, FILES
+    if PROFILE == "data":
+        source, files = data_retention(Path("google/website_release/retention-data.json"), FILES)
+    if PROFILE != "full":
+        reader_inventory(target, fingerprint)
     subprocess.run(["docker", "login", "-u", "oauth2accesstoken", "--password-stdin", REGION+"-docker.pkg.dev"],
                    input=os.environ["CLOUDSDK_AUTH_ACCESS_TOKEN"], text=True, check=True)
-    tag(JOB, RETENTION, "retention-source")
+    tag(JOB, source, "retention-source-v2" if PROFILE == "data" else "retention-source")
     Path("retention").mkdir()
-    cid = run("docker", "create", RETENTION)
+    cid = run("docker", "create", source)
     try:
-        for name, sha in FILES.items():
+        for name, sha in files.items():
             path = Path("retention") / name
             run("docker", "cp", cid + ":/app/retention/" + name, str(path))
             require(not path.is_symlink() and hashlib.sha256(path.read_bytes()).hexdigest() == sha,
@@ -76,8 +82,10 @@ def build_all(fingerprint, target):
         print("Building", name, flush=True)
         repo = REGISTRY + package
         image = repo + ":main-" + target + "-" + os.environ["GITHUB_RUN_ID"] + "-" + os.environ["GITHUB_RUN_ATTEMPT"]
-        subprocess.run(["docker", "build", "-f", "Dockerfile.google", "--target", stage, "-t", image, "."], check=True)
+        subprocess.run(docker_build(stage, image, fingerprint), check=True)
         check = "await import('./google/" + module + "');"
+        if stage == "canonical-rendered":
+            check += "if ((await import('./google/canonical-rendered.mjs')).verifyProduction() !== " + json.dumps(fingerprint) + ")process.exit(1)"
         if name in PRIVATE:
             check += "if((await import('./google/packaged.mjs')).packaged!==" + json.dumps(fingerprint) + ")process.exit(1)"
         run("docker", "run", "--rm", "--network=none", "--entrypoint=node", image, "--input-type=module", "-e", check)

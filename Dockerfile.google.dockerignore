@@ -33,3 +33,4 @@ src/images/bulletin-*
 !pilot/snapshot.mjs
 !pilot/image-transform.mjs
 !pilot/image-worker.mjs
+!pilot/preview.mjs

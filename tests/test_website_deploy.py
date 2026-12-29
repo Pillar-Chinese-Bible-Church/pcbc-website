@@ -261,7 +261,9 @@ class Direct(unittest.TestCase):
     def test_resource_mode_and_digest_are_pinned(self):
         for name,mode in d.PRIVATE.items():
             package,stage,identity,module=d.TARGETS[name]
-            self.assertEqual((package,stage,module),("website-mirror","direct","direct.mjs"))
+            self.assertEqual(package,"website-mirror")
+            self.assertEqual((stage,module),("direct-v2","publisher-v2.mjs") if config.PROFILE=="data"
+                             else ("direct","direct.mjs"))
             digest="sha256:"+"a"*64
             def fixture(actual):
                 env=dict(CONTACT_MODE="production",WEBSITE_ORIGIN=config.APEX,PUBLISHER_MODE=actual,MIRROR_BUILD=digest)
@@ -304,7 +306,7 @@ class Direct(unittest.TestCase):
             r.status=200
             r.headers={"Cache-Control":"no-store","X-PCBC-Release":"f"*64,"X-PCBC-Build":"c"*64}
             return r
-        self.assertEqual(retirement.witness(response()),{"sourceSha":"a"*40,"releaseId":"f"*64})
+        self.assertEqual(retirement.witness(response()),{"sourceSha":"a"*40,"releaseId":"f"*64,"websiteBuild":"c"*64})
         for header in response().headers:
             item=response()
             del item.headers[header]

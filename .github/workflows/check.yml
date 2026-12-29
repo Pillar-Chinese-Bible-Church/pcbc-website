@@ -24,6 +24,8 @@ jobs:
       - run: npm ci
       - run: npm run check:contract
       - run: python3 -I -B tests/test_website_deploy.py
+      - run: python3 -I -B tests/publisher-v2/deployment.py
+      - run: node --test tests/publisher-v2/*.test.mjs
       - run: npm run check
       - run: npx --no-install playwright install --with-deps chromium
       - run: npm run test:browser

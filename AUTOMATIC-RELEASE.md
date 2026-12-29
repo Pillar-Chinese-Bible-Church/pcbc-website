@@ -1,5 +1,7 @@
 # Website code releases
 
+See [data-only publishing and rollback](DATA-PUBLISHING.md) for the staged reader and writer changes. The full profile remains the starting point.
+
 A checked pull request merged to main starts **Release website code**. GitHub builds and deploys code. The [Portal](PORTAL-PUBLISHING.md) is the publishing authority for public records. The protected historical branch is outside the publishing workflow. The public reader keeps the marker field `branch: "live"` to identify production for existing clients. Its revision identifies the active editorial version. A code deployment can change the build and release ID while preserving this revision.
 
 | Change | Result |
