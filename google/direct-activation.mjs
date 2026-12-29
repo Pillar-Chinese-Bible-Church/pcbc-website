@@ -10,7 +10,7 @@ import { candidate,expire,hydrate,mediaIndex,requireInput } from "./direct-conte
 import { reviewPaths } from "./direct-render.mjs";
 import { previewProof,savePreview,reusePreview,sameWindow } from "./preview-cache.mjs";
 
-export async function processCandidate({action,request,requestHash,pointer,view,store,clock,build,key,renderer,retention}){
+export async function processCandidate({action,request,requestHash,pointer,view,store,clock,build,key,renderer,retention,deadline}){
   const publish=action==="publish",expireOnly=action==="expire",rebuild=action==="rebuild";
   const preview=action==="preview"||action==="render";
   const {releaseId:baseReleaseId,sourceSha:current}=view.summary;
@@ -41,11 +41,11 @@ export async function processCandidate({action,request,requestHash,pointer,view,
       return {baseReleaseId,previewDigest,sourceSha,build,pages};
     }
     if(action==="render")return {baseReleaseId,previewDigest,sourceSha,html};
-    return await activate(context,{action,requestHash,view,clock,manifest,retention});
+    return await activate(context,{action,requestHash,view,clock,manifest,retention,deadline});
   }finally{await rm(dir,{recursive:true,force:true});}
 }
 
-async function activate({store,request,pointer,build,data,dir,key,now},{action,requestHash,view,clock,manifest,retention}){
+async function activate({store,request,pointer,build,data,dir,key,now},{action,requestHash,view,clock,manifest,retention,deadline}){
   const publish=action==="publish",expireOnly=action==="expire",rebuild=action==="rebuild";
   assert(publish||expireOnly||rebuild);
   const {releaseId:baseReleaseId,sourceSha:current}=view.summary;
@@ -78,7 +78,7 @@ async function activate({store,request,pointer,build,data,dir,key,now},{action,r
       for(const [name,hash] of Object.entries(media)){
         if(view.media[name]!==hash){
           lease.check();
-          await store.create("publisher-media/"+hash,data.media[name]);
+          await store.create("publisher-media/"+hash,data.media[name],lease);
         }
       }
       create.push(["websiteRevisions/"+sourceSha,{...result,media,contentVersion:2}]);
@@ -92,5 +92,5 @@ async function activate({store,request,pointer,build,data,dir,key,now},{action,r
       throw error;
     }
     return result;
-  });
+  },deadline);
 }
