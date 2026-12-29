@@ -4,11 +4,11 @@ import { posterVariants } from "../pilot/media.mjs";
 import { windowFor } from "../pilot/window.mjs";
 import { processCandidate } from "./direct-activation.mjs";
 import { retainMedia } from "./direct-render.mjs";
-import { readPublished, hydrate, expire, mediaIndex, requireInput } from "./direct-content.mjs";
+import { readPublished, hydrate, expire, image, indexedCandidate, mediaIndex, requireInput } from "./direct-content.mjs";
 import { bindAssets, dataFields, dataIdentity, original, priorIndex, staticBase, verifiedIndex } from "./approved-assets.mjs";
-import { canonical, digest, overlapMs } from "./release.mjs";
+import { canonical, digest, id, overlapMs } from "./release.mjs";
 import { editorial } from "./workspace.mjs";
-import { sameWindow } from "./preview-cache.mjs";
+import { fresh, sameWindow, slot } from "./preview-cache.mjs";
 import { batch } from "./release-store.mjs";
 
 // Reserve the final lease verification, token refresh and conditional commit.
@@ -92,23 +92,29 @@ async function planAssets({ store, pointer, view }, data, now) {
     else uploads.set("published-assets/" + entry.sha256, bytes);
     files[name] = entry;
   }
-  const media = mediaIndex(data);
+  const media = data.hashes ?? mediaIndex(data);
   for (const [name, bytes] of Object.entries(data.media)) {
+    assert.equal(digest(bytes), media[name]);
     if (view.media[name] !== media[name]) uploads.set("publisher-media/" + media[name], bytes);
     if (name.startsWith("bulletin-")) include("images/" + name, bytes);
   }
+  for (const [name, hash] of Object.entries(media))
+    if (name.startsWith("bulletin-")) assert.equal(files["images/" + name]?.sha256, hash);
   const previous = index.posters;
   index.posters = {};
   for (const row of data.content.events.items) {
     if (!row.image || Date.parse(row.end) <= now) continue;
     const path = row.image.slice(1);
     assert(original.test(path) && path.startsWith("images/event-" + row.slug + "-"));
-    const bytes = data.media[path.slice(7)];
-    include(path, bytes);
+    const name = path.slice(7);
     if (previous[path]) {
+      assert.equal(files[path].sha256, media[name]);
       index.posters[path] = previous[path];
       continue;
     }
+    // A rescheduled event may need its previously expired poster again.
+    const bytes = data.media[name] ?? await image(store, view, name);
+    include(path, bytes);
     const paths = [];
     for (const file of await posterVariants(bytes)) {
       const name = file.url.slice(1);
@@ -133,22 +139,67 @@ async function planAssets({ store, pointer, view }, data, now) {
   return { uploads, media, assetDigest, staticReleaseId: base.manifest.releaseId };
 }
 
+function reviewProof({ pointer, build, view, key }, input, data, now, rendered) {
+  const { week, ends, until } = windowFor(data.content, now);
+  const validUntil = until - commitMargin;
+  const reviewed = digest(canonical(["website-review-v2", pointer.updateTime, build, key,
+    view.summary, input, data.content.sourceSha, data.contentRevision, week, ends, validUntil, rendered]));
+  return { reviewed, validUntil };
+}
+
+// The existing eight private slots hold only a server-generated render hash,
+// proof and freshness fields. Neither HTML nor a caller-supplied render hash
+// can substitute for a review. Collisions, outages and eviction are misses.
+async function remember({ store, pointer }, input, now, reviewed, rendered) {
+  try {
+    const target = slot(store, input);
+    const prior = await target.read();
+    await target.save({ baseVersion: { stringValue: pointer.updateTime }, at: { integerValue: String(now) },
+      proof: { stringValue: reviewed }, rendered: { stringValue: rendered } }, prior);
+  } catch { /* Publication can always reproduce the reviewed pages. */ }
+}
+
+async function reviewedCandidate(context, input) {
+  const { request, pointer, store, clock, view, build } = context;
+  let rendered;
+  try {
+    const doc = await slot(store, input).read();
+    if (doc?.fields.proof?.stringValue !== request.previewDigest || !fresh(doc, pointer, clock())) return;
+    rendered = doc.fields.rendered?.stringValue;
+    if (typeof rendered !== "string" || !id.test(rendered)) return;
+  } catch { return; }
+  const now = clock();
+  const data = indexedCandidate(view, input, now, build);
+  const { reviewed, validUntil } = reviewProof(context, input, data, now, rendered);
+  if (reviewed !== request.previewDigest) return;
+  requireInput(clock() < validUntil, 409, "previewChanged");
+  return { data, now };
+}
+
 async function prepare(context) {
   const { request, pointer, key, store, clock, build, action } = context;
   const { approvalId, previewDigest, path, ...input } = request;
+  if (action === "publish") {
+    const cached = await reviewedCandidate(context, input);
+    if (cached) return cached;
+  }
   const preview = privatePilot({ store, clock, build, calendarAt: Date.parse(pointer.updateTime), contactKey: key });
   const result = await preview.prepare(input);
   const { data, now, proof } = result;
   requireInput(canonical(result.pointer) === canonical(pointer), 409, "stale");
-  const validUntil = windowFor(data.content, now).until - commitMargin;
+  const rendered = digest(canonical(proof.pages));
+  const { validUntil, reviewed } = reviewProof(context, input, data, now, rendered);
   requireInput(clock() < validUntil, 409, "previewChanged");
-  const reviewed = digest(canonical(["website-review-v2", pointer.updateTime, proof.previewDigest, validUntil]));
   requireInput(previewDigest === undefined || previewDigest === reviewed, 409, "previewChanged");
   if (action === "render") {
     requireInput(Object.hasOwn(proof.pages, path), 404, "path");
     return { baseReleaseId: input.baseReleaseId, sourceSha: proof.sourceSha, previewDigest: reviewed, html: proof.pages[path] };
   }
-  if (action === "preview") return { ...proof, previewDigest: reviewed, previewVersion: 2, previewEpoch: digest(pointer.updateTime), validUntil };
+  if (action === "preview") {
+    await remember(context, input, now, reviewed, rendered);
+    requireInput(clock() < validUntil, 409, "previewChanged");
+    return { ...proof, previewDigest: reviewed, previewVersion: 2, previewEpoch: digest(pointer.updateTime), validUntil };
+  }
   return { data, now };
 }
 

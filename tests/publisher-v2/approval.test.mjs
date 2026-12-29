@@ -130,6 +130,50 @@ test("a race, a stale proof, an unavailable asset or a failed conditional activa
   await proof(f, "2", result.releaseId);
 });
 
+test("a private review hash is disposable, generation-bound and never supplied by the caller", async t => {
+  const f = await start();
+  t.after(f.close);
+  const app = f.app();
+  const initial = await call(app, "active");
+  const slots = () => [...f.docs.keys()].filter(name => name.startsWith("websitePreviewBuilds/"));
+  const first = await review(app, change(initial, "Reviewed"));
+  const [path] = slots();
+  assert.match(path, /^websitePreviewBuilds\/[0-7]$/);
+  const saved = structuredClone(f.docs.get(path));
+  assert.deepEqual(Object.keys(saved.fields).sort(), ["at", "baseVersion", "proof", "rendered"]);
+  assert(Buffer.byteLength(JSON.stringify(saved.fields)) < 350);
+  assert.equal(saved.fields.proof.stringValue, first.previewDigest);
+  assert.match(saved.fields.rendered.stringValue, /^[0-9a-f]{64}$/);
+  await call(app, "publish", { ...first, rendered: saved.fields.rendered.stringValue }, 400);
+  await call(app, "publish", { ...first, ...change(initial, "Not reviewed") }, 409);
+  assert.equal(f.commits.length, 0);
+  assert.equal(f.uploads.length, 0);
+
+  // Same row, competing reviews. A collision must not consume the newer
+  // proof, and replacing the proof field alone cannot authorize a digest.
+  const second = await review(app, change(initial, "Competing review"));
+  assert.deepEqual(slots(), [path]);
+  assert.notEqual(second.previewDigest, first.previewDigest);
+  f.docs.get(path).fields.proof.stringValue = other;
+  await call(app, "publish", { ...first, previewDigest: other }, 409);
+  assert.equal(f.commits.length, 0);
+  await review(app, change(initial, "Competing review"));
+  const before = f.reads.length;
+  const result = await call(f.app(), "publish", first);
+  assert(f.reads.slice(before).filter(p => p === "website/active").length >= 4, "miss re-renders the original");
+  assert.equal(f.docs.get(path).fields.proof.stringValue, second.previewDigest);
+  assert.equal(result.approvalId, first.approvalId);
+  assert.deepEqual(await call(app, "publish", first), result);
+  await call(app, "publish", second, 409);
+
+  const broken = f.app("portal", { store: { ...f.store, previewSlot() { throw Error("cache unavailable"); } } });
+  const latest = await call(broken, "active");
+  const retry = await review(broken, change(latest, "No preview cache"));
+  const next = await call(broken, "publish", retry);
+  assert.equal(next.previousSha, result.sourceSha);
+  assert.equal(f.commits.length, 2);
+});
+
 test("recovery materializes only the latest approved version and freezes until a separate rebuild", async t => {
   const f = await start();
   t.after(f.close);

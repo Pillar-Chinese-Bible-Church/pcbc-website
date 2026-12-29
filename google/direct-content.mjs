@@ -40,6 +40,9 @@ function verifyHandoff(content, media) {
 
 export const mediaIndex=data=>Object.fromEntries(Object.keys(data.media).map(name=>[name,data.entries["media/"+name]]));
 export function checkIndex(content,revision,media) {
+  assert.equal(indexRevision(content,media),revision);
+}
+function indexRevision(content,media) {
   validateShape(content);
   const names = collectionImages(content);
   if (content.version === 1) for (const name of settingImages(content.settings)) names.add(name);
@@ -50,7 +53,26 @@ export function checkIndex(content,revision,media) {
     assert.match(hash,id);
     entries["media/"+name]=hash;
   }
-  assert.equal(digest(canonical(entries)),revision);
+  return digest(canonical(entries));
+}
+
+// Only for a server-verified review. Reapply the normal single-row validation
+// and derive exactly the same inventory from the approved original hashes.
+// No retained image is available here as a buffer or taken from the caller.
+export function indexedCandidate(view,body,now,build) {
+  return candidate({content:view.content,contentRevision:view.summary.contentRevision,
+    media:{},originalHashes:view.media},body,now,build);
+}
+
+function indexedSnapshot(content,media,originals) {
+  const hashes={};
+  for(const name of collectionImages(content)){
+    const prior=originals[name];
+    const hash=media[name]?digest(media[name]):prior;
+    requireInput(hash && (!prior || hash===prior),400,"missingMedia");
+    hashes[name]=hash;
+  }
+  return {content,media,hashes,contentRevision:indexRevision(content,hashes)};
 }
 export function candidate(data,body,now,build) {
   const {baseReleaseId,collection,key,row,media={}}=body;
@@ -102,7 +124,7 @@ export function candidate(data,body,now,build) {
 function next(data,content,images,baseReleaseId,build){
   // A format transition alone is never a new editorial approval.
   requireInput(canonical(content)!==canonical(editorial(data.content)),409,"unchanged");
-  const result=snapshot(content,name=>{
+  const result=data.originalHashes ? indexedSnapshot(content,images,data.originalHashes) : snapshot(content,name=>{
     requireInput(Object.hasOwn(images,name),400,"missingMedia");
     return images[name];
   });

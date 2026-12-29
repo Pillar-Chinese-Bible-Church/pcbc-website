@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
+import { Worker } from "node:worker_threads";
 import { execFileSync } from "node:child_process";
 import sharp from "sharp";
 import { start, call } from "./fixture.mjs";
@@ -72,12 +73,38 @@ test("verified media reuse, interrupted upload, immutable subscriber links, date
     assert.equal((await f.read("/assets/release.json")).headers.get("X-PCBC-Release"), pin);
     return result;
   }
+  let transforms = 0;
+  const send = Worker.prototype.postMessage;
+  t.mock.method(Worker.prototype, "postMessage", function (message, ...args) {
+    if (message?.html || message?.bytes) transforms++;
+    return send.call(this, message, ...args);
+  });
   async function text(number) {
     const row = { ...data.content.events.items[0], title: { zh: "聚会", en: "Edit " + number } };
+    transforms = 0;
+    const approval = await prepare({ collection:"events", key:row.slug, row, media:{} });
+    if (number < 3) assert.equal(transforms, 6, "only the private review transforms six pages");
+    const reads = f.reads.length;
     const uploads = f.uploads.length;
-    const result = await publish(await prepare({ collection:"events", key:row.slug, row, media:{} }));
+    transforms = 0;
+    const start = performance.now();
+    const result = await call(f.app(), "publish", approval);
+    const requests = f.reads.slice(reads);
+    const objects = requests.filter(path => /^(releases|published-assets|publisher-media)\//.test(path));
+    const originals = objects.filter(path => path.startsWith("publisher-media/")).length;
+    t.diagnostic(JSON.stringify({ edit: number, ms: +(performance.now() - start).toFixed(2),
+      reads: requests.length, objects: objects.length, originals, transforms, uploads: f.uploads.length - uploads }));
+    assert.equal(originals, 0);
+    assert.equal(transforms, 0);
+    if (number === 2) {
+      assert.deepEqual(objects.sort(), [
+        "published-assets/" + f.docs.get("website/active").fields.assetDigest.stringValue,
+        "releases/" + f.manifest.releaseId + "/manifest.json",
+      ]);
+      assert.equal(f.uploads.length, uploads);
+    }
+    assert.deepEqual(await publish(approval), result);
     assert((await get("/en/events/welcome/")).includes(row.title.en));
-    t.diagnostic(JSON.stringify({ edit: number, uploads: f.uploads.length - uploads }));
     return result;
   }
   f.flags.block = name => name.startsWith("releases/");
@@ -94,6 +121,8 @@ test("verified media reuse, interrupted upload, immutable subscriber links, date
   const nextPoster = await jpg("teal");
   const edit = poster(other.row, nextPoster);
   const approval = await prepare(edit);
+  await call(app, "publish", { ...approval, media: {} }, 400);
+  assert.equal(f.uploads.length, 1);
   f.flags.block = name => name.startsWith("published-assets/");
   await call(app, "publish", approval, 503);
   assert.equal((await call(app,"active")).releaseId, pin);

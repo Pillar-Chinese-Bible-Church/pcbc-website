@@ -197,7 +197,9 @@ export function googleStore(request=fetch,legacy,clock=Date.now) {
         add(path, { record: { stringValue: canonical(record) } });
       }
       add("website/active", { ...fields, rollbackId: previous.fields.releaseId }, { updateTime: previous.updateTime });
-      await lease.verify();
+      // The data publisher just verified ownership after uploads and before
+      // the final clock check. The atomic release write fences its exact stamp.
+      lease.check();
       if (!await commit(writes, lease.check)) return false;
       lease.done();
       return true;
