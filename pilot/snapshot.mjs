@@ -13,6 +13,6 @@ export async function approved(store, pointer, build) {
     assert.equal(pointer.fields.rendererDigest.stringValue, build);
   }
   const view = await readPublished(store, pointer, version);
-  assert(Buffer.byteLength(canonical(view.content)) < 900000);
+  if (view.storageFormat !== 3) assert(Buffer.byteLength(canonical(view.content)) < 900000);
   return view;
 }

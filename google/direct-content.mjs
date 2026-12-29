@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import { basename } from "node:path";
 import { canonical, collections, digest, id } from "./release.mjs";
 import { editorial, snapshot, collectionImages } from "./workspace.mjs";
-import { filename, Rejection, requireInput, keys, indexRevision, contentLimit } from "./direct-read.mjs";
+import { filename, Rejection, requireInput, keys, indexRevision, contentLimit, mediaIndex } from "./direct-read.mjs";
+import { packContent, ContentSizeError } from "./content-pages.mjs";
 export * from "./direct-read.mjs";
 import { assertSermon } from "../lib/sermons.js";
 import { assertEvent } from "../lib/content.js";
@@ -17,7 +18,7 @@ import { bulletinFiles } from "../lib/bulletin-images.js";
 // No retained image is available here as a buffer or taken from the caller.
 export function indexedCandidate(view,body,now,build) {
   return candidate({content:view.content,contentRevision:view.summary.contentRevision,
-    media:{},originalHashes:view.media},body,now,build);
+    media:{},originalHashes:view.media,storageFormat:view.storageFormat},body,now,build);
 }
 
 function indexedSnapshot(content,media,originals) {
@@ -86,7 +87,14 @@ function next(data,content,images,baseReleaseId,build){
   });
   requireInput(result.contentRevision!==data.contentRevision,409,"unchanged");
   content.sourceSha=digest(canonical(["pcbc-publish-v1",baseReleaseId,build,result.contentRevision])).slice(0,40);
-  requireInput(Buffer.byteLength(canonical(content))<contentLimit,413,"contentLimit");
+  if (data.storageFormat === 3) {
+    try { packContent(content, result.hashes ?? mediaIndex(result)); }
+    catch (error) {
+      if (error instanceof ContentSizeError) throw new Rejection(413,"recordLimit");
+      throw error;
+    }
+    result.storageFormat = 3;
+  } else requireInput(Buffer.byteLength(canonical(content))<contentLimit,413,"contentLimit");
   return result;
 }
 export function expire(data,baseReleaseId,now,build) {

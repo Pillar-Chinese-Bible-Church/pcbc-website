@@ -5,6 +5,8 @@ import { publisher } from "./direct.mjs";
 import { readPublished } from "./direct-read.mjs";
 import { dataIdentity } from "./approved-assets.mjs";
 import { serve } from "./server.mjs";
+import { jobConversion, verifyConversion, checkCurrent } from "./collection-plan.mjs";
+export const storageCapability = 3;
 
 async function activeView(store, pointer) {
   const { fields } = pointer;
@@ -26,6 +28,7 @@ async function activeView(store, pointer) {
 }
 
 export function publisherV2({ env = process.env, ...options } = {}) {
+  const conversion = jobConversion(env);
   const recover = env.PUBLISHER_MODE === "recover";
   const expected = env.RECOVERY_RELEASE_ID;
   if (expected !== undefined) {
@@ -34,6 +37,23 @@ export function publisherV2({ env = process.env, ...options } = {}) {
   }
   return publisher({ ...options, env: recover ? { ...env, PUBLISHER_MODE: "rebuild", RELEASE_CLEANUP: undefined, RELEASE_ASSET_CLEANUP: undefined } : env,
     publication: { activeView, async process(context) {
+      if (conversion) {
+        const { store, pointer, view, build } = context;
+        assert.equal(context.action, "rebuild");
+        assert.equal(conversion.build, build);
+        const receipt = await store.doc("website/collectionMigration");
+        if (receipt) {
+          assert.equal(view.storageFormat, 3);
+          for (const [key, value] of Object.entries(conversion))
+            assert.equal(receipt.fields[key].stringValue, value);
+          assert.equal(receipt.fields.activatedRelease.stringValue, view.summary.releaseId);
+          await checkCurrent(store, view.content, true);
+          assert.deepEqual(await store.active(), pointer);
+          return { ...view.summary, unchanged: true };
+        }
+        await verifyConversion(store, pointer, view, build, conversion);
+        context = { ...context, conversion };
+      }
       const { processData } = await import("./data-activation.mjs");
       return processData(context, recover, expected);
     } } });

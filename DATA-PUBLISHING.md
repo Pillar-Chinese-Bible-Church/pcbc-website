@@ -1,5 +1,7 @@
 # Website publishing and rollback
 
+See [published collections, storage migration and recovery](google/COLLECTIONS.md) for storage format 3. The private API and approval process remain unchanged.
+
 The website has three [release profiles](google/website_release/__init__.py). The checked-in value is part of the source fingerprint. A reviewer can tell which reader and publisher a merge will deploy. Neither Portal input nor a runtime feature flag selects the profile.
 
 | PROFILE | Public reader | Private writer | Use |
@@ -50,7 +52,7 @@ Use an isolated project or local emulator for the paired Portal and subscriber e
 
 The existing homepage probe reaches the public reader every five minutes. After 15 minutes on a frozen pointer, the next verified read logs `pcbcPublishing=frozen` using the Firestore update time. Each instance repeats the warning at most every five minutes. Inspect the exact deployment and both public markers before taking action. A freeze warning never unlocks writes. An unavailable reader has its own uptime check.
 
-Committed edits and expiry changes measure the same UTF-8 editorial JSON that the publisher limits to fewer than 900,000 bytes. Daily expiry checks the approved snapshot even when no event is due. At 630,000 bytes (`capacity70`), plan partitioning. At 765,000 bytes (`capacity85`), prioritize it before large additions. Logs include the level and byte count only. Keep published history intact. A successful expiry HTTP response includes the configured cleanup step. A rebuild cannot substitute for a missed expiry.
+Format 3 measures the largest stored page or current record. Legacy inline releases measure the whole UTF-8 editorial JSON. Both use a budget below 900,000 bytes. Daily expiry checks the approved snapshot even when no event is due. At 630,000 bytes (`capacity70`), plan partitioning. At 765,000 bytes (`capacity85`), prioritize it before large additions. Logs include the level and byte count only. Keep published history intact. A successful expiry HTTP response includes the configured cleanup step. A rebuild cannot substitute for a missed expiry.
 
 ## Reader performance and failure handling
 

@@ -11,6 +11,45 @@ const database="projects/pcbc-production/databases/pcbc-website/documents";
 const firestore="https://firestore.googleapis.com/v1/"+database;
 const bucket="pcbc-production-published-562809889891";
 const storage="/storage/v1/b/"+bucket+"/o";
+const currentCollections = new Set(["sermons", "sundaySchoolLessons", "events"]);
+
+// Called by both full recovery and data publication. A collection release
+// cannot silently fall back to contentJson when rebuilding an older page.
+function releaseSnapshot(previous, fields, content, collections, writes, transition) {
+  if (previous?.fields.storageFormat !== undefined) {
+    assert.deepEqual(previous.fields.storageFormat, { integerValue: "3" });
+    assert(collections, "Storage downgrade refused");
+  } else if (collections) {
+    assert(transition === "enable" && previous?.fields.publicationFrozen?.booleanValue === true,
+      "Conversion requires a frozen full release");
+  }
+  if (!collections) {
+    assert.equal(typeof content, "string");
+    return { ...fields, contentJson: { stringValue: content } };
+  }
+  fields.storageFormat = { integerValue: "3" };
+  for (const [path, change] of collections.current) {
+    const [collection, key, ...extra] = path.split("/");
+    assert(currentCollections.has(collection) && key && /^[a-z0-9_-]+$/.test(key) && !extra.length);
+    writes.push({ update: { name: database + "/" + path, fields: change.fields },
+      currentDocument: change.currentDocument });
+  }
+  return { ...fields, contentRoots: { stringValue: canonical(collections.roots) } };
+}
+
+function recordFields(path, record, collections) {
+  assert.match(path, /^website(?:Revisions\/[0-9a-f]{40}|Approvals\/[0-9a-f-]{36})$/);
+  if (collections && path.startsWith("websiteRevisions/")) {
+    const { media, ...summary } = record;
+    record = { ...summary, storageFormat: 3, mediaRoot: collections.roots.media };
+  }
+  return { record: { stringValue: canonical(record) } };
+}
+
+function checkCommit(writes) {
+  assert(writes.length <= 500 && Buffer.byteLength(JSON.stringify({ writes })) < 8 * 1024 * 1024,
+    "Publication exceeds the atomic write budget");
+}
 
 const backoffMs=[250,500];
 const unconfirmed=Symbol("upload response lost");
@@ -112,6 +151,42 @@ export function googleStore(request=fetch,legacy,clock=Date.now) {
   }
   return {
     doc, read, create,
+    async listCurrent(collection, remaining) {
+      assert(currentCollections.has(collection));
+      const docs = [], tokens = new Set(), prefix = database + "/" + collection + "/";
+      const url = new URL(firestore + "/" + collection);
+      url.searchParams.set("pageSize", "100");
+      for (;;) {
+        const response = await call(url.href, {}, { remaining });
+        assert.ok(response.ok, "Current collection read failed");
+        const { documents = [], nextPageToken } = await response.json();
+        assert(Array.isArray(documents));
+        for (const doc of documents) {
+          assert(doc.name.startsWith(prefix) && /^[a-z0-9_-]+$/.test(doc.name.slice(prefix.length)));
+          assert(doc.updateTime && doc.fields);
+          docs.push(doc);
+        }
+        if (!nextPageToken) return docs;
+        assert(typeof nextPageToken === "string" && !tokens.has(nextPageToken), "Repeated page token");
+        tokens.add(nextPageToken);
+        url.searchParams.set("pageToken", nextPageToken);
+      }
+    },
+    async stageContentPage(hash, fields, lease) {
+      assert(!legacy && lease);
+      assert.match(hash, id);
+      assert.equal(digest(fields.payload.stringValue), hash);
+      const path = "websiteContentPages/" + hash;
+      let stored = await doc(path, lease.check);
+      if (!stored) {
+        // Pages become reachable only at activation. A concurrent create or
+        // a prior interrupted attempt is safe only for the identical bytes.
+        await commit([{ update: { name: database + "/" + path, fields },
+          currentDocument: { exists: false } }], lease.check);
+        stored = await doc(path, lease.check);
+      }
+      assert(stored && canonical(stored.fields) === canonical(fields), "Content page verification failed");
+    },
     // The only delete operation in this client is confined to eight private
     // cache documents. A replacement always survives an older cleanup.
     previewSlot(index) {
@@ -181,7 +256,7 @@ export function googleStore(request=fetch,legacy,clock=Date.now) {
       if(lease)await lease.verify();
       await put(prefix+"manifest.json",Buffer.from(canonical(manifest)),lease);
     },
-    async activateData(previous, fields, content, create, lease) {
+    async activateData(previous, fields, content, create, lease, collections) {
       assert(!legacy && !previous.fields.publicationFrozen);
       assert.equal(fields.directVersion.integerValue, "2");
       const pin = fields.releaseId.stringValue;
@@ -191,14 +266,12 @@ export function googleStore(request=fetch,legacy,clock=Date.now) {
       const writes = [lease.release];
       const add = (path, value, currentDocument = { exists: false }) =>
         writes.push({ update: { name: database + "/" + path, fields: value }, currentDocument });
-      add("websiteReleases/" + pin, { ...fields, contentJson: { stringValue: content } });
-      for (const [path, record] of create) {
-        assert.match(path, /^website(?:Revisions\/[0-9a-f]{40}|Approvals\/[0-9a-f-]{36})$/);
-        add(path, { record: { stringValue: canonical(record) } });
-      }
+      add("websiteReleases/" + pin, releaseSnapshot(previous, fields, content, collections, writes));
+      for (const [path, record] of create) add(path, recordFields(path, record, collections));
       add("website/active", { ...fields, rollbackId: previous.fields.releaseId }, { updateTime: previous.updateTime });
       // The data publisher just verified ownership after uploads and before
       // the final clock check. The atomic release write fences its exact stamp.
+      checkCommit(writes);
       lease.check();
       if (!await commit(writes, lease.check)) return false;
       lease.done();
@@ -210,8 +283,8 @@ export function googleStore(request=fetch,legacy,clock=Date.now) {
         .map(([k,v])=>[k,{stringValue:v}]));
       const history="websiteReleases/"+manifest.releaseId;
       const past=await doc(history,direct?.lease.check);
-      const snapshot={...fields,contentJson:{stringValue:content}};
       const writes=[];
+      const snapshot=releaseSnapshot(previous,fields,content,direct?.collections,writes,direct?.transition);
       if(past) {
         assert.ok(!past.fields.retiredInventory, "Release was retired");
         assert.deepEqual(past.fields,snapshot);
@@ -221,14 +294,31 @@ export function googleStore(request=fetch,legacy,clock=Date.now) {
       if (direct) {
         assert.match(direct.build,id);
         assert.equal(direct.lease?.candidate,manifest.releaseId);
+        // Only the first frozen handoff records a migration receipt. A lost
+        // job response can be resolved without inventing a Portal approval.
+        const converting = direct.collections && !previous.fields.storageFormat;
+        if (converting || direct.conversion) {
+          assert(converting && direct.conversion && direct.create.length === 0);
+          const { planSha, build, releaseId, updateTime } = direct.conversion;
+          assert.match(planSha, id);
+          assert.equal(build, direct.build);
+          assert.equal(build, previous.fields.websiteBuild.stringValue);
+          assert.equal(releaseId, previous.fields.releaseId.stringValue);
+          assert.equal(updateTime, previous.updateTime);
+          assert.equal(manifest.sourceSha, previous.fields.sourceSha.stringValue);
+          assert.equal(manifest.contentRevision, previous.fields.contentRevision.stringValue);
+          const receipt = { planSha, build, releaseId, updateTime, activatedRelease: manifest.releaseId };
+          writes.push({ update: { name: database + "/website/collectionMigration",
+            fields: Object.fromEntries(Object.entries(receipt).map(([k, v]) => [k, { stringValue: v }])) },
+            currentDocument: { exists: false } });
+        }
         writes.push(direct.lease.release);
         fields.websiteBuild={stringValue:direct.build};
         fields.directVersion={integerValue:"1"};
         if(direct.transition==="freeze")fields.publicationFrozen={booleanValue:true};
         if(direct.transition==="enable")fields.dataPublisher={booleanValue:true};
         for(const [path,record] of direct.create) {
-          assert.match(path,/^website(?:Revisions\/[0-9a-f]{40}|Approvals\/[0-9a-f-]{36})$/);
-          writes.push({update:{name:database+"/"+path,fields:{record:{stringValue:canonical(record)}}},
+          writes.push({update:{name:database+"/"+path,fields:recordFields(path,record,direct.collections)},
             currentDocument:{exists:false}});
         }
       } else {
@@ -244,6 +334,7 @@ export function googleStore(request=fetch,legacy,clock=Date.now) {
       }
       writes.push({update:{name:database+"/website/active",fields},
         currentDocument:previous?{updateTime:previous.updateTime}:{exists:false}});
+      checkCommit(writes);
       if(direct)await direct.lease.verify();
       if(!await commit(writes,direct?.lease.check)){
         if(!direct){

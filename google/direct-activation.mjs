@@ -9,9 +9,15 @@ import { editorial } from "./workspace.mjs";
 import { candidate,expire,hydrate,mediaIndex,requireInput } from "./direct-content.mjs";
 import { render,retain,reviewPaths } from "./direct-render.mjs";
 import { previewProof,savePreview,reusePreview,sameWindow } from "./preview-cache.mjs";
+import { stageCollections, usesCollections } from "./collection-writes.mjs";
+import { verifyConversion, markCollectionManifest } from "./collection-plan.mjs";
 
-export async function processCandidate({action,request,requestHash,pointer,view,store,clock,build,key,renderer=render,retention=retain,deadline,transition}){
+export async function processCandidate({action,request,requestHash,pointer,view,store,clock,build,key,renderer=render,retention=retain,deadline,transition,conversion}){
   const publish=action==="publish",expireOnly=action==="expire",rebuild=action==="rebuild";
+  if (conversion !== undefined) {
+    assert(conversion && rebuild && transition === "enable" && !usesCollections(pointer) &&
+      pointer.fields.publicationFrozen?.booleanValue === true, "Unexpected collection conversion");
+  }
   const preview=action==="preview"||action==="render";
   const {releaseId:baseReleaseId,sourceSha:current}=view.summary;
   const original=await hydrate(store,view);
@@ -22,7 +28,7 @@ export async function processCandidate({action,request,requestHash,pointer,view,
   if(action==="render")requireInput(paths.includes(request.path),404,"path");
   const dir=await mkdtemp(join(tmpdir(),"pcbc-direct-"));
   try{
-    const context={store,request,pointer,build,data,dir,key,now,transition};
+    const context={store,request,pointer,build,data,dir,key,now,transition,conversion};
     const cached=publish ? await reusePreview(context) : undefined;
     if(publish)console.log(JSON.stringify({previewCache:{hits:cached?1:0,misses:cached?0:1}}));
     const {manifest,html,pages}=cached??await renderer(data,dir,now,key,request.path,
@@ -45,16 +51,17 @@ export async function processCandidate({action,request,requestHash,pointer,view,
   }finally{await rm(dir,{recursive:true,force:true});}
 }
 
-async function activate({store,request,pointer,build,data,dir,key,now,transition},{action,requestHash,view,clock,manifest,retention,deadline}){
+async function activate({store,request,pointer,build,data,dir,key,now,transition,conversion},{action,requestHash,view,clock,manifest,retention,deadline}){
   const publish=action==="publish",expireOnly=action==="expire",rebuild=action==="rebuild";
   assert(publish||expireOnly||rebuild);
   const {releaseId:baseReleaseId,sourceSha:current}=view.summary;
   const {sourceSha}=data.content;
   const {approvalId}=request;
-  const next=await retention(store,baseReleaseId,dir,manifest,key,clock());
+  let next=await retention(store,baseReleaseId,dir,manifest,key,clock());
+  if (usesCollections(pointer) || conversion) next = markCollectionManifest(dir, next);
   assert.equal(next.sourceSha,sourceSha);
   assert.equal(next.contentRevision,data.contentRevision);
-  const media=mediaIndex(data);
+  const media=rebuild ? view.media : mediaIndex(data);
   const create=[];
   const result={sourceSha,releaseId:next.releaseId,contentRevision:data.contentRevision,
     previousSha:rebuild?view.summary.previousSha:current,
@@ -74,6 +81,8 @@ async function activate({store,request,pointer,build,data,dir,key,now,transition
     const latest=await store.active();
     requireInput(latest?.updateTime===pointer.updateTime &&
       canonical(latest.fields)===canonical(pointer.fields),409,"stale");
+    if (conversion) await verifyConversion(store, pointer, view, build, conversion, lease.check);
+    const collections = await stageCollections({ store, pointer, view, content: data.content, media, lease, conversion });
     if(!rebuild){
       for(const [name,hash] of Object.entries(media)){
         if(view.media[name]!==hash){
@@ -86,7 +95,8 @@ async function activate({store,request,pointer,build,data,dir,key,now,transition
     if(publish)create.push(["websiteApprovals/"+approvalId,{requestHash,result}]);
     await store.stage(next,join(dir,"output"),lease);
     try{
-      await store.activate(pointer,next,canonical(editorial(data.content)),{build,create,lease,transition});
+      const serialized = collections ? undefined : canonical(editorial(data.content));
+      await store.activate(pointer,next,serialized,{build,create,lease,transition,collections,conversion});
     }catch(error){
       requireInput((await store.active())?.updateTime===pointer.updateTime,409,"stale");
       throw error;

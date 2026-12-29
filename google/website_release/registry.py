@@ -103,6 +103,8 @@ def build_image(name, fingerprint, target):
     image = repo + ":main-" + target + "-" + os.environ["GITHUB_RUN_ID"] + "-" + os.environ["GITHUB_RUN_ATTEMPT"]
     subprocess.run(docker_build(stage, image, fingerprint), check=True)
     check = "await import('./google/" + module + "');"
+    if stage in ("canonical-rendered", "direct-v2"):
+        check += "if ((await import('./google/" + module + "')).storageCapability !== 3)process.exit(1);"
     if stage == "canonical-rendered":
         check += "if ((await import('./google/canonical-rendered.mjs')).verifyProduction() !== " + json.dumps(fingerprint) + ")process.exit(1)"
     if name in PRIVATE:

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { canonical,digest,id,sha } from "./release.mjs";
 import { editorial } from "./workspace.mjs";
+import { packContent } from "./content-pages.mjs";
 import { packaged } from "./packaged.mjs";
 import { productionConfig } from "./review-headers.mjs";
 import { LeaseConflict,writeBudgetMs } from "./writer-lease.mjs";
@@ -118,10 +119,21 @@ export function publisher({env=process.env,store=googleStore(),clock=Date.now,bu
     // nothing due needs no original uploads. Preview sweeping and normal
     // release retention still run in the outer handlers.
     if(expireOnly){
+      if (view.storageFormat === 3) {
+        const { checkCurrent } = await import("./collection-plan.mjs");
+        try {
+          await checkCurrent(store, view.content, true);
+          requireInput(canonical(await store.active()) === canonical(pointer), 409, "stale");
+        } catch (error) {
+          console.error(JSON.stringify({ pcbcPublishing: "collectionCheckFailed" }));
+          throw error;
+        }
+      }
       const {eventRetention}=await import("../lib/events.js");
       if(!eventRetention(view.content.events.items,clock()).expired.length){
         const contentBytes = Buffer.byteLength(canonical(editorial(view.content)));
-        console.log(JSON.stringify({ pcbcPublishing: capacitySignal(contentBytes) ?? "capacityOK", contentBytes }));
+        const maxDocumentBytes = view.storageFormat === 3 ? packContent(view.content, view.media).maxDocumentBytes : undefined;
+        console.log(JSON.stringify({ pcbcPublishing: capacitySignal(maxDocumentBytes ?? contentBytes) ?? "capacityOK", contentBytes, maxDocumentBytes }));
         return {...view.summary,unchanged:true};
       }
     }

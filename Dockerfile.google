@@ -15,6 +15,7 @@ COPY google/workspace.mjs google/prepare.mjs google/posters.mjs google/release.m
 COPY google/render-process.mjs google/credentials.mjs google/release-store.mjs google/writer-lease.mjs google/
 COPY google/canonical.mjs google/form-ingress.mjs google/review-headers.mjs google/contact-render.mjs google/
 COPY google/packaged.mjs google/
+COPY google/content-pages.mjs google/collection-writes.mjs google/collection-plan.mjs google/
 
 FROM renderer-base AS static-inputs
 COPY src/ src/
@@ -30,6 +31,7 @@ COPY scripts/validate-content.mjs scripts/check-event-contract.mjs scripts/check
 COPY --from=static-inputs /selected/src/ src/
 COPY google/fields.mjs google/legacy-settings.mjs google/legacy-settings.json google/direct-seed.json google/
 COPY google/workspace.mjs google/direct-read.mjs google/direct-content.mjs google/release.mjs google/source-inventory.mjs google/
+COPY google/content-pages.mjs google/
 COPY google/canonical.mjs google/canonical-reader.mjs google/review-headers.mjs google/reader.mjs google/
 COPY google/credentials.mjs google/storage.mjs google/server.mjs google/
 COPY google/canonical-active.mjs google/shadow-source.mjs google/shadow-source.json google/
@@ -53,7 +55,7 @@ COPY google/canonical-rendered.mjs google/
 ARG WEBSITE_BUILD
 RUN printf '%s\n' "$WEBSITE_BUILD" > website-build.sha256 && chmod -R a+rX /app
 USER node
-RUN node --input-type=module -e "import { verifyProduction } from './google/canonical-rendered.mjs'; verifyProduction()"
+RUN node --input-type=module -e "import { verifyProduction, storageCapability } from './google/canonical-rendered.mjs'; verifyProduction(); if (storageCapability !== 3) process.exit(1)"
 ENTRYPOINT ["node", "google/canonical-rendered.mjs"]
 
 FROM renderer-base AS renderer
@@ -158,7 +160,7 @@ FROM direct AS direct-v2
 COPY --chown=node:node google/publisher-v2.mjs google/data-activation.mjs google/approved-assets.mjs google/storage.mjs google/
 COPY --chown=node:node pilot/snapshot.mjs pilot/preview.mjs pilot/pages.mjs pilot/window.mjs pilot/media.mjs pilot/
 COPY --chown=node:node pilot/image-transform.mjs pilot/image-worker.mjs pilot/
-RUN node --input-type=module -e "import './google/data-activation.mjs';import { publisherV2 } from './google/publisher-v2.mjs';if (typeof publisherV2 !== 'function') process.exit(1)"
+RUN node --input-type=module -e "import './google/data-activation.mjs';import { publisherV2, storageCapability } from './google/publisher-v2.mjs';if (typeof publisherV2 !== 'function' || storageCapability !== 3) process.exit(1)"
 ENTRYPOINT ["node", "google/publisher-v2.mjs"]
 
 # Preserve the original default even when the caller omits --target.

@@ -47,3 +47,13 @@ npm run test:browser
 CI also installs Chromium system dependencies on Linux with `--with-deps`. [The check script](../scripts/check.mjs) validates content, runs the top-level Node tests and selected rendering tests, then builds and checks preview and production variants. It replaces `_site/` on each build. Run browser tests after it finishes.
 
 Use `npm run test:rehearsal` separately for historical publishing fixtures. For a release, verify the [deployment workflow and public pages](../AUTOMATIC-RELEASE.md#ordinary-deployments) after the merge.
+
+## Collection migration
+
+Run the publisher suite for conversion, corruption, large archives and recovery.
+For a local conditional-write rehearsal, start a disposable Firestore emulator
+bound only to loopback with project `demo-pcbc-collections`. Set
+`FIRESTORE_EMULATOR_HOST=127.0.0.1:18762` to match its port and run
+`node tests/publisher-v2/collections-emulator.mjs`. The script creates a unique
+database in that emulator. It uses synthetic content and in-memory object storage.
+See [the production procedure](../google/COLLECTIONS.md) separately.

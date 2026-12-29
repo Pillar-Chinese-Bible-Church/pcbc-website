@@ -91,7 +91,8 @@ function transport(settings, request, allowMixed = false) {
     const source = {
       reads,
       async doc(path) {
-        assert(path === "websiteReleases/" + pin || path === "websiteRevisions/" + revision);
+        assert(path === "websiteReleases/" + pin || path === "websiteRevisions/" + revision ||
+          (fields.storageFormat?.integerValue === "3" && /^websiteContentPages\/[0-9a-f]{64}$/.test(path)));
         return doc(path);
       },
       async get(release, name) {
