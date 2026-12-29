@@ -15,6 +15,20 @@ The church website is available in Simplified Chinese, Traditional Chinese and E
 
 A Portal approval does not require a Git commit. A code merge does not send subscriber mail. After a release, compare the [public marker](https://pillarcbc.org/assets/release.json) and its build and release headers with the expected values. The marker revision tracks editorial content. It can stay unchanged across code deployments.
 
+## Find a page
+
+Start with the path after the language prefix. [Eleventy](eleventy.config.js) builds local pages. The [production renderer](pilot/pages.mjs) uses the shared filters, data registration and Nunjucks templates. It also has an explicit list of pages.
+
+| Page or feature | Template and behavior |
+| --- | --- |
+| Homepage and weekly schedule | [Home](src/index.njk) → [sections](src/_includes/home-content.njk) and [shared footer](src/_includes/base.njk) use [weeklySchedule](lib/gatherings.js) |
+| Navigation, language and layout | [Base](src/_includes/base.njk), [languages](lib/locales.js), [language selection](src/lang.njk), [styles](src/styles.njk) and [site interactions](src/assets/site.js) |
+| About, beliefs and giving | [About](src/about.njk), [Teach](src/teach.njk) and [Giving](src/giving.njk) |
+| Events and calendar downloads | [Home cards](src/_includes/events.njk), [event details](src/event.njk), [calendar](src/event-calendar.njk) and [event rules](lib/events.js) |
+| Sermons and bulletins | [Archive](src/sermons.njk), [dated entry](src/sermon-entry.njk), [bulletin shortcut](src/bulletin.njk) and [weekly selection](lib/weekly-bulletin.js) |
+| Sunday School | [Archive and lesson](src/sunday-school.njk), [partials](src/_includes/sunday-school) and [lesson rules](lib/sunday-school.js) |
+| Contact | [Form](src/contact.njk), [browser behavior](src/assets/contact.js) and [delivery guide](CONTACT-SETUP.md) |
+
 ## Static content in Git
 
 All eight YAML sections below and the static artwork they reference are production inputs. Edit them in a short-lived branch, run local checks, obtain an independent review and confirm the deployment after the merge.
@@ -58,14 +72,12 @@ Open [the local site](http://localhost:8080/). Use `npm run dev:school` for less
 
 ## Engineering checks and content contracts
 
-```sh
-npm run check
-python3 -B tests/test_website_deploy.py
-npx --no-install playwright install chromium
-npm run test:browser
-```
+- [AI development skill](.agents/skills/website-development/SKILL.md) and [repository instructions](AGENTS.md)
+- [Engineering and design checklist](docs/BEST_PRACTICES.md) and [performance measurements](docs/PERFORMANCE.md)
+- [Choose a check](tests/README.md#choose-a-check) or [run the full checks](tests/README.md#run-the-full-checks)
+- [Shared event contract](EVENT-CONTRACT.md) and [publication records](google/README.md#trace-a-publication)
 
-The [checks workflow](.github/workflows/check.yml) runs validation, Node tests, generated-site checks and browser tests. Keep the required `check` status on `main`. Preserve the exact event schema, lock and required fields in [EVENT-CONTRACT.md](EVENT-CONTRACT.md). The [release workflow](.github/workflows/main-release.yml) also tests deployment logic on a build. Check the release result separately.
+Keep the required GitHub `check` status on `main`. Verify the [release](AUTOMATIC-RELEASE.md) separately after a merge.
 
 ## Operations and recovery
 
