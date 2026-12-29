@@ -1,7 +1,6 @@
 import fs from "node:fs";
 import * as yaml from "js-yaml";
-import * as OpenCC from "opencc-js";
-import { eleventyImageTransformPlugin } from "@11ty/eleventy-img";
+import { createRequire } from "node:module";
 import { eventDetails } from "./lib/event-details.js";
 import { eventCalendar } from "./lib/event-calendar.js";
 import { eventData, formatEventDate } from "./lib/events.js";
@@ -17,7 +16,12 @@ import { validateContent } from "./scripts/validate-content.mjs";
 
 // 简体 → 繁體 (Taiwan characters) for any text an editor left without a 繁體 version.
 // "tw" changes characters only; "twp" also swaps vocabulary and turns 信息 into 資訊, which is wrong for church writing.
-const opencc = OpenCC.Converter({ from: "cn", to: "tw" });
+const require = createRequire(import.meta.url);
+let converter;
+function opencc(text) {
+  converter ??= require("opencc-js").Converter({ from: "cn", to: "tw" });
+  return converter(text);
+}
 // OpenCC guesses wrong on a few characters that come up a lot in church writing.
 const HANT_FIXES = [
   [/(?<![公英千萬鄰故鄉])里(?![程長])/g, "裡"], // 教會里 → 教會裡, 位格里 → 位格裡 (keeps 公里, 鄰里…)
@@ -81,7 +85,7 @@ export default function (eleventyConfig) {
   registerFilters(eleventyConfig, renderTime, Number(process.env.PCBC_CALENDAR_STAMP ?? renderTime));
 
   // Every image is re-encoded to strip metadata and generate responsive variants.
-  eleventyConfig.addPlugin(eleventyImageTransformPlugin, imageOptions());
+  eleventyConfig.addPlugin(require("@11ty/eleventy-img").eleventyImageTransformPlugin, imageOptions());
 
   eleventyConfig.addPassthroughCopy({ "src/assets": "assets" });
   eleventyConfig.addPassthroughCopy({ "src/_redirects": "_redirects" });
@@ -111,20 +115,26 @@ export function imageOptions() {
 
 export function registerPages(eleventyConfig, {
   getEvents, getLessons, lessonPreview, getSermons, getArchiveWeeks, getSermonPreviews, sermonPreviewEnabled,
+  deferSearch = false,
 }) {
+  // The reader enumerates paths for all languages before serving a page.
+  // Compute the multilingual search payload only for the requested index.
+  function searchPage(path, items) {
+    return deferSearch ? { path, get items() { return items(); } } : { path, items: items() };
+  }
   eleventyConfig.addGlobalData("eventData", getEvents);
   eleventyConfig.addGlobalData("documentHeaders", documentHeaders);
   eleventyConfig.addGlobalData("lessonPreview", lessonPreview);
   eleventyConfig.addGlobalData("lessonPages", () => getLessons().pages.flatMap(page =>
     locales.map(language => ({ ...page, language }))));
-  eleventyConfig.addGlobalData("lessonSearchPages", () => locales.map(language => ({
-    path: language.prefix + "/sunday-school/search.json",
-    items: getLessons().past.map(item => ({
+  eleventyConfig.addGlobalData("lessonSearchPages", () => locales.map(language => searchPage(
+    language.prefix + "/sunday-school/search.json",
+    () => getLessons().past.map(item => ({
       id: item.id, date: item.date, title: pick(item.title, language.code),
       speaker: pick(item.speaker, language.code), series: pick(item.series, language.code),
       video: !!item.youtube_id, slides: !!item.slides, youtube_id: lessonPreview ? undefined : item.youtube_id,
     })),
-  })));
+  )));
   eleventyConfig.addGlobalData("sermonData", getSermons);
   eleventyConfig.addGlobalData("sermonArchiveManifest", () => ({
     version: 1, weeks: getArchiveWeeks().map(({ week }) => week),
@@ -137,16 +147,16 @@ export function registerPages(eleventyConfig, {
   eleventyConfig.addGlobalData("sermonPreviewEnabled", sermonPreviewEnabled);
   eleventyConfig.addGlobalData("sermonPreviewPages", getSermonPreviews);
   eleventyConfig.addGlobalData("sermonSearchPages", () => {
-    const indexPage = (language, base, items) => ({
-      path: `${base}/sermons/search.json`,
-      items: items.map(item => ({
+    const indexPage = (language, base, items) => searchPage(
+      `${base}/sermons/search.json`,
+      () => items.map(item => ({
         date: item.date,
         title: pick(item.title, language.code),
         speaker: pick(item.speaker, language.code),
         scripture: pick(item.bulletin?.scripture, language.code),
         bulletin: !!item.bulletin,
       })),
-    });
+    );
     const pages = getArchiveWeeks().flatMap(({ prefix, data }) =>
       locales.map(language => indexPage(language, prefix + language.prefix, data.recent)));
     for (const page of getSermonPreviews()) {

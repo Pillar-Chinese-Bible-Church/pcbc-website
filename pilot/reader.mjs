@@ -57,12 +57,17 @@ export function pilotReader({ store, clock, build, calendarAt, contactKey, asset
       const manifest = release.manifest;
       for (const key of ["releaseId", "sourceSha", "contentRevision", "rendererDigest"])
         assert.equal(manifest[key], pointer.fields[key].stringValue);
-      await Promise.all(["assets/site.css", "assets/contact.js", "assets/site.js", "assets/sermons.js", "assets/sermon-search.js"].map(async name => {
-        const expected = name.endsWith(".css") ? templates.css : readFileSync(new URL("../src/" + name, import.meta.url));
-        assert.equal(manifest.files[name].sha256, digest(expected));
-        assert.equal(digest(await release.bytes(name)), digest(expected));
+      const required = ["assets/site.css", "assets/contact.js", "assets/site.js", "assets/sermons.js", "assets/sermon-search.js"];
+      if (pinnedV1) required.push("assets/lang.js");
+      await Promise.all(required.map(async name => {
+        const expected = name.endsWith(".css") ? Buffer.from(templates.css) : name === "assets/lang.js"
+          ? Buffer.from(templates.lang) : readFileSync(new URL("../src/" + name, import.meta.url));
+        const entry = manifest.files[name];
+        assert.equal(entry.sha256, digest(expected));
+        if (pinnedV1) assert.equal(entry.size, expected.length);
+        if (!pinnedV1 || name === "assets/site.css" || name === "assets/contact.js")
+          assert.equal(digest(await release.bytes(name)), entry.sha256);
       }));
-      if (pinnedV1) assert.equal(digest(await release.bytes("assets/lang.js")), digest(templates.lang));
       // No fallback to published HTML or stale indexes for a missing route.
       for (const [name, entry] of Object.entries(manifest.files))
         if (name === overlapIndex || /^(?:assets|images|img)\/.+\.(?:js|css|webp|jpe?g|png|svg)$/.test(name)) files[name] = entry;

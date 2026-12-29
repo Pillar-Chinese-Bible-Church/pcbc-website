@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import posthtml from "posthtml";
-import { eleventyImageTransformPlugin } from "@11ty/eleventy-img";
 
-export function imageTransform(input, options) {
+async function loadPlugin(input, options) {
+  const { eleventyImageTransformPlugin } = await import("@11ty/eleventy-img");
   // Resolve only local files. The static release still owns optimized assets.
   let plugin;
   eleventyImageTransformPlugin({
@@ -15,13 +15,34 @@ export function imageTransform(input, options) {
     // poster directory, including discarded drafts.
     useCache: input === "src",
   });
+  return plugin;
+}
+
+export function imageTransform(input, options) {
+  let pending;
   return async (html, path) => {
-    const result = await posthtml().use(tree => tree.match({ tag: "img" }, node => {
-      const attrs = node.attrs;
-      if (!Object.hasOwn(attrs, "eleventy:ignore"))
-        assert.match(attrs.src, /^\/images\/[a-zA-Z0-9_-]+\.(?:jpe?g|webp|png)$/);
-      return node;
-    })).use(plugin({ page: { url: path, inputPath: input + "/index.njk" } })).process(html);
+    // Ignored thumbnails need only the normal PostHTML serialization
+    // and removal of Eleventy directives. Resolve no image URLs here.
+    const result = await posthtml().use(async tree => {
+      let resize = false;
+      const ignored = [];
+      tree.match({ tag: "img" }, node => {
+        const attrs = node.attrs;
+        if (Object.hasOwn(attrs, "eleventy:ignore")) ignored.push(attrs);
+        else {
+          assert.match(attrs.src, /^\/images\/[a-zA-Z0-9_-]+\.(?:jpe?g|webp|png)$/);
+          resize = true;
+        }
+        return node;
+      });
+      if (!resize) {
+        for (const attrs of ignored)
+          for (const key of Object.keys(attrs)) if (key.startsWith("eleventy:")) delete attrs[key];
+        return tree;
+      }
+      const plugin = await (pending ??= loadPlugin(input, options));
+      return plugin({ page: { url: path, inputPath: input + "/index.njk" } })(tree);
+    }).process(html);
     return result.html;
   };
 }

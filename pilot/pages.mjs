@@ -81,7 +81,7 @@ export function renderer(calendarAt, contactKey, input = "src", transform = imag
     registerPages({ addGlobalData(name, value) {
       data[name] = typeof value === "function" ? value() : value;
     } }, {
-      getEvents: () => events, getLessons: () => lessons, lessonPreview: false,
+      getEvents: () => events, getLessons: () => lessons, lessonPreview: false, deferSearch: true,
       getSermons: () => sermons, getArchiveWeeks: () => archive,
       getSermonPreviews: () => [], sermonPreviewEnabled: () => false,
     });

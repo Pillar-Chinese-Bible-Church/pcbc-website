@@ -60,6 +60,13 @@ export async function runImage({ env, docs, releaseDir, at, production }) {
     writeFileSync(stub, `
       import { readFileSync } from "node:fs";
       import assert from "node:assert/strict";
+      // An ignored thumbnail and a Chinese list do not need native image
+      // processing or the Traditional Chinese dictionary on first response.
+      import { registerHooks } from "node:module";
+      if (process.argv[2] === "candidate") registerHooks({ resolve(name, context, next) {
+        assert(!["opencc-js", "sharp", "@11ty/eleventy-img"].includes(name));
+        return next(name, context);
+      } });
       Date.now=()=>${at};
       const docs=new Map(${JSON.stringify([...docs])});
       globalThis.fetch=async (url,options)=>{

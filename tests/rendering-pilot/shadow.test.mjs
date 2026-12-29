@@ -229,6 +229,34 @@ test("comparison permits only expired overlap images, never missing current vari
   }
 });
 
+test("cold reads keep CSS and contact checks, verify Git bytes and fetch requested assets from storage", async () => {
+  const stream = switchable();
+  const handler = await followingReader(settings, stream.request, () => at);
+  assert.equal((await handler(req("/sunday-school/"))).status, 200);
+  const objects = stream.reads.filter(key => key.startsWith("files/") || key === "manifest.json");
+  assert.equal(objects.length, 7 + Object.keys(manifest.eventEnds).length); // manifest, archive, CSS and four contact assets
+  assert(objects.includes("files/assets/site.css"));
+  assert(objects.includes("files/assets/contact.js"));
+  for (const name of ["assets/lang.js", "assets/site.js", "images/favicon.svg"]) {
+    assert(!objects.includes("files/" + name));
+    const response = await handler(req("/" + name));
+    assert.equal(response.status, 200);
+    assert.equal(digest(Buffer.from(await response.arrayBuffer())), manifest.files[name].sha256);
+    assert(stream.reads.includes("files/" + name));
+    const altered = switchable();
+    const invalid = recode(initialData, manifest, [[name, Buffer.from("wrong asset")]]);
+    altered.activate(invalid);
+    await assert.rejects(followingReader({ ...settings, pin: invalid.release.releaseId }, altered.request, () => at));
+    const corrupt = transport((path, value) => path === "files/" + name ? Buffer.from("corrupt") : value);
+    const broken = await followingReader(settings, corrupt, () => at);
+    const failed = await broken(req("/" + name));
+    assert.equal(failed.status, 503);
+    assert.equal(failed.headers.get("cache-control"), "private, no-store");
+    assert.equal(failed.headers.get("X-PCBC-Shadow-Release"), null);
+    assert(!(await compare(settings, corrupt, () => at)).ok);
+  }
+});
+
 test("private and production-shaped readers verify A to B to A, cold B, lag and mixed code", async () => {
   const data = candidate(fixture(), (await changes(fixture(), build)).lesson, at, baseBuild);
   const dir = join(directory, "switch");

@@ -78,25 +78,29 @@ async function prepare(source, pointer, settings, clock, onRender, timings, curr
     return release;
   });
   const loadView = timed(timings, "snapshotMs", () => snapshot(source, pointer, build));
-  const [release, view] = await Promise.all([load, loadView]);
-  const { manifest } = release;
-  const [[calendarAt, index, overlap], { pilotReader }, { sermonData, sermonArchiveWeeks }] = await Promise.all([
-    timed(timings, "assetsMs", () => Promise.all([
-      calendarStamp(release, view, clock()),
+  // The immutable code package provides an independent expected size and
+  // digest for Git assets. Validate their manifest entries before readiness,
+  // then still read verified GCS bytes on each first serve and in comparison.
+  // Contact, CSS, the archive and calendar remain mandatory cold reads.
+  const essentials = load.then(release => timed(timings, "assetsMs", async () => {
+    const { files } = release.manifest;
+    for (const path of ["assets/giving.js", "images/favicon.svg", "images/logo-pillar.svg",
+      "img/church-logo-white.png", "images/giving-zelle.webp", "assets/lesson-hills.webp"]) {
+      const bytes = readFileSync("src/" + path.replace(/^img\//, "images/"));
+      assert.equal(files[path]?.size, bytes.length);
+      assert.equal(files[path].sha256, digest(bytes));
+    }
+    return Promise.all([
+      loadView.then(view => calendarStamp(release, view, clock())),
       release.bytes("assets/sermon-weeks.json").then(bytes => JSON.parse(bytes)),
-      imageOverlap(manifest.files, release.bytes),
+      imageOverlap(files, release.bytes),
       verifyActiveForm(release, contactKey),
-      // Warm the verified object reader while the other mandatory objects
-      // load. The template hashes are still checked before any response.
-      ...["site.css", "site.js", "lang.js", "sermons.js", "sermon-search.js"].map(name => release.bytes("assets/" + name)),
-      ...["assets/giving.js", "images/favicon.svg", "images/logo-pillar.svg", "img/church-logo-white.png",
-        "images/giving-zelle.webp", "assets/lesson-hills.webp"].map(async path => {
-        const file = path.replace(/^img\//, "images/");
-        assert.equal(digest(await release.bytes(path)), digest(readFileSync("src/" + file)));
-      }),
-    ])),
-    import("../pilot/reader.mjs"), import("../lib/sermons.js"),
-  ]);
+      release.bytes("assets/site.css"),
+    ]);
+  }));
+  const [release, view, [calendarAt, index, overlap], { pilotReader }, { sermonData, sermonArchiveWeeks }] =
+    await Promise.all([load, loadView, essentials, import("../pilot/reader.mjs"), import("../lib/sermons.js")]);
+  const { manifest } = release;
   assert.match(index.weeks[0], /^\d{4}-\d{2}-\d{2}$/);
   const weekAt = Date.parse(index.weeks[0] + "T12:00:00Z");
   const sermons = sermonData(view.content.sermons, weekAt);
