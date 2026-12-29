@@ -10,6 +10,7 @@ import { canonical, digest, id, overlapMs } from "./release.mjs";
 import { editorial } from "./workspace.mjs";
 import { fresh, sameWindow, slot } from "./preview-cache.mjs";
 import { batch } from "./release-store.mjs";
+import { stageCollections, usesCollections } from "./collection-writes.mjs";
 
 // Reserve the final lease verification, token refresh and conditional commit.
 const commitMargin = 20000;
@@ -190,6 +191,10 @@ async function prepare(context) {
 
 export async function processData(context, recover, expected) {
   const { action, request, requestHash, pointer, view, store, clock, build, deadline } = context;
+  if (context.conversion !== undefined) {
+    assert(action === "rebuild" && !recover && !usesCollections(pointer) &&
+      pointer.fields.publicationFrozen?.booleanValue === true, "Conversion requires a frozen legacy release");
+  }
   if (action === "rebuild") return rebuild(context, recover, expected);
   requireInput(enabled(pointer.fields) || pointer.fields.directVersion.integerValue === "2", 409, "buildChanged");
   if (action === "preview" || action === "render") return prepare(context);
@@ -214,20 +219,24 @@ export async function processData(context, recover, expected) {
   const create = [["websiteRevisions/" + sourceSha, { ...result, media, contentVersion: 2 }]];
   if (publish) create.push(["websiteApprovals/" + result.approvalId, { requestHash, result }]);
   const serialized = canonical(editorial(content));
+  let maxDocumentBytes;
   const receipt = await store.exclusive(releaseId, async lease => {
     requireInput(canonical(await store.active()) === canonical(pointer), 409, "stale");
     requireInput(sameWindow(data, now, clock()), 409, "previewChanged");
+    const collections = await stageCollections({ store, pointer, view, content, media, lease });
+    maxDocumentBytes = collections?.maxDocumentBytes;
     await batch([...uploads], ([name, bytes]) => store.create(name, bytes, lease), lease);
     await lease.verify();
     const final = clock();
     requireInput(sameWindow(data, now, final) && sameWindow(data, now, final + commitMargin), 409, "previewChanged");
-    requireInput(await store.activateData(pointer, fields, serialized, create, lease), 409, "stale");
+    requireInput(await store.activateData(pointer, fields, serialized, create, lease, collections), 409, "stale");
     return result;
   }, deadline);
   // Report committed data only. Neither preview requests nor rejected writes
   // should page operators. The daily expiry also checks the active snapshot.
   const contentBytes = Buffer.byteLength(serialized);
-  const pcbcPublishing = capacitySignal(contentBytes);
-  if (pcbcPublishing) console.log(JSON.stringify({ pcbcPublishing, contentBytes }));
+  const pcbcPublishing = capacitySignal(maxDocumentBytes ?? contentBytes);
+  if (pcbcPublishing || maxDocumentBytes !== undefined)
+    console.log(JSON.stringify({ pcbcPublishing: pcbcPublishing ?? "capacityOK", contentBytes, maxDocumentBytes }));
   return receipt;
 }

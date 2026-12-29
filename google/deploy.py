@@ -135,12 +135,16 @@ def wait_for(check):
 def launch():
     # Regional v1 jobs.run returns the exact Execution. The release identity
     # can inspect the parent job, but has no execution list/get permissions.
+    token = os.environ.get("CLOUDSDK_AUTH_ACCESS_TOKEN")
+    if not token and "GITHUB_ACTIONS" not in os.environ and len(sys.argv) > 1 and sys.argv[1].startswith("collections-"):
+        token = cloud("auth", "print-access-token")
+    require(token, "Missing launch credentials")
     conn = HTTPSConnection(REGION + "-run.googleapis.com", timeout=45)
     try:
         path = f"/apis/run.googleapis.com/v1/namespaces/{PROJECT}/jobs/{JOB}:run"
         conn.request("POST", path, body=b"{}", headers={
             "Content-Type": "application/json",
-            "Authorization": "Bearer " + os.environ["CLOUDSDK_AUTH_ACCESS_TOKEN"],
+            "Authorization": "Bearer " + token,
         })
         response = conn.getresponse()
         if response.status in (400, 401, 403, 404):
@@ -211,6 +215,7 @@ def prepare_release(target, old, baseline, expected=None):
     active, version, enabled, frozen = publication_state()
     require(active == baseline and (expected is None or expected == (active, version, enabled, frozen)),
             "Approval changed before preparation")
+    require("storageFormat" not in active or PROFILE == "data", "Cannot downgrade collection storage")
     if PROFILE != "data":
         require(not enabled and not frozen and version != "2", "Do not downgrade a data publisher")
         return baseline
@@ -253,6 +258,7 @@ def prepare_release(target, old, baseline, expected=None):
         require(kind == "1" and held and not writing, "Full release is not frozen")
         require(saved["revision"] == active["revision"] and saved["build"] == active["build"],
                 "Recovery changed the approved content or build")
+        require(saved.get("storageFormat") == active.get("storageFormat"), "Recovery changed storage format")
         return saved
 
     recovered = wait_for(snapshot)
@@ -270,6 +276,8 @@ def verify_activation(record, fingerprint):
         active, version, writing, frozen = publication_state()
         require(active["revision"] == revision and active["build"] == fingerprint and version == "1"
                 and writing == (PROFILE == "data") and not frozen, "Deployment did not activate expected writer")
+        require(active.get("storageFormat") == record["proof"].get("storageFormat"),
+                "Deployment changed storage format")
 
 
 def rerender(record, target, fingerprint):
@@ -302,6 +310,10 @@ def rerender(record, target, fingerprint):
 
 
 def main():
+    if sys.argv[1].startswith("collections-"):
+        # This path uses a local operator identity, never Actions credentials.
+        from website_release.cutover import operate
+        return operate(sys.modules[__name__], sys.argv[1:])
     target, fingerprint = os.environ["GITHUB_SHA"], os.environ["FINGERPRINT"]
     require(os.environ["GITHUB_REPOSITORY"] == "Pillar-Chinese-Bible-Church/pcbc-website" and
             os.environ["GITHUB_REF"] == "refs/heads/main" and os.environ["GITHUB_EVENT_NAME"] == "push", "Wrong origin")

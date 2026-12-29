@@ -1,5 +1,7 @@
 # Google website services
 
+See [published collections, storage migration and recovery](COLLECTIONS.md) for storage format 3. The private API and approval process remain unchanged.
+
 [Release and recovery](../AUTOMATIC-RELEASE.md) · [Data-only publishing](../DATA-PUBLISHING.md) · [Contact delivery](../CONTACT-SETUP.md)
 
 | Resource | Role |

@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { expandLegacy, handoffSettings, legacySettings, seed } from "./legacy-settings.mjs";
 import { canonical, digest, id, records, sha } from "./release.mjs";
 import { editorial, snapshot, validateShape, settingImages, collectionImages } from "./workspace.mjs";
+import { unpackContent } from "./content-pages.mjs";
 
 export { seed };
 // Measure the canonical editorial JSON, excluding media blobs and Git settings.
@@ -25,10 +26,33 @@ export function keys(value,allowed) {
     Object.keys(value).every(k=>allowed.includes(k)));
 }
 
-function readContent(entry) {
-  const content=expandLegacy(JSON.parse(entry.fields.contentJson.stringValue));
-  validateShape(content);
-  return content;
+// Storage metadata never enters the approved API response or preview hash.
+async function readContent(store, entry, record) {
+  const { storageFormat, contentRoots, contentJson } = entry.fields;
+  const { media, mediaRoot, storageFormat: revisionFormat, contentVersion = 1, ...summary } = record;
+  if (storageFormat === undefined) {
+    assert(!contentRoots && revisionFormat === undefined && mediaRoot === undefined);
+    const content = expandLegacy(JSON.parse(contentJson.stringValue));
+    validateShape(content);
+    return { content, media, contentVersion, summary };
+  }
+  assert.deepEqual(storageFormat, { integerValue: "3" });
+  assert.equal(contentJson, undefined);
+  const roots = JSON.parse(contentRoots.stringValue);
+  assert.equal(contentRoots.stringValue, canonical(roots));
+  const decoded = await unpackContent(roots, record.sourceSha, path => store.doc(path));
+  if (revisionFormat === 3) {
+    assert.equal(contentVersion, 2);
+    assert.equal(media, undefined);
+    assert.equal(mediaRoot, roots.media);
+  } else {
+    // The migration rebuild retains the original editorial revision.
+    assert.equal(revisionFormat, undefined);
+    assert.equal(mediaRoot, undefined);
+    assert.notEqual(entry.fields.releaseId.stringValue, record.releaseId);
+    assert.deepEqual(decoded.media, media);
+  }
+  return { ...decoded, contentVersion, summary, storageFormat: 3 };
 }
 
 function verifyHandoff(content, media) {
@@ -87,12 +111,12 @@ export async function readPublished(store,pointer,expectedVersion="1"){
     assert.match(entry.fields.staticReleaseId.stringValue,id);
     assert(Number.isFinite(Date.parse(entry.fields.calendarAt.stringValue)));
   }
-  const stored=readContent(entry);
-  assert.equal(stored.sourceSha,sourceSha.stringValue);
-  const record=await readRevision(store,stored.sourceSha);
+  assert.deepEqual(entry.fields.storageFormat,pointer.fields.storageFormat);
+  const record=await readRevision(store,sourceSha.stringValue);
   assert.ok(record,"Missing approved website revision");
   assert.equal(record.contentRevision,contentRevision.stringValue);
-  const {media,contentVersion=1,...summary}=record;
+  const {content:stored,media,contentVersion,summary,storageFormat}=await readContent(store,entry,record);
+  assert.equal(stored.sourceSha,sourceSha.stringValue);
   // A code rebuild keeps the original editorial digest. Until the next
   // approved edit or expiry, verify its compact payload against that v1
   // digest using the fixed historical inputs, never today's Git settings.
@@ -104,17 +128,17 @@ export async function readPublished(store,pointer,expectedVersion="1"){
   assert.equal(content.version,contentVersion);
   checkIndex(content,summary.contentRevision,media);
   if (content.version===1) verifyHandoff(content,media);
-  return {summary:{...summary,releaseId},content,media};
+  return {summary:{...summary,releaseId},content,media,...(storageFormat && { storageFormat })};
 }
 
 export async function historical(store,sourceSha){
   const record=await readRevision(store,sourceSha);
   requireInput(record,404,"revision");
   const entry=await store.doc("websiteReleases/"+record.releaseId);
-  const content=readContent(entry);
   for(const field of ["releaseId","sourceSha","contentRevision"])assert.equal(entry.fields[field].stringValue,record[field]);
+  const {content,media,contentVersion,summary}=await readContent(store,entry,record);
   assert.equal(content.sourceSha,sourceSha);
-  const {media,contentVersion=1,...summary}=record;
+  assert.equal(content.version,contentVersion);
   checkIndex(content,summary.contentRevision,media);
   assert.equal(content.version,contentVersion);
   return {summary,content,media};
@@ -137,6 +161,7 @@ export async function hydrate(store,view) {
   const content=view.content.version===1
     ? {...editorial(view.content),version:1,settingsRef:handoffSettings} : view.content;
   const data=snapshot(content,name=>images[name]);
+  if (view.storageFormat === 3) data.storageFormat = 3;
   assert.equal(data.contentRevision,view.summary.contentRevision);
   return data;
 }

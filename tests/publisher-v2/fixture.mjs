@@ -93,7 +93,9 @@ export async function start({ data, at = initial, build = "b".repeat(64) } = {})
       if (activation && flags.lost) { flags.lost = false; throw Error("Lost activation reply"); }
       return Response.json({ writeResults: writes.map(w => ({ updateTime: docs.get(path(w))?.updateTime })) });
     }
-    const path = url.split(root)[1];
+    const path = url.split(root)[1].split("?")[0];
+    if (["sermons", "sundaySchoolLessons", "events"].includes(path) && u.searchParams.has("pageSize"))
+      return Response.json({ documents: [...docs.values()].filter(doc => doc.name.startsWith(root + path + "/")) });
     reads.push(path);
     return docs.has(path) ? Response.json(docs.get(path)) : new Response(null, { status: 404 });
   }

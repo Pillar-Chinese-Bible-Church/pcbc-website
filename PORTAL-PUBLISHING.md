@@ -1,5 +1,7 @@
 # Portal publishing
 
+See [published collections, storage migration and recovery](google/COLLECTIONS.md) for storage format 3. The private API and approval process remain unchanged.
+
 Use the Portal to save a draft, review its private preview and approve exactly one change. Events, Sunday School lessons and sermons including bulletin images use the [direct API](DIRECT-PUBLISHING.md). Existing private draft ownership and publication permissions remain in Dashboard. Before activation, Dashboard records the approval and any separate notification decision. The website cannot send subscriber mail.
 
 ## What Publish does

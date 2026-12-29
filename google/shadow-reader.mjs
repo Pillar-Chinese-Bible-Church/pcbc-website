@@ -69,7 +69,7 @@ async function snapshot(source, pointer, build) {
   if (pointer.fields.directVersion.integerValue === "2") {
     for (const key of ["websiteBuild", "directVersion"]) assert.deepEqual(docs[0].fields[key], pointer.fields[key]);
   }
-  return approved({ doc: name => docs[names.indexOf(name)] }, pointer, build);
+  return approved({ doc: name => names.includes(name) ? docs[names.indexOf(name)] : source.doc(name) }, pointer, build);
 }
 
 async function prepareData(source, pointer, settings, clock, onRender, reuse) {
@@ -280,6 +280,9 @@ async function follow(select, settings, clock, onRender, publicPolicy, timings) 
           observeFreeze(selected.pointer);
           if (publicPolicy && result.ok && new URL(req.url).pathname === marker) {
             result.headers.set("X-PCBC-Direct-Version", selected.pointer.fields.directVersion.integerValue);
+            result.headers.set("X-PCBC-Storage-Capability", "3");
+            if (selected.pointer.fields.storageFormat?.integerValue === "3")
+              result.headers.set("X-PCBC-Storage-Format", "3");
             if (selected.pointer.fields.directVersion.integerValue === "2" || selected.pointer.fields.dataPublisher?.booleanValue === true)
               result.headers.set("X-PCBC-Writer-Version", "2");
             if (selected.pointer.fields.publicationFrozen?.booleanValue === true)

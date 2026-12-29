@@ -8,6 +8,7 @@ import { id } from "./release.mjs";
 import { verifyImage } from "./shadow-source.mjs";
 import { productionReader } from "./shadow-reader.mjs";
 import { serve } from "./server.mjs";
+export const storageCapability = 3;
 
 export function verifyProduction() {
   return verifyImage(readFileSync(new URL("../website-build.sha256", import.meta.url), "utf8").trim());

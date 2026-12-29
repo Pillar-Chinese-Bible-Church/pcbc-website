@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 from . import APEX, DIGEST, FORM, GOOGLE, JOB, PRIVATE, PROJECT, READER, REGION, REGISTRY, TARGETS, require
 
 
-def state(name, resource, *, recovery_id=None):
+def state(name, resource, *, recovery_id=None, collection_env=None):
     package, _, account, _ = TARGETS[name]
     if name in PRIVATE and name != JOB:
         annotations = resource["metadata"].get("annotations", {})
@@ -42,6 +42,10 @@ def state(name, resource, *, recovery_id=None):
             "Wrong website origin or mode")
     previous = None
     require(len(env) == len(container["env"]), "Duplicate runtime setting")
+    temporary = {key: env.pop(key) for key in list(env) if key.startswith("COLLECTION_")}
+    require(not collection_env or (name == JOB and recovery_id is None), "Invalid migration target")
+    require(temporary == {k: {"name": k, "value": v} for k, v in (collection_env or {}).items()},
+            "Unexpected collection migration settings, hold deployment")
     if recovery_id is not None:
         require(name == JOB and re.fullmatch("[0-9a-f]{64}", recovery_id)
                 and env.get("PUBLISHER_MODE") == {"name": "PUBLISHER_MODE", "value": "recover"}
@@ -71,13 +75,20 @@ def get(url, origin=None):
         return json.loads(response.read(2049)), response.headers
 
 
-def marker(host, *, details=False):
+def marker(host, *, details=False, compatible=False):
     body, headers = get(host+"/assets/release.json?check="+str(time.time_ns()))
     require(body.get("version") == 1 and body.get("branch") == "live" and
             re.fullmatch("[0-9a-f]{40}", body.get("revision", "")), "Stale marker at "+host)
     release, build = headers["X-PCBC-Release"], headers["X-PCBC-Build"]
     require(all(re.fullmatch("[0-9a-f]{64}", value or "") for value in (release, build)), "Google proof missing")
     result = dict(revision=body["revision"], release=release, build=build)
+    storage = headers.get("X-PCBC-Storage-Format")
+    capability = headers.get("X-PCBC-Storage-Capability")
+    require(storage in (None, "3") and capability in (None, "3"), "Unknown website storage format")
+    if storage or compatible:
+        require(capability == "3", "Reader does not support collection storage")
+    if storage:
+        result["storageFormat"] = storage
     if details:
         version = headers.get("X-PCBC-Direct-Version")
         writer = headers.get("X-PCBC-Writer-Version")
@@ -90,9 +101,9 @@ def marker(host, *, details=False):
     return result
 
 
-def publication_state():
-    active = marker(APEX, details=True)
-    require(active == marker(GOOGLE, details=True), "Public and origin publisher states disagree")
+def publication_state(*, compatible=False):
+    active = marker(APEX, details=True, compatible=compatible)
+    require(active == marker(GOOGLE, details=True, compatible=compatible), "Public and origin publisher states disagree")
     return active
 
 
