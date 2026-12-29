@@ -47,6 +47,10 @@ class Registry(unittest.TestCase):
 
 class Deployment(unittest.TestCase):
     def setUp(self):
+        # These fixtures exercise the full-release path even after promotion.
+        profile = patch.object(d, "PROFILE", "full")
+        profile.start()
+        self.addCleanup(profile.stop)
         for key in ("current","guard","describe","cloud","proof","verify","update","tag","run","launch"):
             stub = patch.object(d,key)
             setattr(self,key,stub.start())

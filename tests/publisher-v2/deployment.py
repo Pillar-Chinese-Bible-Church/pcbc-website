@@ -191,6 +191,16 @@ class Freeze(unittest.TestCase):
             self.prepare()
         self.update.assert_not_called()
 
+    def test_reader_activation_preserves_the_full_writer(self):
+        with patch.object(d, "PROFILE", "reader"):
+            record = {"proof": BASE}
+            self.publication_state.return_value = (FULL, "1", False, False)
+            d.verify_activation(record, FULL["build"])
+            for invalid in [(None, False, False), ("1", True, False), ("1", False, True), ("2", True, False)]:
+                self.publication_state.return_value = (FULL, *invalid)
+                with self.assertRaisesRegex(RuntimeError, "expected writer"):
+                    d.verify_activation(record, FULL["build"])
+
     def test_verify_activation_requires_new_build_and_enabled_v1(self):
         record = {"proof":BASE}
         self.publication_state.return_value = self.after
