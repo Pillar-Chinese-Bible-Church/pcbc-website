@@ -37,13 +37,10 @@ export function privatePilot({ store, clock, build, calendarAt, contactKey }) {
     const now = clock();
     const data = candidate(await hydrate(store, view), input, now, build);
     await publicPosters(data, now, []);
-    const paths = input.collection === "lessons" && !input.row ? [] : reviewPaths(input);
-    // Include related lists in the pilot comparison without widening the
-    // Portal's live route allowlist or adding any form controls.
-    if (input.collection === "lessons" || (input.collection === "events" && input.row)) {
-      const list = input.collection === "lessons" ? "/sunday-school/" : "/";
-      for (const prefix of ["", "/en", "/zh-hant"]) paths.push(prefix + list);
-    }
+    // Only removals need the three related lists in place of detail pages.
+    const paths = input.collection === "lessons" && !input.row
+      ? ["/sunday-school/", "/en/sunday-school/", "/zh-hant/sunday-school/"]
+      : reviewPaths(input);
     const pages = await mediaWorkspace(data, async transform => {
       const render = transform ? renderer(calendarAt, contactKey, "src", transform) : engine;
       const views = render.views(data.content, now);
@@ -53,7 +50,7 @@ export function privatePilot({ store, clock, build, calendarAt, contactKey }) {
         if (html !== undefined) result.set(path, inert(html, render.css, data.content, path));
       }
       return previewPages(paths, path => result.get(path));
-    });
+    }, input.collection === "events" && (!input.row || !!input.row.image));
     requireInput(pages && Object.hasOwn(pages, paths[0]), 413, "previewUnavailable");
     const { week, ends } = windowFor(data.content, now);
     const previewDigest = digest(canonical(["private-render-pilot-v1", build, view.summary,
