@@ -236,3 +236,23 @@ test("retiring posters keeps Git artwork and gallery widths, but expires poster-
   for (const name of onlyPoster) assert(!pruned.files[name]);
   for (const name of shared) assert.deepEqual(pruned.files[name], before.files[name]);
 });
+
+test("a retained expired event cannot hide the live event sharing its poster", async t => {
+  const { snapshot } = await import("../../google/workspace.mjs");
+  const content = fixture().content;
+  const bytes = await jpg("olive");
+  const { row } = poster(content.events.items[0], bytes);
+  content.events.items = [
+    { ...row, slug: "previous", start: "2026-12-26T11:30:00-08:00", end: "2026-12-26T12:00:00-08:00" },
+    row,
+  ];
+  const f = await start({ data: snapshot(content, () => bytes) });
+  t.after(f.close);
+  assert.deepEqual(Object.keys(f.manifest.eventEnds), [row.slug]);
+  for (const path of ["/", "/events/welcome/", "/en/events/welcome/", "/zh-hant/events/welcome/"]) {
+    const response = await f.read(path);
+    assert.equal(response.status, 200, path);
+    assert.match(await response.text(), /\/img\//);
+  }
+  assert.equal((await f.read("/events/previous/")).status, 404);
+});

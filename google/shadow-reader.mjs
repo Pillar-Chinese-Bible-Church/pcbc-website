@@ -151,8 +151,10 @@ async function prepare(source, pointer, settings, clock, onRender, timings, curr
     return release.bytes(posters.get(path));
   } };
   release.posterPaths = async name => {
-    const row = view.content.events.items.find(item => item.image === "/images/" + name);
-    assert(row && Object.hasOwn(manifest.eventEnds, row.slug));
+    // Retained events can share this URL but have no page in the full release.
+    const row = view.content.events.items.find(item => item.image === "/images/" + name &&
+      Object.hasOwn(manifest.eventEnds, item.slug));
+    assert(row);
     const { posterPaths } = await import("./approved-assets.mjs");
     return posterPaths(release, row.slug);
   };
