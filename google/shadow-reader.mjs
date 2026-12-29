@@ -169,6 +169,7 @@ export async function productionReader(settings, request = fetch, clock = Date.n
 }
 
 async function follow(select, settings, clock, onRender, publicPolicy, timings) {
+  class Superseded extends Error {}
   let latest;
   async function load(selected) {
     const { pointer, source, identity } = selected;
@@ -184,7 +185,7 @@ async function follow(select, settings, clock, onRender, publicPolicy, timings) 
     const check = await page.handle(new Request(apex + marker));
     assert(check.ok && check.headers.get("X-PCBC-Release") === selected.pin);
     assert.equal(check.headers.get("X-PCBC-Build"), publicPolicy ? pointer.fields.websiteBuild.stringValue : settings.build);
-    assert.equal((await select()).identity, identity);
+    if ((await select()).identity !== identity) throw new Superseded();
     return page;
   }
   function ready(selected) {
@@ -198,18 +199,23 @@ async function follow(select, settings, clock, onRender, publicPolicy, timings) 
     }
     return latest.promise;
   }
-  await ready(await select());
-  return async req => {
-    try {
-      for (let attempt = 0; attempt < 3; attempt++) {
-        const selected = await select();
+  async function resolve(req) {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const selected = await select();
+      try {
         const page = await ready(selected);
+        if (!req) return;
         const result = await page.handle(req);
+        if (result.status >= 500) return unavailable();
         if ((await select()).identity === selected.identity) return result;
+      } catch (error) {
+        if (!(error instanceof Superseded)) throw error;
       }
-    } catch { return unavailable(); }
-    return unavailable();
-  };
+    }
+    throw new Superseded();
+  }
+  await resolve();
+  return req => resolve(req).catch(unavailable);
 }
 
 // Cloud Run must enforce authenticated invocation before this adapter.

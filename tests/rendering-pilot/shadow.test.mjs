@@ -216,7 +216,16 @@ test("private and production-shaped readers verify A to B to A, cold B, lag and 
     const stream = switchable();
     let switchMidRender = false;
     const run = privateMode ? followingReader : productionReader;
-    const read = await run(privateMode ? settings : real, stream.request, () => at, () => {
+    let duringLoad;
+    const request = async (url, options) => {
+      const result = await stream.request(url, options);
+      if (duringLoad && url.endsWith("websiteReleases/" + release.releaseId)) {
+        stream.activate(duringLoad);
+        duringLoad = undefined;
+      }
+      return result;
+    };
+    const read = await run(privateMode ? settings : real, request, () => at, () => {
       if (switchMidRender) { switchMidRender = false; stream.activate(second); }
     });
     const get = url => read(req(url));
@@ -243,6 +252,11 @@ test("private and production-shaped readers verify A to B to A, cold B, lag and 
     assert.equal((await coldB(req(path))).headers.get("x-pcbc-release"), release.releaseId);
     stream.activate(first);
     assert.match(await (await get(path)).text(), /preview0001/);
+    stream.activate(second);
+    duringLoad = first;
+    const superseded = await get(path);
+    assert.equal(superseded.headers.get(header), manifest.releaseId);
+    assert.match(await superseded.text(), /preview0001/);
     stream.activate(second);
     const css = entries.get("files/assets/site.css");
     entries.delete("files/assets/site.css");
