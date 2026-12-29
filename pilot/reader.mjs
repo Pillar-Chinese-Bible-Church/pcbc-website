@@ -80,7 +80,8 @@ export function pilotReader({ store, clock, build, calendarAt, contactKey, asset
 
   function open(snapshot, now) {
     const window = windowFor(snapshot.content, now);
-    const views = snapshot.templates.views(snapshot.content, now, snapshot.poster, pinnedV1, snapshot.release?.posterPaths, transforms);
+    const views = snapshot.templates.views(snapshot.content, now, snapshot.poster, pinnedV1, snapshot.release?.posterPaths,
+      transforms, (pinnedV1 ?? pinnedData)?.view.records);
     if (pinnedV1) {
       // Require both inventories to agree before claiming a successful
       // marker. A missing expected route must not compare as two 404s.
@@ -92,6 +93,7 @@ export function pilotReader({ store, clock, build, calendarAt, contactKey, asset
     }
     const files = { ...snapshot.files };
     for (const path of views.paths) files[path.slice(1)] = true;
+    for (const path of views.listings) files[path.slice(1)] = true;
     // A retained event still has a canonical URL. The reader redirects
     // extensionless aliases, then returns the localized 404 after expiry.
     if (!pinnedV1) for (const row of snapshot.content.events.items)
@@ -117,27 +119,34 @@ export function pilotReader({ store, clock, build, calendarAt, contactKey, asset
           snapshot.window = open(snapshot, now);
         const window = snapshot.window;
         const { manifest, pages, pending } = window;
+        const url = new URL(request.url);
+        const full = url.searchParams.get("view") === "full";
         const fresh = new Map();
         selected = { key, window, fresh };
         async function bytes(name) {
           if (manifest.files[name] !== true) return snapshot.release.bytes(name);
-          const hit = pages.get(name);
+          // Weekly aliases resolve to the same internal filename. Keep
+          // in-flight requests and completed HTML separate for each mode.
+          const cacheKey = full && name.endsWith(".html") ? "full:" + name : name;
+          const hit = pages.get(cacheKey);
           if (hit) return hit;
-          if (!pending.has(name)) {
+          if (!pending.has(cacheKey)) {
             const render = async () => {
               await onRender?.(name);
               const start = performance.now();
-              const body = Buffer.from(await window.views.render("/" + name));
+              const body = Buffer.from(await window.views.render("/" + name, full));
+              if (pinnedV1?.view.records && name.endsWith(".ics"))
+                assert.equal(digest(body), snapshot.release.manifest.files[name]?.sha256);
               if (timings) timings.renderMs += performance.now() - start;
               return body;
             };
             // Keep the shared result available while the first response
             // rechecks its pointer. Overlapping cloud reads can finish
             // between rendering and the cache insertion.
-            pending.set(name, render().catch(error => { pending.delete(name); throw error; }));
+            pending.set(cacheKey, render().catch(error => { pending.delete(cacheKey); throw error; }));
           }
-          const body = await pending.get(name);
-          fresh.set(name, body);
+          const body = await pending.get(cacheKey);
+          fresh.set(cacheKey, body);
           return body;
         }
         const render = websiteFromRelease(async () => ({ manifest, bytes }), () => now, { RECAPTCHA_SITE_KEY: contactKey });
@@ -156,7 +165,7 @@ export function pilotReader({ store, clock, build, calendarAt, contactKey, asset
         }
         if (!applyWindow(response, window, clock())) continue;
         onWindow?.(() => applyWindow(response, window, clock()));
-        if (response.ok) for (const [name, body] of fresh) window.pages.save(name, body);
+        if (response.ok) for (const [cacheKey, body] of fresh) window.pages.save(cacheKey, body);
         response.headers.set("X-PCBC-Release", window.manifest.releaseId);
         response.headers.set("X-PCBC-Build", build);
         return response;

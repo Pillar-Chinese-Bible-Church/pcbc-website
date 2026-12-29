@@ -43,7 +43,7 @@ async function removeEnded(html, ends, now) {
     if (Date.parse(card.getAttribute("data-event-end")) <= now) card.remove();
   }
   if (!Object.values(ends).some(end => end > now)) {
-    for (const node of document.querySelectorAll("[data-events-nav], [data-upcoming-events]")) node.remove();
+    for (const node of document.querySelectorAll("[data-events-nav], [data-upcoming-events]:not([data-event-listing])")) node.remove();
   }
   return document.toString();
 }
@@ -90,7 +90,7 @@ export function websiteFromRelease(current,clock,config) {
       const asset = async target => {
         let name = target.pathname.slice(1);
         if (!name || name.endsWith("/")) name += "index.html";
-        const event = name.match(/^(?:en\/|zh-hant\/)?events\/([a-z0-9-]+)\//)?.[1];
+        const event = name.match(/^(?:en\/|zh-hant\/)?events\/([a-z0-9-]+)\/(?:index\.html|calendar\.ics)$/)?.[1];
         const until = variant.test(name) && files[overlapIndex] ? (await imageOverlap(files, bytes))[name] : undefined;
         const missing = !Object.hasOwn(files, name) || (event && !(eventEnds[event] > now)) ||
           (until !== undefined && until <= now);
