@@ -17,6 +17,18 @@ FULL = dict(BASE, release="d"*64)
 
 
 class Targets(unittest.TestCase):
+    def test_checkout_inventory_is_the_exact_reviewed_target(self):
+        target = cfg.run("git", "rev-parse", "HEAD")
+        fingerprint = cfg.run("node", "google/check-source.mjs", "--print")
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "inventory.json"
+            inputs.reader_inventory(target, fingerprint, path)
+            self.assertIn("Dockerfile.google", json.loads(path.read_text()))
+            with self.assertRaises(FileExistsError):
+                inputs.reader_inventory(target, fingerprint, path)
+            with self.assertRaisesRegex(RuntimeError, "inventory differs"):
+                inputs.reader_inventory(target, "0"*64, path)
+
     def test_profiles_separate_reader_and_writer(self):
         for profile, reader, private in [
             ("full", "canonical-active", "direct"), ("reader", "canonical-rendered", "direct"),
@@ -97,6 +109,16 @@ class Freeze(unittest.TestCase):
 
     def prepare(self):
         return d.prepare_release("tip", self.old, BASE)
+
+    def test_lost_hold_stops_install_restore_and_activation_even_when_ids_match(self):
+        record = {"proof": BASE, "frozen": True}
+        self.publication_state.return_value = (BASE,"1",True,False)
+        for fn in [lambda: d.restore(record), lambda: d.rerender(record,"tip","next"),
+                   lambda: d.install(self.old,dict.fromkeys(self.old,"new"),"tip",None,record)]:
+            with patch.object(d,"tag"), self.assertRaisesRegex(RuntimeError,"publisher state"):
+                fn()
+        self.update.assert_not_called()
+        self.launch.assert_not_called()
 
     def test_v2_materialized_on_old_images_then_pinned(self):
         self.publication_state.side_effect = [self.before]*3+[self.after]*2

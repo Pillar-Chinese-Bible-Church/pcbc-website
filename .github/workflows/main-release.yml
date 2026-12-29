@@ -41,7 +41,8 @@ jobs:
     needs: validate
     if: needs.validate.outputs.action == 'build' && vars.WEBSITE_DIRECT_RELEASE == 'enabled'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # Allow a verified full recovery and a separate activation in the same run.
+    timeout-minutes: 50
     environment: production-release
     permissions:
       contents: read

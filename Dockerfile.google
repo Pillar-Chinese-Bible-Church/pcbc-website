@@ -159,3 +159,6 @@ COPY --chown=node:node pilot/snapshot.mjs pilot/preview.mjs pilot/pages.mjs pilo
 COPY --chown=node:node pilot/image-transform.mjs pilot/image-worker.mjs pilot/
 RUN node --input-type=module -e "import { publisherV2 } from './google/publisher-v2.mjs';if (typeof publisherV2 !== 'function') process.exit(1)"
 ENTRYPOINT ["node", "google/publisher-v2.mjs"]
+
+# Preserve the original default even when the caller omits --target.
+FROM direct AS default-direct

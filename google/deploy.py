@@ -53,7 +53,14 @@ def update(name, image, previous):
     return state_after
 
 
-def install(old, images, target, previous):
+def check_hold(record):
+    if PROFILE == "data":
+        require(type(record.get("frozen")) is bool and
+                publication_state() == (record["proof"], "1", False, record["frozen"]),
+                "Unexpected change to publisher state, hold deployment")
+
+
+def install(old, images, target, previous, record=None):
     staged = {}
     for name in TARGETS:
         guard(target)
@@ -61,6 +68,7 @@ def install(old, images, target, previous):
         result = old[name]
         if old[name]["image"] != images[name]:
             tag(name, old[name]["image"], "rollback")
+            check_hold(record or {})
             result = update(name, images[name], previous)
             require(result["config"] == old[name]["config"], "Runtime configuration changed")
         staged[name] = result
@@ -70,6 +78,7 @@ def install(old, images, target, previous):
 
 
 def restore(record, staged=None):
+    check_hold(record)
     require(proof() == record["proof"], "Active release changed, hold rollback")
     for name in reversed(TARGETS):
         before = record["old"][name]
@@ -80,6 +89,7 @@ def restore(record, staged=None):
             continue
         require(now["image"] == record["images"][name] and now["config"] == before["config"], "Concurrent change")
         require(proof() == record["proof"], "Active release changed, hold rollback")
+        check_hold(record)
         update(name, before["image"], before["previous"])
         tag(name, before["image"], "live")
 
@@ -168,10 +178,11 @@ def set_job_mode(expected, release_id, *, restore=False):
     return after
 
 
-def prepare_release(target, old, baseline):
+def prepare_release(target, old, baseline, expected=None):
     """Hold data writes before installing a reader with a different build."""
     active, version, enabled, frozen = publication_state()
-    require(active == baseline, "Approval changed before preparation")
+    require(active == baseline and (expected is None or expected == (active, version, enabled, frozen)),
+            "Approval changed before preparation")
     if PROFILE != "data":
         require(not enabled and not frozen and version != "2", "Do not downgrade a data publisher")
         return baseline
@@ -234,6 +245,7 @@ def verify_activation(record, fingerprint):
 
 
 def rerender(record, target, fingerprint):
+    check_hold(record)
     require(proof() == record["proof"], "Publication changed. Rerun from the current snapshot")
     check_staged(record)
     prior = latest()
@@ -244,6 +256,7 @@ def rerender(record, target, fingerprint):
         # No launch attempted. A newer main push can proceed after recovery.
         recover(record, prior, fingerprint)
         raise
+    check_hold(record)
     try:
         name = launch()
     except RejectedLaunch:
@@ -276,10 +289,16 @@ def main():
         previous = client_hash()
         images = build_all(fingerprint, target)
         require(proof() == baseline, "Publication during build, rerun safely")
-        baseline = prepare_release(target, old, baseline)
+        initial = publication_state()
+        require(initial[0] == baseline, "Release changed before handoff")
+        baseline = prepare_release(target, old, baseline, initial)
         saved = dict(images=images, old=old, proof=baseline)
+        if PROFILE == "data":
+            saved["frozen"] = initial[2] or initial[3]
+            check_hold(saved)
         record.write_text(json.dumps(saved))
-        saved["staged"] = install(old, images, target, previous)
+        saved["staged"] = install(old, images, target, previous, saved)
+        check_hold(saved)
         verify(baseline["revision"])
         record.write_text(json.dumps(saved))
     elif command == "restore":

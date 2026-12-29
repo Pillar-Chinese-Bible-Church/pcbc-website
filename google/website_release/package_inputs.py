@@ -22,7 +22,7 @@ def data_retention(path, modules):
     return REGISTRY + "website-mirror@" + digest, files
 
 
-def reader_inventory(target, fingerprint):
+def reader_inventory(target, fingerprint, destination=Path("google/shadow-source.json")):
     # Only built-in Node modules are available in the credentialed release job.
     # Use the same immutable source as validation, never a working-tree glob.
     script = """
@@ -30,12 +30,12 @@ import assert from "node:assert/strict";
 import { committedSource } from "./google/check-source.mjs";
 import { sourceInventory } from "./google/source-inventory.mjs";
 import { execFileSync } from "node:child_process";
-assert.equal(execFileSync("git", ["rev-parse","HEAD"], {encoding:"utf8"}).trim(), process.argv[1]);
+assert.equal(execFileSync("git", ["rev-parse","HEAD"], {encoding:"utf8"}).trim(), process.argv[2]);
 process.stdout.write(JSON.stringify(sourceInventory(committedSource())));
 """
-    raw = run("node", "--input-type=module", "-e", script, target)
+    raw = run("node", "--input-type=module", "-e", script, "package.json", target)
     require(hashlib.sha256(raw.encode()).hexdigest() == fingerprint, "Reader inventory differs from reviewed source")
-    with Path("google/shadow-source.json").open("x") as out:
+    with destination.open("x") as out:
         out.write(raw)
 
 
