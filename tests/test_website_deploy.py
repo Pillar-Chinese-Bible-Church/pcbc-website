@@ -1,3 +1,5 @@
+import json
+import os
 import subprocess
 import tempfile
 import unittest
@@ -25,6 +27,25 @@ class Isolation(unittest.TestCase):
 
 
 class Registry(unittest.TestCase):
+    @patch("website_release.registry.tag_request")
+    def test_fixed_retention_sources_allow_creation_and_exact_reuse_only(self, request):
+        digest = "sha256:" + "a"*64
+        source = config.REGISTRY + "website-mirror@" + digest
+        for suffix in ("retention-source", "retention-source-v2"):
+            for exists in (False, True):
+                for actual in (digest, "sha256:" + "b"*64):
+                    with self.subTest(suffix=suffix, exists=exists, actual=actual):
+                        request.reset_mock()
+                        request.side_effect = [HTTPError("",409,"exists",{},None) if exists else {},
+                                               {"version":"registry/versions/" + actual}]
+                        if actual == digest:
+                            d.tag(d.JOB, source, suffix)
+                        else:
+                            with self.assertRaisesRegex(RuntimeError, "tag verification"):
+                                d.tag(d.JOB, source, suffix)
+                        self.assertEqual([c.args[0] for c in request.call_args_list], ["POST", "GET"])
+                        self.assertTrue(request.call_args.args[1].endswith("/website-mirror/tags/pcbc-" + suffix))
+
     @patch("website_release.registry.tag_request")
     def test_replace_existing_tag_and_verify_without_deletion(self, request):
         digest = "sha256:" + "a" * 64
@@ -62,7 +83,8 @@ class Deployment(unittest.TestCase):
         self.launch.return_value="website-mirror-after"
         self.proof.return_value=self.record["proof"]
         self.current.side_effect=lambda name:self.old[name]
-        self.update.return_value=dict(image="next",config="unchanged")
+        self.update.side_effect=lambda n,image,previous:dict(self.old[n],image=image,generation=3,
+                                                            previous=previous if n==d.READER else None)
 
     def test_previous_images_protected_and_no_execution_when_staging(self):
         d.install(self.old,self.images,"after","client")
@@ -79,12 +101,80 @@ class Deployment(unittest.TestCase):
         self.update.assert_not_called()
 
     def test_partial_restore_precondition(self):
-        self.current.side_effect=lambda n:dict(self.old[n],image="next" if n==d.READER else "old")
-        d.restore(self.record)
+        # A failure after readback but before the live tag is still recoverable.
+        self.tag.side_effect=[None,RuntimeError("tag unavailable")]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)/"record.json"
+            with self.assertRaisesRegex(RuntimeError, "tag unavailable"):
+                d.install(self.old, self.images, "after", "client", self.record, path)
+            record = json.loads(path.read_text())
+        self.assertEqual(record["staged"], {d.READER:dict(self.staged[d.READER],previous="client")})
+        self.update.reset_mock()
+        self.tag.side_effect=None
+        self.current.side_effect={**self.old, **record["staged"]}.get
+        d.restore(record)
         self.update.assert_called_once_with(d.READER,"old",None)
         self.proof.return_value={"revision":"concurrent"}
         with self.assertRaisesRegex(RuntimeError,"Active release changed"):
+            d.restore(record)
+
+    def test_unconfirmed_startup_never_authorizes_partial_rollback(self):
+        self.update.side_effect = [dict(self.staged[d.READER],previous="client"), RuntimeError("startup failed")]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)/"record.json"
+            with self.assertRaisesRegex(RuntimeError, "startup failed"):
+                d.install(self.old, self.images, "after", "client", self.record, path)
+            record = json.loads(path.read_text())
+        self.assertEqual(record["updating"], config.DELIVERY)
+        self.assertEqual(list(record["staged"]), [d.READER])
+        self.update.reset_mock()
+        self.tag.reset_mock()
+        self.current.side_effect={**self.old, **record["staged"]}.get
+        with self.assertRaisesRegex(RuntimeError, "Unconfirmed"):
+            d.restore(record)
+        self.update.assert_not_called()
+        self.tag.assert_not_called()
+
+    def test_restore_preflights_every_generation_and_reader_setting_in_each_profile(self):
+        record = dict(self.record, frozen=True)
+        for profile in ("full", "reader", "data"):
+            with patch.object(d, "PROFILE", profile), patch.object(d, "publication_state",
+                    return_value=(record["proof"], "1", False, True)):
+                for drift in ({"generation": 4}, {"previous": "newer-client"}):
+                    with self.subTest(profile=profile, drift=drift):
+                        self.current.side_effect = {**self.staged, d.READER:dict(self.staged[d.READER],**drift)}.get
+                        with self.assertRaisesRegex(RuntimeError, "generation changed"):
+                            d.restore(record)
+        self.update.assert_not_called()
+        self.tag.assert_not_called()
+
+    def test_restore_refuses_change_after_group_preflight(self):
+        self.current.side_effect = [*self.staged.values(),dict(self.staged[d.JOB],generation=4)]
+        with self.assertRaisesRegex(RuntimeError,"generation changed"):
             d.restore(self.record)
+        self.update.assert_not_called()
+        self.tag.assert_not_called()
+
+    def test_failed_stage_verification_preserves_every_readback_for_the_restore_step(self):
+        proof = self.record["proof"]
+        self.verify.side_effect = [None, RuntimeError("contact verification failed")]
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {
+            "RUNNER_TEMP":tmp, "GITHUB_SHA":"a"*40, "FINGERPRINT":"b"*64, "GITHUB_EVENT_NAME":"push",
+            "GITHUB_REF":"refs/heads/main", "GITHUB_REPOSITORY":"Pillar-Chinese-Bible-Church/pcbc-website",
+        }), patch.object(d, "build_all", return_value=self.images), patch.object(d, "client_hash", return_value="client"), \
+                patch.object(d, "PROFILE", "data"), patch.object(d, "publication_state", return_value=(proof,"1",False,True)):
+            with patch.object(sys, "argv", ["deploy.py","stage"]), self.assertRaisesRegex(RuntimeError,"contact"):
+                d.main()
+            record = json.loads((Path(tmp)/"website-release.json").read_text())
+            self.assertEqual(record["staged"], {**self.staged,d.READER:dict(self.staged[d.READER],previous="client")})
+            self.update.reset_mock()
+            self.tag.reset_mock()
+            self.current.side_effect = {**record["staged"],d.READER:dict(record["staged"][d.READER],generation=5)}.get
+            with patch.object(sys, "argv", ["deploy.py","restore"]), self.assertRaisesRegex(RuntimeError,"generation"):
+                d.main()
+            self.update.assert_not_called()
+            self.tag.assert_not_called()
+            self.launch.assert_not_called()
 
     def test_changed_editorial_revision_prevents_rebuild(self):
         self.proof.return_value={"revision":"other"}

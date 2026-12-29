@@ -1,15 +1,15 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { inspect } from "../google/canonical.mjs";
-import { approved } from "./snapshot.mjs";
+import { inspect } from "../../google/canonical.mjs";
+import { approved } from "../../pilot/snapshot.mjs";
 import assert from "node:assert/strict";
-import { posterVariants } from "./media.mjs";
-import { canonical, digest, id, safePath, imageOverlap, overlapIndex, variant, overlapMs, overlapLimit } from "../google/release.mjs";
-import { mediaIndex, requireInput, uuid, keys, hydrate } from "../google/direct-content.mjs";
-import { sameWindow } from "../google/preview-cache.mjs";
-import { render } from "../google/direct-render.mjs";
-import { publicPosters } from "../google/posters.mjs";
-import { LeaseConflict } from "../google/writer-lease.mjs";
+import { posterVariants } from "../../pilot/media.mjs";
+import { canonical, digest, id, safePath, imageOverlap, overlapIndex, variant, overlapMs, overlapLimit } from "../../google/release.mjs";
+import { mediaIndex, requireInput, uuid, keys, hydrate } from "../../google/direct-content.mjs";
+import { sameWindow } from "../../google/preview-cache.mjs";
+import { render } from "../../google/direct-render.mjs";
+import { publicPosters } from "../../google/posters.mjs";
+import { LeaseConflict } from "../../google/writer-lease.mjs";
 
 const string = stringValue => ({ stringValue });
 const record = value => ({ record: string(canonical(value)) });

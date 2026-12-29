@@ -6,7 +6,7 @@ import { websiteFromRelease } from "../google/reader.mjs";
 import { readFileSync } from "node:fs";
 import { canonical, digest, id, overlapIndex } from "../google/release.mjs";
 import { renderer } from "./pages.mjs";
-import { windowFor } from "./window.mjs";
+import { applyWindow, windowFor } from "./window.mjs";
 
 const failure = method => new Response(method === "HEAD" ? null : "Temporarily unavailable. Please try again.", {
   status: 503, headers: { "Retry-After": "5", "Cache-Control": "no-store", "X-Robots-Tag": "noindex" },
@@ -98,7 +98,7 @@ export function pilotReader({ store, clock, build, calendarAt, contactKey, asset
     return { ...window, manifest, views, pages: cache(maxPages, maxBytes), pending: new Map() };
   }
 
-  return async request => {
+  return async (request, { onWindow } = {}) => {
     for (let attempt = 0; attempt < 3; attempt++) {
       let selected;
       const handle = canonicalHandler(async () => {
@@ -152,14 +152,9 @@ export function pilotReader({ store, clock, build, calendarAt, contactKey, asset
           if (timings) timings.recheckMs += performance.now() - start;
           if (identity(next) !== key) continue;
         }
-        const now = clock();
-        if (now < window.from || now >= window.until) continue;
+        if (!applyWindow(response, window, clock())) continue;
+        onWindow?.(() => applyWindow(response, window, clock()));
         if (response.ok) for (const [name, body] of fresh) window.pages.save(name, body);
-        const ttl = Math.min(30, Math.floor((window.until - now) / 1000));
-        const policy = response.headers.get("Cache-Control") ?? "";
-        if (!response.ok || (!ttl && !policy.includes("immutable"))) response.headers.set("Cache-Control", "no-store");
-        else if (policy.includes("s-maxage="))
-          response.headers.set("Cache-Control", "public, max-age=0, s-maxage=" + ttl + ", must-revalidate");
         response.headers.set("X-PCBC-Release", window.manifest.releaseId);
         response.headers.set("X-PCBC-Build", build);
         return response;

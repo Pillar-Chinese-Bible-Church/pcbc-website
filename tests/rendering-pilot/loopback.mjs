@@ -3,8 +3,8 @@
 import assert from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { digest, id } from "../google/release.mjs";
-import { writerLease } from "../google/writer-lease.mjs";
+import { digest, id } from "../../google/release.mjs";
+import { writerLease } from "../../google/writer-lease.mjs";
 
 export function loopbackStore({ project, port, directory }) {
   assert.match(project, /^demo-pcbc-render-[0-9a-f]{8}$/);

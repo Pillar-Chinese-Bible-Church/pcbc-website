@@ -15,3 +15,14 @@ export function windowFor(content, now) {
   const ends = Object.fromEntries(active.map(row => [row.slug, Date.parse(row.end)]));
   return { from: now, until: Math.min(hi, ...Object.values(ends)), week, ends };
 }
+
+// Recheck both time and remaining shared cache life after any final network wait.
+export function applyWindow(response, { from, until }, now) {
+  if (now < from || now >= until) return false;
+  const ttl = Math.min(30, Math.floor((until - now) / 1000));
+  const policy = response.headers.get("Cache-Control") ?? "";
+  if (!response.ok || (!ttl && !policy.includes("immutable"))) response.headers.set("Cache-Control", "no-store");
+  else if (policy.includes("s-maxage="))
+    response.headers.set("Cache-Control", "public, max-age=0, s-maxage=" + ttl + ", must-revalidate");
+  return true;
+}

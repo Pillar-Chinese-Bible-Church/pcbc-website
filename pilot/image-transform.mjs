@@ -18,18 +18,31 @@ async function loadPlugin(input, options) {
   return plugin;
 }
 
+// Convert Eleventy Image's public generateObject result to a PostHTML tree.
+// Keep localized alt text, crop styles and sizes specific to the current page.
+function pictureNode(object) {
+  const [tag] = Object.keys(object);
+  const { "@children": children, ...attrs } = object[tag];
+  return { tag, attrs, ...(children && { content: children.filter(Boolean).map(pictureNode) }) };
+}
+
 export function imageTransform(input, options) {
   let pending;
-  return async (html, path) => {
+  return async (html, path, metadata) => {
     // Ignored thumbnails need only the normal PostHTML serialization
     // and removal of Eleventy directives. Resolve no image URLs here.
     const result = await posthtml().use(async tree => {
       let resize = false;
-      const ignored = [];
+      const ignored = [], posters = [];
       tree.match({ tag: "img" }, node => {
         const attrs = node.attrs;
         if (Object.hasOwn(attrs, "eleventy:ignore")) ignored.push(attrs);
-        else {
+        else if (metadata?.has(attrs.src)) {
+          assert(metadata.get(attrs.src));
+          posters.push(node);
+          // Skip the file-based transform for verified in-memory posters.
+          node.tag = "pcbc-poster";
+        } else {
           assert.match(attrs.src, /^\/images\/[a-zA-Z0-9_-]+\.(?:jpe?g|webp|png)$/);
           resize = true;
         }
@@ -38,10 +51,18 @@ export function imageTransform(input, options) {
       if (!resize) {
         for (const attrs of ignored)
           for (const key of Object.keys(attrs)) if (key.startsWith("eleventy:")) delete attrs[key];
-        return tree;
+      } else {
+        const plugin = await (pending ??= loadPlugin(input, options));
+        await plugin({ page: { url: path, inputPath: input + "/index.njk" } })(tree);
       }
-      const plugin = await (pending ??= loadPlugin(input, options));
-      return plugin({ page: { url: path, inputPath: input + "/index.njk" } })(tree);
+      if (posters.length) {
+        const { generateObject } = await import("@11ty/eleventy-img");
+        for (const node of posters) {
+          const picture = generateObject(metadata.get(node.attrs.src), node.attrs, {}, options);
+          Object.assign(node, pictureNode(picture));
+        }
+      }
+      return tree;
     }).process(html);
     return result.html;
   };

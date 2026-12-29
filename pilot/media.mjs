@@ -7,28 +7,34 @@ import { Worker } from "node:worker_threads";
 import { imageOptions } from "../eleventy.config.js";
 import { staticFiles } from "../google/workspace.mjs";
 
-export async function mediaWorkspace(data, run) {
-  const files = bulletinFiles(data.content.sermons.items);
-  const posters = data.content.events.items.filter(row => row.image);
-  if (!files.size && !posters.length) return run();
+async function withImages(media, run) {
   const dir = await mkdtemp(join(tmpdir(), "pcbc-private-media-"));
   try {
     const images = join(dir, "images");
     await mkdir(images);
-    for (const [name, bytes] of Object.entries(data.media)) {
+    for (const [name, bytes] of Object.entries(media)) {
       assert.equal(basename(name), name);
       await writeFile(join(images, name), bytes, { flag: "wx" });
     }
+    return await run(dir, images);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+}
+
+export async function mediaWorkspace(data, run, renderPosters = true) {
+  const files = bulletinFiles(data.content.sermons.items);
+  const posters = renderPosters && data.content.events.items.some(row => row.image);
+  if (!files.size && !posters) return run();
+  return withImages(data.media, async (dir, images) => {
     await verifyBulletinFiles(new Map([...files].map(([path, image]) => [join(images, basename(path)), image])));
-    if (posters.length) {
+    if (posters) {
       for (const name of staticFiles().keys()) {
         if (name.startsWith("src/images/"))
           await symlink(new URL("../" + name, import.meta.url), join(images, basename(name)));
       }
     }
-    if (!posters.length) return await run();
+    if (!posters) return await run();
     return await isolated(dir, send => run((html, path) => send({ html, path })));
-  } finally { await rm(dir, { recursive: true, force: true }); }
+  });
 }
 
 // Eleventy Image's path-existence map outlives useCache:false, even for
@@ -70,6 +76,30 @@ async function isolated(input, run) {
       else running--;
     }
   }
+}
+
+// Share only derived dimensions and URLs inside one verified view. A new
+// release or time window gets a new map. A failed read remains retryable.
+export function posterMetadata(read) {
+  const cache = new Map();
+  async function load(names) {
+    const media = {};
+    for (const name of names) media[name] = await read(name);
+    return withImages(media, dir => isolated(dir, send => send({ names })));
+  }
+  return async paths => {
+    const names = [...new Set(paths.map(path => path.slice("/images/".length)))];
+    const missing = names.filter(name => !cache.has(name));
+    if (missing.length) {
+      const batch = load(missing).catch(error => {
+        for (const name of missing) cache.delete(name);
+        throw error;
+      });
+      for (const name of missing) cache.set(name, batch);
+    }
+    return new Map(await Promise.all(names.map(async name =>
+      ["/images/" + name, (await cache.get(name)).get(name)])));
+  };
 }
 
 export function posterVariants(bytes) {

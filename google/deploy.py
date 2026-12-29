@@ -60,37 +60,65 @@ def check_hold(record):
                 "Unexpected change to publisher state, hold deployment")
 
 
-def install(old, images, target, previous, record=None):
-    staged = {}
+def checkpoint(path, record):
+    # Only a complete snapshot can authorize rollback in the next Actions step.
+    if path is not None:
+        temporary = path.with_suffix(".tmp")
+        temporary.write_text(json.dumps(record))
+        temporary.replace(path)
+
+
+def install(old, images, target, previous, record=None, path=None):
+    if record is None:
+        record = {}
+    staged = record["staged"] = {}
+    checkpoint(path, record)
     for name in TARGETS:
         guard(target)
         require(current(name) == old[name], "Concurrent deployment")
         result = old[name]
         if old[name]["image"] != images[name]:
             tag(name, old[name]["image"], "rollback")
-            check_hold(record or {})
+            check_hold(record)
+            # An interrupted update, startup failure or ambiguous readback
+            # cannot authorize an automatic restore, even on the old digest.
+            record["updating"] = name
+            checkpoint(path, record)
             result = update(name, images[name], previous)
             require(result["config"] == old[name]["config"], "Runtime configuration changed")
+            if name == READER:
+                require(result["previous"] == previous, "Unexpected preceding contact script")
+            del record["updating"]
         staged[name] = result
+        checkpoint(path, record)
         tag(name, images[name], "live")
         print("Ready", name, images[name], flush=True)
     return staged
 
 
-def restore(record, staged=None):
+def restore(record):
     check_hold(record)
     require(proof() == record["proof"], "Active release changed, hold rollback")
+    require("updating" not in record, "Unconfirmed workload update, hold rollback")
+    # Compare the entire group before touching even one tag or image.
+    # Targets we never reached must still have their original generations.
+    expected = {**record["old"], **record["staged"]}
+    for name in TARGETS:
+        before, now = record["old"][name], expected[name]
+        require(now == before or (now["image"] == record["images"][name] and now["config"] == before["config"]),
+                "Unexpected staged configuration, hold rollback")
+        require(current(name) == now, "Staged generation changed, hold rollback")
     for name in reversed(TARGETS):
         before = record["old"][name]
-        now = current(name)
-        if staged is not None:
-            require(now == staged[name], "Staged generation changed, hold rollback")
-        if now["image"] == before["image"]:
+        now = expected[name]
+        if now == before:
             continue
-        require(now["image"] == record["images"][name] and now["config"] == before["config"], "Concurrent change")
         require(proof() == record["proof"], "Active release changed, hold rollback")
         check_hold(record)
-        update(name, before["image"], before["previous"])
+        require(current(name) == now, "Staged generation changed, hold rollback")
+        restored = update(name, before["image"], before["previous"])
+        require(restored["config"] == before["config"] and restored["previous"] == before["previous"],
+                "Unexpected restored configuration")
         tag(name, before["image"], "live")
 
 
@@ -147,7 +175,7 @@ def recover(record, prior, fingerprint):
             "Active build changed or already current, hold rollback")
     check_staged(record)
     require(latest() == prior, "Execution changed, hold rollback")
-    restore(record, record["staged"])
+    restore(record)
     verify(record["proof"]["revision"], record["proof"]["build"])
     print("Previous serving images restored, release still failed", flush=True)
 
@@ -296,11 +324,9 @@ def main():
         if PROFILE == "data":
             saved["frozen"] = initial[2] or initial[3]
             check_hold(saved)
-        record.write_text(json.dumps(saved))
-        saved["staged"] = install(old, images, target, previous, saved)
+        install(old, images, target, previous, saved, record)
         check_hold(saved)
         verify(baseline["revision"])
-        record.write_text(json.dumps(saved))
     elif command == "restore":
         if record.exists():
             restore(json.loads(record.read_text()))

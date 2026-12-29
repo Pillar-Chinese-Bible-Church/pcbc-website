@@ -11,7 +11,7 @@ import { candidate, readPublished } from "../../google/direct-content.mjs";
 import { render, retain } from "../../google/direct-render.mjs";
 import { previewProof } from "../../google/preview-cache.mjs";
 import { canonical, digest } from "../../google/release.mjs";
-import { dataPublisher } from "../../pilot/publication.mjs";
+import { dataPublisher } from "./publication.mjs";
 
 test("text-only event approval works locally while unrelated full release uploads are blocked", async t => {
   const send = globalThis.fetch;

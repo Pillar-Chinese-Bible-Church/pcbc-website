@@ -41,7 +41,7 @@ Use the [standard deployment checks](AUTOMATIC-RELEASE.md#before-merging) and th
 ```sh
 python3 -I -B tests/publisher-v2/deployment.py
 node --test tests/publisher-v2/*.test.mjs
-node --test tests/rendering-pilot/shadow.test.mjs
+npm run check
 ```
 
 Use an isolated project or local emulator for the paired Portal and subscriber exercise. Include an upload failure, delayed or missing public proof, competing decisions, expired preview, replay after a lost reply, old poster links, seven-day event expiry and full recovery with delivery intercepted.

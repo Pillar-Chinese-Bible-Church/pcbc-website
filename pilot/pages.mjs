@@ -1,7 +1,7 @@
 // Compile trusted Git templates with separate contexts for each snapshot and time window.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { mediaWorkspace } from "./media.mjs";
+import { posterMetadata } from "./media.mjs";
 import { load } from "js-yaml";
 import nunjucks from "nunjucks";
 import { imageTransform } from "./image-transform.mjs";
@@ -86,6 +86,7 @@ export function renderer(calendarAt, contactKey, input = "src", transform = imag
       getSermonPreviews: () => [], sermonPreviewEnabled: () => false,
     });
     data.sermonArchiveManifest.weeks = sermonArchiveWeeks(sermons).map(row => row.week);
+    const metadata = poster && posterMetadata(poster);
     const routes = new Map();
     for (const page of pages) {
       const spec = page.pagination;
@@ -106,15 +107,7 @@ export function renderer(calendarAt, contactKey, input = "src", transform = imag
         if (!path.endsWith(".html")) return body;
         const images = events.items.filter(e => e.image && body.includes('src="' + e.image + '"'));
         if (!poster || !images.length) return transform(body, path);
-        // Only the pinned, digest-checked originals for this page are visible
-        // to the stats-only transform. Concurrent releases never share paths.
-        const media = {};
-        for (const event of images) {
-          const name = event.image.slice("/images/".length);
-          media[name] = await poster(name);
-        }
-        return mediaWorkspace({ content: { events: { items: images }, sermons: { items: [] } }, media },
-          transformPoster => transformPoster(body, path));
+        return transform(body, path, await metadata(images.map(event => event.image)));
       },
     };
   } };

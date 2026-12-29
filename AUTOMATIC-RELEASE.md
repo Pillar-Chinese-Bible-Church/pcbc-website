@@ -1,6 +1,6 @@
 # Website code releases
 
-See [data-only publishing and rollback](DATA-PUBLISHING.md) for the staged reader and writer changes. The full profile remains the starting point.
+The [release profile](google/website_release/__init__.py) is `data`. Ordinary Portal publications save approved changes in Firestore. Only a website code release needs to build a full base. See [data-only publishing and rollback](DATA-PUBLISHING.md).
 
 A checked pull request merged to main starts **Release website code**. GitHub builds and deploys code. The [Portal](PORTAL-PUBLISHING.md) is the publishing authority for public records. The protected historical branch is outside the publishing workflow. The public reader keeps the marker field `branch: "live"` to identify production for existing clients. Its revision identifies the active editorial version. A code deployment can change the build and release ID while preserving this revision.
 
@@ -17,27 +17,53 @@ Keep the required `check` status, independent review, protected `production-rele
 
 The one-time migration is complete. Do not restore the retired publishing workflows or bootstrap the live database from Git. Preserve the historical seed, original media, exact approval history and subscriber decisions.
 
-The required production suite runs `npm run check:contract`, `python3 -I -B tests/test_website_deploy.py`, `npm run check` and `npm run test:browser`. Run `npm run test:rehearsal` separately for historical Pages, mirror, comparison and Portal PR fixtures. Keep the mirror adapters out of the direct image.
+For a code change, run the [main workflow](.github/workflows/main-release.yml) checks with Node 22 and the locked dependencies. Use a clean checkout of the exact commit under review. The packaged reader tests in `npm run check` compare files with the committed source inventory.
+
+```sh
+npm ci
+npm run check:contract
+python3 -I -B tests/test_website_deploy.py
+python3 -I -B tests/publisher-v2/deployment.py
+node --test tests/publisher-v2/*.test.mjs
+npm run check
+npx --no-install playwright install --with-deps chromium
+npm run test:browser
+```
+
+Run `npm run test:rehearsal` separately for historical Pages, mirror, comparison and Portal PR fixtures. Keep the old mirror adapters out of the publisher.
 
 ## Ordinary deployments
 
 Only the main push workflow in the protected environment can request the short-lived Google identity. It needs registry writes, read/update on the public reader, form and three private services, read/update/run on website-mirror and the existing scoped impersonation permissions for their runtime identities. Its repository permission is read-only. No subscriber job invocation, DNS administration or direct secret access is needed.
 
-The deployer reads the **current** production marker and contact JS, pins the deployed digests and checks runtime identity, invocation mode and traffic. It builds canonical-active, delivery and direct. The private services and job must use the same direct digest. Keep the protected retention-source tag and four checksummed infrastructure modules. The job name website-mirror is retained for deployment continuity. Its new entry point only re-renders Firestore content, without downloading editorial content from Git.
+1. The deployer checks both public markers, the current contact script, runtime identities, digests, settings and traffic. It builds `canonical-rendered` for the reader, `delivery` for the form and `direct-v2` for all three private services and the `website-mirror` job. Keep the [four reviewed retention module hashes and image digest](google/website_release/retention-data.json) together. A conflicting `pcbc-retention-source-v2` or legacy `pcbc-retention-source` tag stops its build. Investigate the digest before retrying. Only incoming, live and rollback tags rotate automatically.
+2. Before replacing an enabled writer, the deployer temporarily switches the **current** job to `recover`, pins `RECOVERY_RELEASE_ID` and waits for that exact execution. It restores `PUBLISHER_MODE=rebuild` and removes the pin. The latest approved content stays public as a frozen full release. New approvals and expiry writes pause. An existing verified freeze needs no second recovery.
+3. The deployer stages the six workloads, recording each verified generation. The reader accepts the current and immediately preceding approved form scripts under the same production policy. The job rebuilds the same editorial revision with the new code and conditionally activates it. This clears the freeze. No mail operation is part of a code deployment.
 
-A new reader accepts only the current and immediately preceding approved form scripts under the same production policy. The deployment verifies the old content before executing the job. Only the fully staged release can replace the original pointer, with a Firestore update-time condition. A concurrent Portal publish can invalidate the job. After execution the apex and the production alias must agree on the original editorial revision, new build fingerprint and release ID. No mail operation is part of a code deployment.
+Compare `/assets/release.json` at [the apex](https://pillarcbc.org/assets/release.json) and [the Firebase origin](https://pcbc-web-live-562809889891.web.app/assets/release.json) using fresh, uncached requests. Require identical editorial revisions, `X-PCBC-Release` and `X-PCBC-Build`. Check the expected build and these response headers.
+
+| State | X-PCBC-Direct-Version | X-PCBC-Writer-Version | X-PCBC-Publication-Frozen |
+|---|---|---|---|
+| Paused for deployment | 1 | absent | 1 |
+| Rebuild complete, accepting edits | 1 | 2 | absent |
+| After a data-only publication | 2 | 2 | absent |
 
 ## Recovery
 
 Open **Actions → Release website code** for the main commit. Validation or deployment failure produces a **Website release needs attention** annotation and run summary, even if restoration succeeded. The summary has no credentials and sends no external notification. Review the original failed step first. Check cancelled runs separately. A disabled release gate or an intentional planner skip does not report a deployment failure.
 
-A rejected launch or a confirmed failed or cancelled execution can restore the old images only while the recorded proof, exact execution and staged workloads still match and the desired build is absent. Ambiguous submissions, changed generations or a changed pointer require operator inspection.
+**A healthy public page can coexist with paused publishing.** Check the two markers above before retrying. Compare the editorial revision, private history, latest execution and actual serving digests. A failure after activation can be a failed cleanup or verification. Investigate that step before attempting another release.
 
-Before execution, a staging failure attempts to restore the previous images only if the same active proof and expected settings still hold. If current state is unclear, stop and inspect the exact pending release and traffic. A failure after requesting a rebuild can represent a successful activation followed by a failed check. Verify both markers, history, the active build, all deployment digests and retention status before retrying the latest main workflow.
+Automatic rollback requires an unchanged publication state and verified generations for the entire group, including untouched targets. An interrupted update or missing readback stops rollback. After a rebuild request, only a definitive rejection or confirmed failure or cancellation with the original proof, exact execution state and desired build absent can trigger restoration. Restoring images alone leaves a frozen writer paused.
 
-If the new images are staged but activation did not occur, old pages may still load while private preview, publishing and expiry reject the different build. Hold competing writers. Match the execution to the intended release and compare its result with the active pointer, both public markers and current traffic. Never infer that activation failed from a failed verification step alone. Recover forward with reviewed compatible images and verify all three private services and the rebuild job together. Check localized pages, original media, public form readiness without submitting, and subscriber reconciliation before reopening changes.
+### If a revision fails to start or rollback stops
 
-Do not deploy a publisher or history reader older than [the v2 compatibility release](https://github.com/Pillar-Chinese-Bible-Church/pcbc-website/pull/117) against modern content. The rollback tag can point to an incompatible version. Recover a code regression with a compatible reviewed change. Correct editorial mistakes with a compensating Portal publication. Preserve all receipts, historical images and release pins. A Git revert alone cannot restore editorial data.
+1. Hold new approvals and deployments. In Cloud Run, inspect the [six workloads](google/README.md) in `pcbc-production`, `us-west1`. Compare latest created and latest ready revisions, serving traffic, image digest, configuration and generation. An older revision can still serve 100% while the new one failed startup. Both rollback and the next deployment stop in that state.
+2. Inspect the failed revision's startup logs and the exact `website-mirror` execution. Wait for any running operation to finish. Resolve unknown submissions and any temporary recovery settings using [failure handling](DATA-PUBLISHING.md#failure-handling). Never resubmit an uncertain execution.
+3. After confirming the active release and compatible digests, have the operator repair the failed revision with the reviewed image and matching settings. For an abandoned upgrade, restore the entire matching data-capable group. Preserve the reader's preceding contact script hash and the private workloads' `MIRROR_BUILD` digest. Verify latest created equals latest ready, 100% traffic, the same private image on all four workloads, job mode `rebuild` and no recovery pin.
+4. If still frozen, either rerun the reviewed release for the latest main commit or, to abandon the upgrade, run the restored matching build's normal rebuild once. Verify the expected enabled marker, localized pages, original media, form readiness without submitting, retention and subscriber reconciliation before resuming.
+
+An active data release requires its matching [data-capable reader and publisher](https://github.com/Pillar-Chinese-Bible-Church/pcbc-website/pull/122). A rollback tag can point to an incompatible image. Use the exact current build for recovery before switching builds. Correct editorial mistakes with a compensating Portal publication. Preserve all receipts, historical images and release pins. Never reset the Firestore pointer by hand.
 
 ## Private-service access gate
 
