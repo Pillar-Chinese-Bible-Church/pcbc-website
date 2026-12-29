@@ -6,6 +6,7 @@ import { currentRecords, packContent } from "./content-pages.mjs";
 import { sha } from "./release.mjs";
 import { batch } from "./release-store.mjs";
 import { editorial } from "./workspace.mjs";
+import { prepareHistory } from "./record-history.mjs";
 
 export function usesCollections(pointer) {
   const format = pointer.fields.storageFormat;
@@ -60,8 +61,10 @@ export async function stageCollections({ store, pointer, view, content, media, l
     .filter(path => !isDeepStrictEqual(before.get(path), after.get(path)));
   // Reserve room for lease, release, revision, approval and pointer. Never
   // split one activation into separately observable groups of current rows.
-  assert(changed.length <= 495, "Too many current records for one publication");
-  const current = new Map();
+  const editorialChange = active && view.content.sourceSha !== next.sourceSha;
+  assert(!active || editorialChange || !changed.length, "Rebuild cannot mutate approved content");
+  assert(changed.length * (editorialChange ? 2 : 1) <= 495, "Too many current records for one publication");
+  const current = new Map(), priorStamps = new Map();
   await batch(changed, async path => {
     const doc = await store.doc(path, lease.check);
     const prior = before.get(path);
@@ -69,10 +72,17 @@ export async function stageCollections({ store, pointer, view, content, media, l
     // always be create-only. Any drift or key collision stops publication.
     if (conversion || !doc) assert(!doc && !prior, "Current record collision or missing record");
     else assert(currentFieldsMatch(doc.fields, prior), "Current record differs from approved base");
+    priorStamps.set(path, doc?.fields._publication.mapValue.fields.lastChangedSha.stringValue ?? null);
     const target = after.get(path);
     const fields = target ? stamped(target, next.sourceSha) : removed(next.sourceSha);
     current.set(path, { fields, currentDocument: doc ? { updateTime: doc.updateTime } : { exists: false } });
   }, lease);
+  const history = editorialChange ? prepareHistory(view, next, media, priorStamps) : undefined;
   await batch([...pages], ([hash, fields]) => store.stageContentPage(hash, fields, lease), lease);
-  return { roots, current, maxDocumentBytes };
+  let readRoot;
+  if (store.stageReadIndex) {
+    const { stageReadIndex } = await import("./read-index.mjs");
+    readRoot = await stageReadIndex(store, next, media, lease);
+  }
+  return { roots, current, history, readRoot, maxDocumentBytes: Math.max(maxDocumentBytes, history?.maxBytes ?? 0) };
 }

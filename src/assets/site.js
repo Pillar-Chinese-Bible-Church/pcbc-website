@@ -1,4 +1,8 @@
 (function () {
+  function normalClick(event) {
+    return !event.defaultPrevented && !event.button && !event.ctrlKey && !event.shiftKey && !event.metaKey && !event.altKey;
+  }
+
   var nav = document.getElementById("nav");
   var btn = document.getElementById("menuBtn");
   if (nav && btn) {
@@ -55,6 +59,9 @@
   var controls = document.querySelector("[data-event-controls]");
   var previous = document.querySelector("[data-event-prev]");
   var next = document.querySelector("[data-event-next]");
+  var more = document.querySelector("[data-event-more]");
+  var eventStatus = document.querySelector("[data-event-status]");
+  var loadingEvents, eventObserver, refreshEvents = false;
   function updateCarousel() {
     if (!track || !controls) return;
     var overflow = track.scrollWidth > track.clientWidth + 2;
@@ -69,7 +76,10 @@
   if (track && controls) {
     previous.addEventListener("click", function () { scrollEvents(-1); });
     next.addEventListener("click", function () { scrollEvents(1); });
-    track.addEventListener("scroll", updateCarousel, { passive: true });
+    track.addEventListener("scroll", function () {
+      updateCarousel();
+      if (more && !more.hidden && !more.dataset.failed && next.disabled && !previous.disabled) loadEvents(false);
+    }, { passive: true });
     track.addEventListener("keydown", function (event) {
       if (event.target !== track) return;
       if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
@@ -80,22 +90,182 @@
     window.addEventListener("load", updateCarousel, { once: true });
   }
 
-  // All upcoming cards are present, so later events remain reachable as earlier ones expire.
+  // The same localized links work without JavaScript. Parse the next page
+  // off-document and copy just its server-rendered cards, never the page shell.
+  async function eventBatch(href, signal) {
+    var url = new URL(href, location.href);
+    if (url.origin !== location.origin) throw new Error("Invalid event page");
+    url.searchParams.set("view", "full");
+    var response = await fetch(url, { signal, redirect: "error", cache: "no-store" });
+    if (response.status === 404) return null;
+    if (!response.ok) throw new Error("Events unavailable");
+    var page = document.createElement("template");
+    page.innerHTML = await response.text();
+    var batch = page.content.querySelector("[data-upcoming-events]");
+    if (!batch || !batch.dataset.eventRevision || batch.hasAttribute("data-event-pending") ||
+        batch.dataset.eventFirst !== section.dataset.eventFirst) throw new Error("Invalid event list");
+    return batch;
+  }
+
+  function showPlaceholders(advance) {
+    if (track.querySelector(".event-skeleton")) return;
+    var template = section.querySelector("[data-event-placeholder]");
+    var first;
+    for (var i = 0; i < Number(more.dataset.eventBatchSize); i++) {
+      var card = template.content.firstElementChild.cloneNode(true);
+      track.append(card);
+      if (!first) first = card;
+    }
+    if (advance && first) first.scrollIntoView({ block: "nearest", inline: "start" });
+  }
+  function clearPlaceholders() {
+    track.querySelectorAll(".event-skeleton").forEach(function (card) { card.remove(); });
+  }
+
+  async function loadEvents(advance) {
+    if (loadingEvents || more.hidden) return;
+    if (eventObserver) eventObserver.disconnect();
+    var controller = new AbortController();
+    loadingEvents = controller;
+    var timeout = setTimeout(function () { controller.abort(); }, 10000);
+    var progress = setTimeout(function () { eventStatus.textContent = section.dataset.eventLoading; }, 200);
+    track.setAttribute("aria-busy", "true");
+    track.hidden = false;
+    more.setAttribute("aria-disabled", "true");
+    var initial = section.hasAttribute("data-event-pending");
+    try {
+      showPlaceholders(advance);
+      var replace = initial || refreshEvents;
+      var href = refreshEvents ? section.dataset.eventFirst : more.getAttribute("href");
+      var batch = await eventBatch(href, controller.signal);
+      if ((!batch && href !== section.dataset.eventFirst) ||
+          (batch && !replace && (refreshEvents || batch.dataset.eventRevision !== section.dataset.eventRevision))) {
+        // Expiry and edits can shift page boundaries. Never combine two lists.
+        replace = true;
+        batch = await eventBatch(section.dataset.eventFirst, controller.signal);
+      }
+      if (!batch || loadingEvents !== controller) throw new Error("Missing event page");
+      var cards = batch.querySelectorAll("#event-track > .event-card[data-event-end]");
+      var following = batch.querySelector("[data-event-more]");
+      // A cached response or a clock skew must not create a refill loop.
+      if ((!cards.length && (following || !replace)) ||
+          Array.from(cards).some(card => !(Date.parse(card.dataset.eventEnd) > Date.now()))) {
+        throw new Error("Expired event page");
+      }
+      if (replace) track.replaceChildren();
+      else clearPlaceholders();
+      track.append(...cards);
+      section.dataset.eventRevision = batch.dataset.eventRevision;
+      section.removeAttribute("data-event-pending");
+      document.querySelectorAll("[data-events-nav]").forEach(function (link) {
+        link.dataset.lastEventEnd = batch.dataset.eventLastEnd;
+        link.hidden = !cards.length;
+      });
+      if (following) {
+        more.href = following.getAttribute("href");
+        more.dataset.eventBatchSize = following.dataset.eventBatchSize;
+      }
+      more.textContent = section.dataset.eventMoreLabel;
+      delete more.dataset.failed;
+      refreshEvents = false;
+      var count = track.childElementCount;
+      eventStatus.textContent = !count ? section.dataset.eventEmpty :
+        replace && !initial ? section.dataset.eventRefreshed : section.dataset.eventCount.replace("{count}", count);
+      if (advance && cards.length) {
+        if (!following && document.activeElement === more) cards[0].querySelector("h3 a").focus({ preventScroll: true });
+        cards[0].scrollIntoView({ block: "nearest", inline: "start" });
+      }
+      more.hidden = !following;
+    } catch {
+      if (loadingEvents !== controller) return;
+      clearPlaceholders();
+      eventStatus.textContent = section.dataset.eventError;
+      more.textContent = section.dataset.eventRetry;
+      more.dataset.failed = "true";
+    } finally {
+      clearTimeout(timeout);
+      clearTimeout(progress);
+      if (loadingEvents === controller) {
+        loadingEvents = null;
+        more.removeAttribute("aria-disabled");
+        track.removeAttribute("aria-busy");
+        updateEvents();
+      }
+    }
+  }
+
   function updateEvents() {
-    var now = Date.now();
+    var now = Date.now(), expired = false;
     document.querySelectorAll("[data-event-end]").forEach(function (item) {
-      item.hidden = Date.parse(item.dataset.eventEnd) <= now;
+      var ended = Date.parse(item.dataset.eventEnd) <= now;
+      if (ended && !item.hidden) expired = true;
+      item.hidden = ended;
     });
     document.querySelectorAll("[data-ended-notice]").forEach(function (notice) {
       notice.hidden = Date.parse(notice.dataset.endedNotice) > now;
     });
-    if (section) section.hidden = !section.querySelector(".event-card:not([hidden])");
     document.querySelectorAll("[data-events-nav]").forEach(function (link) {
-      link.hidden = Date.parse(link.dataset.lastEventEnd) <= now;
+      link.hidden = !link.dataset.lastEventEnd || Date.parse(link.dataset.lastEventEnd) <= now;
+      if (section && section.hasAttribute("data-event-pending")) link.hidden = false;
     });
+    if (section && track) {
+      var empty = !track.querySelector(".event-card:not([hidden])");
+      var hasMore = more && !more.hidden;
+      section.hidden = empty && !hasMore && !section.hasAttribute("data-event-listing");
+      track.hidden = empty && !loadingEvents;
+      if (eventStatus && empty && !hasMore) eventStatus.textContent = section.dataset.eventEmpty;
+      else if (eventStatus && expired && !hasMore) eventStatus.textContent = "";
+      if (expired && hasMore) {
+        refreshEvents = true;
+        loadEvents(false);
+      }
+    }
     updateCarousel();
   }
-  if (document.querySelector("[data-event-end], [data-ended-notice], [data-events-nav]")) {
+  if (more) {
+    more.addEventListener("click", function (event) {
+      if (!normalClick(event)) return;
+      event.preventDefault();
+      loadEvents(true);
+    });
+    // A page saved for Back/Forward keeps its skeletons. Ignore the
+    // cancelled request and resume that batch when the page is restored.
+    var resumeEvents = false;
+    window.addEventListener("pagehide", function () {
+      if (!loadingEvents) return;
+      resumeEvents = true;
+      loadingEvents.abort();
+      loadingEvents = null;
+    });
+    window.addEventListener("pageshow", function (event) {
+      if (!event.persisted || !resumeEvents) return;
+      resumeEvents = false;
+      loadEvents(false);
+    });
+    if (section.hasAttribute("data-event-pending")) {
+      // A direct listing or an explicit jump should not wait for a scroll.
+      if (section.hasAttribute("data-event-listing") || location.hash === "#events" ||
+          !("IntersectionObserver" in window)) loadEvents(false);
+      else {
+        function startEvents() {
+          if (section.hasAttribute("data-event-pending") && !more.dataset.failed) loadEvents(false);
+        }
+        requestAnimationFrame(function () {
+          requestAnimationFrame(function () {
+            if (loadingEvents || !section.hasAttribute("data-event-pending") || more.dataset.failed) return;
+            eventObserver = new IntersectionObserver(function (entries) {
+              if (entries.some(entry => entry.isIntersecting)) startEvents();
+            }, { rootMargin: "60px 0px" });
+            eventObserver.observe(section);
+          });
+        });
+        window.addEventListener("hashchange", function () {
+          if (location.hash === "#events") startEvents();
+        });
+      }
+    }
+  }
+  if (more || document.querySelector("[data-event-end], [data-ended-notice], [data-events-nav]")) {
     updateEvents();
     window.setInterval(updateEvents, 60000);
     document.addEventListener("visibilitychange", function () { if (!document.hidden) updateEvents(); });

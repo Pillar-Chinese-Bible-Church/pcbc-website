@@ -1,30 +1,72 @@
-const search = document.querySelector("[data-sermon-search]");
-if (search) initializeSearch(search);
+const pendingArchive = document.querySelector("main [data-archive-pending]");
+if (pendingArchive) loadArchive(pendingArchive);
+else {
+  const search = document.querySelector("[data-sermon-search]");
+  if (search) initializeSearch(search);
+}
 
-async function initializeSearch(search) {
+// Keep the page frame, title and navigation live. Both archive types use
+// the same approved server-rendered markup as their full-page fallback.
+function loadArchive(placeholder) {
+  const main = placeholder.closest("main");
+  const heading = main.querySelector(".page-heading");
+  const retry = main.querySelector("[data-archive-retry]");
+  const error = main.querySelector("[data-archive-error]");
+  let active;
+  async function populate() {
+    if (active || !placeholder.isConnected) return;
+    const request = new AbortController();
+    active = request;
+    const timeout = setTimeout(() => request.abort(), 12000);
+    error.hidden = true;
+    retry.hidden = true;
+    try {
+      const url = new URL(location.pathname, location.origin);
+      url.searchParams.set("view", "full");
+      const response = await fetch(url, { signal: request.signal, redirect: "error", cache: "no-store" });
+      if (!response.ok) throw new Error("Archive unavailable");
+      const template = document.createElement("template");
+      template.innerHTML = await response.text();
+      if (active !== request) return;
+      const populated = template.content.querySelector("main#main");
+      const title = populated?.querySelector(".page-heading");
+      if (!title || populated.className !== main.className || populated.querySelector("[data-archive-pending]") ||
+          title.textContent.trim() !== heading.textContent.trim()) throw new Error("Unexpected archive");
+      const restoreFocus = main.contains(document.activeElement) && !heading.contains(document.activeElement);
+      title.remove();
+      main.replaceChildren(heading, ...populated.children);
+      const search = main.querySelector("[data-sermon-search]");
+      if (search) initializeSearch(search);
+      if (restoreFocus) {
+        heading.tabIndex = -1;
+        heading.focus({ preventScroll: true });
+      }
+      const anchor = document.getElementById(location.hash.slice(1));
+      if (anchor && main.contains(anchor) && !window.scrollY) anchor.scrollIntoView();
+    } catch {
+      if (active !== request) return;
+      error.hidden = false;
+      retry.hidden = false;
+    } finally {
+      clearTimeout(timeout);
+      if (active === request) active = null;
+    }
+  }
+  retry.addEventListener("click", populate);
+  window.addEventListener("pagehide", () => {
+    active?.abort();
+    active = null;
+  });
+  window.addEventListener("pageshow", event => { if (event.persisted) populate(); });
+  populate();
+}
+
+function initializeSearch(search) {
   const base = search.dataset.sermonSearch;
   let entries;
-  try {
-    const response = await fetch(`${base}search.json`);
-    if (!response.ok) return;
-    entries = await response.json();
-    if (!Array.isArray(entries) || !entries.length) return;
-  } catch {
-    // The static pages remain available if the index cannot be loaded.
-    return;
-  }
-
   const locale = document.documentElement.lang;
   const normalize = value => value.normalize("NFKC").trim().replace(/\s+/g, " ").toLocaleLowerCase(locale);
   const dateFormat = new Intl.DateTimeFormat(locale, { dateStyle: "long", timeZone: "UTC" });
-  const speakers = new Map();
-  for (const entry of entries) {
-    entry.speakerKey = normalize(entry.speaker);
-    entry.topic = entry.series ?? entry.scripture ?? "";
-    entry.keywords = normalize(`${entry.title} ${entry.speaker} ${entry.topic}`);
-    if (!speakers.has(entry.speakerKey)) speakers.set(entry.speakerKey, entry.speaker.trim());
-  }
-
   const form = search.querySelector("form");
   const query = form.querySelector('input[name="query"]');
   const speaker = form.querySelector('select[name="speaker"]');
@@ -37,11 +79,53 @@ async function initializeSearch(search) {
   const pageSize = 6;
   let matches = [];
 
-  for (const [key, label] of [...speakers].sort((a, b) => a[1].localeCompare(b[1], locale))) {
-    const option = document.createElement("option");
-    option.value = key;
-    option.textContent = label;
-    speaker.append(option);
+  const retry = search.querySelector("[data-search-retry]");
+  let pending;
+  async function loadIndex() {
+    if (entries || pending) return;
+    const controller = new AbortController();
+    pending = controller;
+    const timeout = setTimeout(() => controller.abort(), 10000);
+    const progress = setTimeout(() => {
+      if (controller === pending) status.textContent = status.dataset.loading;
+    }, 200);
+    results.setAttribute("aria-busy", "true");
+    retry.hidden = true;
+    status.textContent = "";
+    try {
+      const response = await fetch(`${base}search.json`, { signal: controller.signal });
+      if (!response.ok) throw new Error("Search unavailable");
+      const rows = await response.json();
+      if (controller !== pending) return;
+      if (!Array.isArray(rows)) throw new Error("Invalid search index");
+      const speakers = new Map();
+      for (const entry of rows) {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(entry.date) || !Number.isFinite(Date.parse(entry.date)) ||
+            (entry.id != null && !/^[a-z0-9_-]+$/.test(entry.id))) throw new Error("Invalid search result");
+        entry.speakerKey = normalize(entry.speaker);
+        entry.topic = entry.series ?? entry.scripture ?? "";
+        entry.keywords = normalize(`${entry.title} ${entry.speaker} ${entry.topic}`);
+        if (!speakers.has(entry.speakerKey)) speakers.set(entry.speakerKey, entry.speaker.trim());
+      }
+      for (const [key, label] of [...speakers].sort((a, b) => a[1].localeCompare(b[1], locale))) {
+        speaker.add(new Option(label, key));
+      }
+      entries = rows;
+      // The visitor may have edited the query several times during the request.
+      updateResults();
+    } catch {
+      if (controller !== pending) return;
+      status.textContent = status.dataset.error;
+      retry.hidden = false;
+      browse.hidden = false;
+    } finally {
+      clearTimeout(progress);
+      clearTimeout(timeout);
+      if (controller === pending) {
+        pending = null;
+        results.removeAttribute("aria-busy");
+      }
+    }
   }
 
   function renderLesson(row, entry, url) {
@@ -99,8 +183,12 @@ async function initializeSearch(search) {
     const keywords = normalize(query.value);
     const selected = speaker.value;
     const active = !!(keywords || selected);
-    browse.hidden = active;
     clear.hidden = !active;
+    if (!entries) {
+      if (active && retry.hidden) loadIndex();
+      return;
+    }
+    browse.hidden = active;
     results.replaceChildren();
     if (!active) {
       more.hidden = true;
@@ -115,12 +203,35 @@ async function initializeSearch(search) {
 
   query.addEventListener("input", updateResults);
   speaker.addEventListener("change", updateResults);
-  form.addEventListener("submit", event => event.preventDefault());
+  form.addEventListener("focusin", event => {
+    if ((event.target === query || event.target === speaker) && retry.hidden) loadIndex();
+  });
+  speaker.addEventListener("pointerdown", () => { if (retry.hidden) loadIndex(); });
+  form.addEventListener("submit", event => {
+    event.preventDefault();
+    loadIndex();
+  });
+  retry.addEventListener("click", () => {
+    query.focus({ preventScroll: true });
+    loadIndex();
+  });
+  function cancelSearch() {
+    if (!pending) return;
+    pending.abort();
+    pending = null;
+    status.textContent = "";
+    results.removeAttribute("aria-busy");
+  }
+  window.addEventListener("pagehide", cancelSearch);
+  window.addEventListener("pageshow", event => { if (event.persisted) updateResults(); });
   form.addEventListener("reset", event => {
     event.preventDefault();
     query.value = "";
     speaker.value = "";
     query.focus();
+    cancelSearch();
+    retry.hidden = true;
+    status.textContent = "";
     updateResults();
   });
   more.addEventListener("click", () => {

@@ -16,6 +16,7 @@
 .school .sermon-search-field { max-width: 100%; }
 .school .sermon-search-field:first-child { max-width: 32rem; }
 .school .sermon-search-field:nth-child(2) { width: 11.75rem; }
+.school .sermon-search-field:nth-child(2) .archive-placeholder { width: 100%; }
 .school .sermon-row .sermon-actions { margin-top: 12px; }
 .school .sermon-row a:hover, .school .sermon-text-link:hover { text-decoration-thickness: 2px; text-decoration-line: underline; }
 .lesson-art {

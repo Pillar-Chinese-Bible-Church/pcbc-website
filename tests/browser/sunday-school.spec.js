@@ -152,3 +152,31 @@ test("Sunday Worship still searches sermon scripture and links to dated bulletin
   await expect(page).toHaveURL(origin + bulletin);
   await expect(page.locator(".bulletin-page")).toContainText(scripture);
 });
+
+test("search waits for intent, keeps pages available on failure and retries the latest query", async ({ page }) => {
+  let attempts = 0;
+  const failure = Promise.withResolvers();
+  await page.route("**/search.json", async route => {
+    if (++attempts > 1) return route.fallback();
+    await failure.promise;
+    await route.fulfill({ status: 503, body: "" });
+  });
+  await page.goto(origin + "/en/sunday-school/");
+  const query = page.getByRole("searchbox");
+  await expect(query).toBeVisible();
+  expect(attempts).toBe(0);
+  await query.fill("hope");
+  await query.fill("PSALMS");
+  await expect(page.locator("[data-search-results]")).toHaveAttribute("aria-busy", "true");
+  await expect(page.locator("[data-search-status]")).toContainText("Preparing");
+  expect(attempts).toBe(1);
+  failure.resolve();
+  const retry = page.getByRole("button", { name: "Retry" });
+  await expect(retry).toBeVisible();
+  await expect(page.locator("[data-sermon-browse]")).toBeVisible();
+  await expect(query).toHaveValue("PSALMS");
+  await retry.click();
+  await expect(page.locator("[data-result-title]")).toHaveCount(3);
+  await expect(query).toBeFocused();
+  expect(attempts).toBe(2);
+});

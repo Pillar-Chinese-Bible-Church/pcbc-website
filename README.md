@@ -70,6 +70,12 @@ npm run dev
 
 Open [the local site](http://localhost:8080/). Use `npm run dev:school` for lesson examples and `npm run dev:sermons` for [weekly sermon scenarios](http://localhost:8088/_preview/sermons/bulletin/home/). Check small screens, all three languages, media, internal links and loading or error states. Private editorial previews are available in the Portal.
 
+## Browsing published records
+
+Sermons and Sunday School use ordinary links and six past items per archive page. The featured item is separate. Search loads its index on first use. Visitors can continue browsing and retry if search is unavailable. The shared bulletin shortcut still resolves to a dated page on the server. The archive page shows its heading and navigation immediately. Placeholders match the featured record and rows until their content arrives. A failed request leaves a retry button and a full-page link.
+
+With direct reads, the homepage renders without waiting for any event records. As Events approaches the viewport, or when a visitor jumps there, the browser loads up to three cards. **More events** opens the next server-rendered page without JavaScript. With JavaScript, the carousel loads the next batch in place. If the schedule changed, it reloads the first batch. Slow initial requests leave a link to the event listing and the rest of the homepage available.
+
 ## Engineering checks and content contracts
 
 - [AI development skill](.agents/skills/website-development/SKILL.md) and [repository instructions](AGENTS.md)

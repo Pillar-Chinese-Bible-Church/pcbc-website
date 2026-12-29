@@ -21,6 +21,38 @@ in the Dashboard database. The daily job verifies current records against the
 published version, then expires events after seven complete days. Sermons
 and lessons have no scheduled expiry.
 
+## Direct public reads
+
+On a compatible build, `website/active.readRoot` selects immutable
+`websiteReadIndexes` documents. The public marker reports
+`X-PCBC-Read-Mode: collections` when the collection reader is active.
+Each new release loads compact routing metadata, media hashes and ordered
+record checksums. The reader checks the complete inventory against the
+editorial revision and resolves numbered archive pages in memory. A cache
+miss loads only the requested native documents, validates their digests,
+then checks that the active generation and time window still match.
+No browser receives Firestore credentials.
+
+The initial homepage and archive HTML use only routing metadata. The homepage
+loads its first three event records after paint when the section approaches
+the viewport or a visitor jumps to it. Event listings load their own batch
+immediately. The archive heading, dates and placeholders render before the
+browser asks for the featured record and up to six past records.
+
+The browser requests the same localized archive or event listing with
+`?view=full`, then inserts only the populated sections. The shell and full
+HTML have separate cache keys, including for concurrent weekly requests.
+Without JavaScript, archive pages redirect to full HTML and the events
+section provides an ordinary link. Search projections load on demand. The weekly bulletin shortcut uses
+the approved date list and the dated page reads one sermon. Old pointers
+without the new index continue to use the approved snapshot reader.
+
+Keep the [90-day history checks](RECORD-HISTORY.md) in report-only mode
+during the comparison window. Publishing, preview, recovery and private
+subscriber reads still validate complete approved snapshots. Preserve the
+index, change bodies, content pages and original media. A missing or corrupt
+indexed record must never trigger an automatic downgrade to earlier content.
+
 ## Exact versions and capacity
 
 Resolve `website/active` to `websiteReleases/{releaseId}`. For storage format 3,
@@ -31,14 +63,21 @@ order, inventory and editorial revision. History resolves the original release
 through `websiteRevisions/{sourceSha}`. Code rebuilds can reuse that revision.
 Original media remains in protected storage. Existing inline releases and
 receipts stay readable. Protect all pages from deletion, including during
-cleanup and recovery. Never rebuild history by querying today's collections.
+cleanup and recovery. Never rebuild history by querying today's collections
+alone. The [record history comparison](RECORD-HISTORY.md) stores the prior
+version of each changed record in the same commit as the approved change.
+These before-images can independently reconstruct recent states from a
+verified head while format 3 remains available for recovery.
 
 Each native record and immutable page must fit below 900,000 bytes. Capacity
 warnings at 70% and 85% use the largest document on format 3. The aggregate
 byte count remains a separate diagnostic. Monitor cold reads, history response
 size, the 4 MiB asset index, full rebuild time and memory as the archive grows.
-Publication still reconstructs the complete approved archive. Expiry and seeding
-fail closed above 495 changed rows or the atomic commit budget. Investigate
+Publication still reconstructs the complete approved archive. A seed can
+create up to 495 current records. During dual writes, each changed row
+needs a second write for its previous state, so expiry accepts at most 247
+changes. Both operations fail closed if they exceed the atomic commit
+budget. Never split an approved publication. Investigate
 `collectionCheckFailed` against a stable pointer before retrying expiry.
 Use a reviewed conditional repair for drift. Never clear receipts or weaken
 digest checks.

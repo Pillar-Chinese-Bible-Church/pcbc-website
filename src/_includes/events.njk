@@ -1,18 +1,42 @@
-{%- if eventData.upcoming.length %}
-<section class="events wrap" id="events" data-upcoming-events aria-labelledby="events-heading">
+{%- if eventData.upcoming.length or eventData.pending or eventData.listing %}
+{%- macro placeholder(ref) -%}
+    <div class="event-card event-skeleton" aria-hidden="true">
+      <div class="event-card-header">
+        {% if ref.image %}<span class="event-image"></span>{% endif %}
+        <div class="event-date-badge"><span></span><strong></strong></div>
+      </div>
+      <div class="event-content">
+        <h3></h3>
+        <p class="event-meta"></p><p class="event-meta"></p>
+        <p class="event-summary"></p>
+        <span class="event-link"></span>
+      </div>
+    </div>
+{%- endmacro %}
+<section class="events wrap" id="events" data-upcoming-events aria-labelledby="events-heading"
+  {% if eventData.listing %}data-event-listing{% endif %}{% if eventData.pending %} data-event-pending{% endif %}
+  data-event-revision="{{ eventData.revision | escape }}" data-event-first="{{ L.prefix }}/events/?view=full#events"
+  data-event-last-end="{{ eventData.latestEnd | escape }}" data-event-loading="{{ u.loading.events }}"
+  data-event-error="{{ u.events.error }}" data-event-count="{{ u.events.count }}" data-event-empty="{{ u.events.empty }}"
+  data-event-refreshed="{{ u.events.refreshed }}" data-event-more-label="{{ u.events.more }}" data-event-retry="{{ u.loading.retry }}">
   <div class="section-heading">
-    <div><h2 id="events-heading">{{ events.heading | t(c) | escape }}</h2>{% if events.intro | t(c) %}<p>{{ events.intro | t(c) | escape }}</p>{% endif %}</div>
+    <div>
+      {% if eventData.listing %}<h1 id="events-heading">{{ events.heading | t(c) | escape }}</h1>
+      {% else %}<h2 id="events-heading">{{ events.heading | t(c) | escape }}</h2>{% endif %}
+      {% if events.intro | t(c) %}<p>{{ events.intro | t(c) | escape }}</p>{% endif %}
+    </div>
     <div class="event-controls" data-event-controls hidden>
       <button type="button" data-event-prev aria-controls="event-track" aria-label="{{ u.events.previous }}">←</button>
       <button type="button" data-event-next aria-controls="event-track" aria-label="{{ u.events.next }}">→</button>
     </div>
   </div>
-  <div class="event-grid" id="event-track" tabindex="0" role="region" aria-label="{{ events.heading | t(c) }}">
+  <div class="event-grid" id="event-track" {% if not eventData.upcoming.length and not eventData.pending %}hidden{% endif %} tabindex="0" role="region" aria-label="{{ events.heading | t(c) }}">
+    {%- if eventData.pending %}{% for ref in eventData.placeholders %}{{ placeholder(ref) }}{% endfor %}{% endif %}
     {%- for e in eventData.upcoming %}
     <article class="event-card" data-event-end="{{ e.end }}">
       <div class="event-card-header">
       {%- if e.image %}
-      <a class="event-image" href="{{ L.prefix }}/events/{{ e.slug }}/" tabindex="-1" aria-hidden="true"><img src="{{ e.image }}" alt=""{% if e.image_position %} style="object-position: {{ e.image_position.x }}% {{ e.image_position.y }}%"{% endif %} sizes="(max-width: 760px) 100vw, 360px"></a>
+      <a class="event-image" href="{{ L.prefix }}/events/{{ e.slug }}/" tabindex="-1" aria-hidden="true"><img src="{{ e.image }}" alt="" loading="lazy" fetchpriority="low"{% if e.image_position %} style="object-position: {{ e.image_position.x }}% {{ e.image_position.y }}%"{% endif %} sizes="(max-width: 760px) 100vw, 360px"></a>
       {%- endif %}
         <div class="event-date-badge" aria-hidden="true"><span>{{ e.start | eventMonth(c) }}</span><strong>{{ e.start | eventDay(c) }}</strong></div>
       </div>
@@ -27,5 +51,11 @@
     </article>
     {%- endfor %}
   </div>
+  <p class="event-progress" data-event-status role="status">{% if not eventData.upcoming.length and not eventData.pending %}{{ u.events.empty }}{% endif %}</p>
+  {% if eventData.pending or eventData.morePath %}
+  <template data-event-placeholder>{{ placeholder({}) }}</template>
+  {% set batchPath = (eventData.pendingPath or L.prefix + '/events/') if eventData.pending else eventData.morePath %}
+  <a class="event-more" data-event-more data-event-batch-size="{{ (eventData.placeholders.length if eventData.pending else eventData.nextCount) or 3 }}" aria-controls="event-track" href="{{ batchPath | replace('#events', '') | escape }}?view=full#events">{{ u.events.view if eventData.pending else u.events.more }}</a>
+  {% endif %}
 </section>
 {%- endif %}

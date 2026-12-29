@@ -11,6 +11,7 @@ import { readSermons, sermonData, sermonArchiveWeeks, formatSermonDate, previewA
 import { bulletinFiles, verifyBulletinFiles, writeBulletinCovers } from "./lib/bulletin-images.js";
 import { sermonPreviewPages } from "./lib/sermon-previews.js";
 import { locales, timeZone } from "./lib/locales.js";
+import { mobilePhotos } from "./lib/mobile-photos.js";
 import { documentHeaders } from "./lib/security-headers.js";
 import { validateContent } from "./scripts/validate-content.mjs";
 
@@ -86,6 +87,7 @@ export default function (eleventyConfig) {
 
   // Every image is re-encoded to strip metadata and generate responsive variants.
   eleventyConfig.addPlugin(require("@11ty/eleventy-img").eleventyImageTransformPlugin, imageOptions());
+  eleventyConfig.htmlTransformer.addPosthtmlPlugin("html", () => mobilePhotos, { priority: -2 });
 
   eleventyConfig.addPassthroughCopy({ "src/assets": "assets" });
   eleventyConfig.addPassthroughCopy({ "src/_redirects": "_redirects" });

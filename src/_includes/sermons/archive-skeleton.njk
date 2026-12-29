@@ -1,0 +1,69 @@
+{# The routing index knows dates and destinations, but not titles, speakers or recordings. #}
+{% set loading = ui[L.code].loading %}
+{% set featured = archivePage.latest if lessonPage else archivePage.current %}
+{% macro dateLink(ref, row=false) %}
+  <time{% if row and lessonPage %} class="sermon-date"{% endif %} datetime="{{ ref.date }}">
+    <a href="{{ L.prefix }}{{ ref.path if lessonPage else '/sermons/' + ref.date + '/' }}">{{ ref.date | sermonDate(L.code) }}</a>
+  </time>
+{% endmacro %}
+{% macro textLines() %}
+  <div aria-busy="true">
+    <h3 class="archive-line" aria-hidden="true"></h3>
+    <p class="archive-line sermon-meta" aria-hidden="true"></p>
+  </div>
+{% endmacro %}
+{% macro feedback() %}
+  <span role="alert" data-archive-error hidden>{{ loading.error }}</span>
+  <button type="button" class="sermon-search-button" data-archive-retry hidden>{{ loading.retry }}</button>
+  <a class="sermon-text-link" href="?view=full">{{ loading.open }}</a>
+  <span role="status" class="sr-only">{{ loading.lessons if lessonPage else loading.sermons }}</span>
+  {% if featured %}
+  <span class="btn archive-placeholder" aria-hidden="true"><span>{{ s.watch if lessonPage else s.thisBulletin }}</span></span>
+  <span class="sermon-text-link archive-placeholder" aria-hidden="true"><span>{{ s.view if lessonPage else s.watch }}</span></span>
+  {% endif %}
+{% endmacro %}
+{% if featured %}
+<section class="sermon-current" data-archive-pending{% if not lessonPage %} id="current-sunday"{% endif %}>
+  <div class="wrap {{ 'lesson-feature' if lessonPage else 'sermon-columns' }}">
+    {% if not lessonPage %}<h2>{{ s.current }}</h2>{% endif %}
+    <div>
+      {% if lessonPage %}
+      <div class="lesson-kicker"><h2>{{ s.latest }}</h2>{{ dateLink(featured) }}</div>
+      {% else %}
+      <p class="sermon-date">{{ dateLink(featured) }}</p>
+      {% endif %}
+      {{ textLines() }}
+      <div class="sermon-actions archive-feedback">{{ feedback() }}</div>
+    </div>
+    {% if lessonPage %}<div class="sermon-thumbnail archive-placeholder" aria-hidden="true"></div>{% endif %}
+  </div>
+</section>
+{% else %}
+<div class="wrap sermon-not-ready archive-feedback" data-archive-pending>
+  <p>{{ s.notReady }}</p>{{ feedback() }}
+</div>
+{% endif %}
+<section class="wrap sermon-history" id="{{ 'past-lessons' if lessonPage else 'past-sermons' }}">
+  {% if archivePage.items.length %}
+  <h2>{{ s.past }}</h2>
+  <div class="sermon-search-form" aria-hidden="true">
+    <div class="sermon-search-field">{{ s.search.label }}<span class="archive-placeholder"></span></div>
+    <div class="sermon-search-field">{{ s.speaker }}<span class="archive-placeholder"></span></div>
+  </div>
+  {% for ref in archivePage.items %}
+  <article class="sermon-row"{% if lessonPage %} id="lesson-{{ ref.id }}"{% endif %}>
+    <div class="sermon-thumbnail archive-placeholder" aria-hidden="true"></div>
+    <div>
+      {% if lessonPage %}{{ dateLink(ref, true) }}{% else %}<p class="sermon-date">{{ dateLink(ref) }}</p>{% endif %}
+      {{ textLines() }}
+      <div class="sermon-actions archive-line" aria-hidden="true"></div>
+    </div>
+  </article>
+  {% endfor %}
+  {% if archivePage.totalPages > 1 %}{% include "sermons/archive-pagination.njk" %}{% endif %}
+  {% elif lessonPage %}
+  <h2>{{ s.past }}</h2><p class="sermon-status">{{ s.noPast }}</p>
+  {% else %}
+  <div class="sermon-empty sermon-history-empty"><h2>{{ s.noPastTitle }}</h2><p>{{ s.noPastText }}</p></div>
+  {% endif %}
+</section>

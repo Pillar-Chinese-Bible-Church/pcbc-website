@@ -5,6 +5,9 @@ import { stageCollections } from "../../google/collection-writes.mjs";
 import { currentRecords, packContent } from "../../google/content-pages.mjs";
 import { indexedCandidate } from "../../google/direct-content.mjs";
 import { historical, indexRevision, readPublished } from "../../google/direct-read.mjs";
+import { digest, canonical } from "../../google/release.mjs";
+import { inspectRecordHistory } from "../../google/inspect-record-history.mjs";
+import { reconstructHistory, retentionReport } from "../../google/record-history.mjs";
 import { googleStore } from "../../google/release-store.mjs";
 import { fake, init, simple, approvalId, uuid2 } from "../fixtures/direct.js";
 import { fixture } from "../rendering-pilot/fixture.mjs";
@@ -36,9 +39,9 @@ async function seed({ store, manifest }) {
 async function update({ store }, sourceSha, change, approval = null) {
   const pointer = await store.active();
   const view = await readPublished(store, pointer, pointer.fields.directVersion.integerValue);
-  const content = structuredClone(view.content), media = view.media;
+  const content = structuredClone(view.content), media = { ...view.media };
   content.sourceSha = sourceSha;
-  change(content);
+  change(content, media);
   const contentRevision = indexRevision(content, media);
   const fields = dataFields({ sourceSha, contentRevision, rendererDigest: build, websiteBuild: build,
     staticReleaseId: converted, assetDigest: "e".repeat(64), calendarAt: "2026-12-28T00:00:00.000Z" });
@@ -61,6 +64,12 @@ test("interrupted seed stages only immutable pages and rejects collisions before
   assert(!f.docs.has("website/collectionMigration"));
   assert(!f.docs.has(event) && !f.docs.has("websiteReleases/" + converted));
   const page = [...f.docs.keys()].find(key => key.startsWith("websiteContentPages/"));
+  const index = [...f.docs.keys()].find(key => key.startsWith("websiteReadIndexes/"));
+  const stagedIndex = f.docs.get(index);
+  f.set(index, { payload: { stringValue: "index collision" } });
+  await assert.rejects(seed(f), /page verification/);
+  assert.equal(f.docs.get(index).fields.payload.stringValue, "index collision");
+  f.docs.set(index, stagedIndex);
   const original = f.docs.get(page);
   f.set(page, { payload: { stringValue: "corrupt" } });
   await assert.rejects(seed(f), /page verification/);
@@ -75,6 +84,9 @@ test("interrupted seed stages only immutable pages and rejects collisions before
   assert.equal(f.docs.get("website/collectionMigration").fields.activatedRelease.stringValue, converted);
   assert.deepEqual(f.docs.get(page), original);
   const snapshot = f.docs.get("websiteReleases/" + converted).fields;
+  assert.equal(snapshot.readRoot.stringValue, (await f.store.active()).fields.readRoot.stringValue);
+  assert(f.docs.has("websiteReadIndexes/" + snapshot.readRoot.stringValue));
+  assert(![...f.docs.keys()].some(k => k.startsWith("websiteContentHistory/")));
   assert(!snapshot.contentJson && snapshot.storageFormat.integerValue === "3");
   assert.deepEqual(JSON.parse(snapshot.contentRoots.stringValue), packContent(f.data.content, {}).roots);
   for (const path of currentRecords(f.data.content).keys()) {
@@ -106,12 +118,27 @@ test("row drift or a concurrent row write cannot advance an approval or its revi
   assert.deepEqual(await f.store.active(), base);
   assert(!f.docs.has("websiteApprovals/" + approvalId));
   assert(!f.docs.has("websiteRevisions/" + source));
+  const body = "websiteContentHistory/" + digest(canonical(["pcbc-record-v1", source, event]));
+  assert(!f.docs.has(body));
   f.flags.onCommit = undefined;
+  f.set(body, { payload: { stringValue: "occupied" } });
+  assert.equal(await update(f, source, edit, approvalId), false);
+  assert.deepEqual(await f.store.active(), base);
+  assert(!f.docs.has("websiteRevisions/" + source));
+  assert.equal(f.docs.get(body).fields.payload.stringValue, "occupied");
+  f.docs.delete(body);
   assert(await update(f, source, edit, approvalId));
   const receipt = JSON.parse(f.docs.get("websiteApprovals/" + approvalId).fields.record.stringValue);
   assert.equal(receipt.result.sourceSha, source);
+  const current = await f.store.active();
+  assert.deepEqual(current.fields.readRoot, f.docs.get("websiteReleases/" + receipt.result.releaseId).fields.readRoot);
+  assert.notDeepEqual(current.fields.readRoot, base.fields.readRoot);
+  const head = await readPublished(f.store, current, "2");
+  assert.deepEqual(await reconstructHistory(f.store, head, initial), { content: f.data.content, media: {} });
+  assert.equal(head.summary.history, undefined);
+  assert.equal(f.docs.get(body).fields.payload.stringValue, canonical(f.data.content.events.items[0]));
   assert(!receipt.result.storageFormat);
-  assert.deepEqual(f.commits.at(-1).sort(), ["website/publisherLease", "website/active", event,
+  assert.deepEqual(f.commits.at(-1).sort(), ["website/publisherLease", "website/active", event, body,
     "websiteReleases/" + receipt.result.releaseId, "websiteRevisions/" + source,
     "websiteApprovals/" + approvalId].sort());
   const revision = JSON.parse(f.docs.get("websiteRevisions/" + source).fields.record.stringValue);
@@ -134,6 +161,12 @@ test("expiry removes current content, retains history and permits a reviewed key
     content.events.items.push(f.data.content.events.items[0]);
   }, approvalId));
   assert.equal(f.docs.get(event).fields._publication.mapValue.fields.state.stringValue, "active");
+  const head = await readPublished(f.store, await f.store.active(), "2");
+  const audit = JSON.parse(f.docs.get("websiteRevisions/" + head.content.sourceSha).fields.history.stringValue);
+  assert.equal(audit.rows[0].priorStamp, source);
+  assert.equal(audit.rows[0].before, null);
+  assert.deepEqual(await reconstructHistory(f.store, head, initial), { content: f.data.content, media: {} });
+  assert.equal((await reconstructHistory(f.store, head, source)).content.events.items.length, 0);
   assert.equal((await historical(f.store, source)).content.events.items.length, 0);
   assert.deepEqual((await historical(f.store, initial)).content, f.data.content);
 });
@@ -179,4 +212,111 @@ test("the current-record inventory follows page tokens only for the three publis
   await assert.rejects(store.listCurrent("websiteApprovals"));
   assert.equal((await store.listCurrent("sermons")).length, 2);
   assert.deepEqual(calls, [null, "page+2="]);
+});
+
+test("history keeps the prior 90 days and any older chain required by a pending decision", async () => {
+  const f = setup();
+  await seed(f);
+  const first = "1".repeat(40), second = "2".repeat(40), third = "3".repeat(40);
+  const day = 86400000;
+  const prior = structuredClone(f.data.content);
+  const rev = source => f.docs.get("websiteRevisions/" + source);
+  for (const source of [first, second, third]) {
+    assert(await update(f, source, content => {
+      if (source === first) content.lessons.items.splice(1, 1);
+      else content.sermons.items[1].title.en = source;
+    }));
+    rev(source).createTime = rev(source).updateTime;
+    f.flags.wall += 45 * day;
+  }
+  const head = await readPublished(f.store, await f.store.active(), "2");
+  assert.deepEqual((await reconstructHistory(f.store, head, initial)).content, prior);
+  assert.deepEqual((await reconstructHistory(f.store, head, second)).content, (await historical(f.store, second)).content);
+  const cutoff = Date.parse(rev(second).createTime) + 90 * day;
+  const at = (now, protectedRevisions) => retentionReport(f.store, head, { now, protectedRevisions });
+  const boundary = await at(cutoff, []);
+  assert.equal(boundary.baseline, initial);
+  assert.equal(boundary.oldestRetained, first);
+  assert.equal(boundary.candidates, 1);
+  assert.equal((await at(cutoff + 1, [])).candidateBodies, 2);
+  assert.equal((await at(cutoff + 1, [first])).candidateBodies, 1);
+  assert.equal((await at(cutoff + 1, [initial])).heldPastWindow, 2);
+  assert.equal((await at(cutoff + 1)).candidateBodies, 0);
+  await assert.rejects(at(cutoff, ["e".repeat(40)]), /Hold outside/);
+  const audit = JSON.parse(rev(second).fields.history.stringValue);
+  const key = "websiteContentHistory/" + audit.rows[0].keyHash;
+  const original = f.docs.get(key);
+  f.docs.delete(key);
+  await assert.rejects(at(cutoff, []), /Missing record history/);
+  f.set(key, { payload: { stringValue: "null" } });
+  await assert.rejects(reconstructHistory(f.store, head, initial));
+  f.docs.set(key, original);
+  audit.rows[0].index = 0;
+  rev(second).fields.history.stringValue = canonical(audit);
+  await assert.rejects(reconstructHistory(f.store, head, initial));
+});
+
+test("a deterministic full reactivation binds the index without mutating an older release", async () => {
+  const f = setup();
+  await seed(f);
+  const path = "websiteReleases/" + converted;
+  const prior = f.docs.get(path).fields;
+  const root = prior.readRoot.stringValue;
+  delete prior.readRoot;
+  delete f.docs.get("website/active").fields.readRoot;
+  const pointer = await f.store.active(), view = await readPublished(f.store, pointer);
+  await f.store.exclusive(converted, async lease => {
+    const collections = await stageCollections({ store: f.store, pointer, view, content: view.content,
+      media: view.media, lease });
+    await f.store.activate(pointer, { ...f.manifest, releaseId: converted }, undefined,
+      { build, create: [], lease, transition: "freeze", collections });
+  });
+  assert.equal((await f.store.active()).fields.readRoot.stringValue, root);
+  assert.deepEqual(f.docs.get(path).fields, prior);
+  assert.equal(f.docs.get(path).fields.readRoot, undefined);
+  assert(!f.commits.at(-1).some(k => k.startsWith("websiteContentHistory/")));
+});
+
+test("history reverses media and multi-event expiry in order, report never mutates data", async () => {
+  const f = setup();
+  await seed(f);
+  const first = "1".repeat(40), source = "2".repeat(40);
+  assert(await update(f, first, (content, media) => {
+    const original = content.events.items[0];
+    for (const slug of ["first", "second"]) {
+      const name = "event-" + slug + ".jpg";
+      media[name] = digest(slug);
+      content.events.items.push({ ...original, slug, image: "/images/" + name });
+    }
+  }, approvalId));
+  const before = await historical(f.store, first);
+  assert(await update(f, source, (content, media) => {
+    content.events.items = [content.events.items[1]];
+    delete media["event-second.jpg"];
+  }));
+  const pointer = await f.store.active(), head = await readPublished(f.store, pointer, "2");
+  assert.deepEqual(await reconstructHistory(f.store, head, first), { content: before.content, media: before.media });
+  assert.deepEqual(await reconstructHistory(f.store, head, initial), { content: f.data.content, media: {} });
+  for (const hash of [source, first]) {
+    const doc = f.docs.get("websiteRevisions/" + hash);
+    doc.createTime = doc.updateTime;
+  }
+  const reader = { doc: f.store.doc, active: f.store.active, listCurrent: collection =>
+    [...f.docs].filter(([key]) => key.startsWith(collection + "/")).map(([, value]) => value) };
+  const now = f.flags.wall + 100 * 86400000;
+  const holds = { subscriber: source, pending: [], recovery: [], jobs: [],
+    releaseId: head.summary.releaseId, updateTime: pointer.updateTime };
+  const snapshot = structuredClone(f.docs);
+  assert.equal((await inspectRecordHistory(reader, now)).candidateBodies, 0);
+  const report = await inspectRecordHistory(reader, now, holds);
+  assert.equal(report.candidates, 1);
+  assert.equal(report.candidateBodies, 2);
+  assert.equal(report.oldestRetained, first); // rollbackId
+  await assert.rejects(inspectRecordHistory(reader, now, { ...holds, updateTime: "stale" }));
+  assert.equal((await inspectRecordHistory(reader, now, { ...holds, pending: [initial] })).candidateBodies, 0);
+  assert.deepEqual(f.docs, snapshot);
+  const audit = JSON.parse(f.docs.get("websiteRevisions/" + source).fields.history.stringValue);
+  audit.assets[0][1] = "1".repeat(64);
+  f.docs.get("websiteRevisions/" + source).fields.history.stringValue = canonical(audit);
+  await assert.rejects(reconstructHistory(f.store, head, first));
 });

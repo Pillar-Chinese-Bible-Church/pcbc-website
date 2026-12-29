@@ -3,13 +3,14 @@
 {%- set u = ui[c] -%}
 <main id="main">
   <section class="hero">
-    <img class="hero-img" src="{{ h.hero.image }}" alt="{{ h.hero.image_alt | t(c) }}" loading="eager" fetchpriority="high">
+    <img class="hero-img" src="{{ h.hero.image }}" alt="{{ h.hero.image_alt | t(c) }}" loading="eager" fetchpriority="high"
+      eleventy:widths="480,640,960,1280,1600" eleventy:pictureattr:data-mobile-photo="true">
     <div class="wrap">
       <h1>{{ h.hero.title | tt(c) | safe }}</h1>
       <p>{{ h.hero.subtitle | t(c) }}</p>
       <div class="hero-actions">
         <a class="btn" href="#sunday">{{ h.hero.button | t(c) }}</a>
-        {% if eventData.upcoming.length %}<a class="btn outline" href="#events" data-events-nav data-last-event-end="{{ eventData.latestEnd }}">{{ u.nav.events }}</a>{% endif %}
+        {% if eventData.upcoming.length or eventData.pending %}<a class="btn outline" href="#events" data-events-nav data-last-event-end="{{ eventData.latestEnd }}">{{ u.nav.events }}</a>{% endif %}
         <a class="btn outline" href="{{ L.prefix }}/about/">{{ h.hero.about_button | t(c) }}</a>
       </div>
     </div>
@@ -38,7 +39,8 @@
             {% if site.links.youtube %}<a class="btn outline-dark" href="{{ site.links.youtube }}" target="_blank" rel="noopener">{{ h.sunday.youtube_label | t(c) }}</a>{% endif %}
           </div>
         </div>
-        <div class="sunday-photo"><img src="{{ h.sunday.image }}" alt="{{ h.sunday.image_alt | t(c) }}" sizes="(max-width: 820px) calc(100vw - 40px), (max-width: 1100px) 58vw, 620px"></div>
+        <div class="sunday-photo"><img src="{{ h.sunday.image }}" alt="{{ h.sunday.image_alt | t(c) }}" sizes="(max-width: 820px) calc(100vw - 40px), (max-width: 1100px) 58vw, 620px"
+          eleventy:widths="480,640,960,1280,1600" eleventy:pictureattr:data-mobile-photo="true" loading="lazy" fetchpriority="low"></div>
       </div>
     </div>
   </section>
@@ -87,7 +89,8 @@
     <div class="rows">
       {%- for row in h.life.rows %}
       <div class="row">
-        <div class="pic"><img src="{{ row.image }}" alt="{{ row.image_alt | t(c) }}" sizes="(max-width: 760px) 100vw, 620px"></div>
+        <div class="pic"><img src="{{ row.image }}" alt="{{ row.image_alt | t(c) }}" sizes="(max-width: 760px) 100vw, 620px"
+          eleventy:widths="480,640,960,1280,1600" eleventy:pictureattr:data-mobile-photo="true" loading="lazy" fetchpriority="low"></div>
         <div>
           <h3>{{ row.title | t(c) }}</h3>
           <p>{{ row.text | t(c) }}</p>

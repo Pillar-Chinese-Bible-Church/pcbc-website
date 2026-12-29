@@ -1,7 +1,9 @@
 {% set archivePage = lessonPage %}
 {% set sermonBase = L.prefix %}
 {% set e = archivePage.latest %}
-{% if e %}
+{% if archivePending %}
+{% include "sermons/archive-skeleton.njk" %}
+{% elif e %}
 <section class="sermon-current"><div class="wrap lesson-feature">
   <div>
     <div class="lesson-kicker"><h2>{{ s.latest }}</h2><time datetime="{{ e.date }}">{{ e.date | sermonDate(L.code) }}</time></div>

@@ -12,7 +12,8 @@
     </div>
     <button type="reset" class="sermon-search-button" hidden>{{ s.search.clear }}</button>
   </form>
-  <p class="sermon-search-status" role="status" data-search-status data-count="{{ s.search.count }}" data-empty="{{ s.search.empty }}"></p>
+  <p class="sermon-search-status" role="status" data-search-status data-loading="{{ ui[L.code].loading.search }}" data-error="{{ ui[L.code].loading.searchError }}" data-count="{{ s.search.count }}" data-empty="{{ s.search.empty }}"></p>
+  <button type="button" class="sermon-search-button" data-search-retry hidden>{{ ui[L.code].loading.retry }}</button>
   <div data-search-results></div>
   <button type="button" class="sermon-search-button" data-search-more hidden>{{ s.search.more }}</button>
   <template>

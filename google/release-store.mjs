@@ -28,6 +28,19 @@ function releaseSnapshot(previous, fields, content, collections, writes, transit
     return { ...fields, contentJson: { stringValue: content } };
   }
   fields.storageFormat = { integerValue: "3" };
+  if (collections.readRoot !== undefined) {
+    assert.match(collections.readRoot, id);
+    fields.readRoot = { stringValue: collections.readRoot };
+  }
+  if (collections.history) {
+    assert.equal(collections.history.sourceSha, fields.sourceSha.stringValue);
+    assert.equal(collections.history.previousSha, previous.fields.sourceSha.stringValue);
+    for (const [key, payload] of collections.history.bodies) {
+      assert.match(key, id);
+      writes.push({ update: { name: database + "/websiteContentHistory/" + key,
+        fields: { payload: { stringValue: payload } } }, currentDocument: { exists: false } });
+    }
+  }
   for (const [path, change] of collections.current) {
     const [collection, key, ...extra] = path.split("/");
     assert(currentCollections.has(collection) && key && /^[a-z0-9_-]+$/.test(key) && !extra.length);
@@ -42,6 +55,13 @@ function recordFields(path, record, collections) {
   if (collections && path.startsWith("websiteRevisions/")) {
     const { media, ...summary } = record;
     record = { ...summary, storageFormat: 3, mediaRoot: collections.roots.media };
+    if (collections.history) {
+      assert.equal(path, "websiteRevisions/" + collections.history.sourceSha);
+      assert.equal(record.previousSha, collections.history.previousSha);
+      // Keep audit evidence separate from the long-standing private API payload.
+      return { record: { stringValue: canonical(record) },
+        history: { stringValue: collections.history.audit } };
+    }
   }
   return { record: { stringValue: canonical(record) } };
 }
@@ -149,6 +169,21 @@ export function googleStore(request=fetch,legacy,clock=Date.now) {
     if(result===unconfirmed)
       console.log(JSON.stringify({websiteStaging:{operation:"verifiedAfterFailure",sizeBytes:bytes.length}}));
   }
+  async function stagePage(prefix, hash, fields, lease) {
+    assert(!legacy && lease);
+    assert.match(hash, id);
+    assert.equal(digest(fields.payload.stringValue), hash);
+    const path = prefix + hash;
+    let stored = await doc(path, lease.check);
+    if (!stored) {
+      // Pages become reachable only at activation. A concurrent create or
+      // a prior interrupted attempt is safe only for the identical bytes.
+      await commit([{ update: { name: database + "/" + path, fields },
+        currentDocument: { exists: false } }], lease.check);
+      stored = await doc(path, lease.check);
+    }
+    assert(stored && canonical(stored.fields) === canonical(fields), "Content page verification failed");
+  }
   return {
     doc, read, create,
     async listCurrent(collection, remaining) {
@@ -172,21 +207,8 @@ export function googleStore(request=fetch,legacy,clock=Date.now) {
         url.searchParams.set("pageToken", nextPageToken);
       }
     },
-    async stageContentPage(hash, fields, lease) {
-      assert(!legacy && lease);
-      assert.match(hash, id);
-      assert.equal(digest(fields.payload.stringValue), hash);
-      const path = "websiteContentPages/" + hash;
-      let stored = await doc(path, lease.check);
-      if (!stored) {
-        // Pages become reachable only at activation. A concurrent create or
-        // a prior interrupted attempt is safe only for the identical bytes.
-        await commit([{ update: { name: database + "/" + path, fields },
-          currentDocument: { exists: false } }], lease.check);
-        stored = await doc(path, lease.check);
-      }
-      assert(stored && canonical(stored.fields) === canonical(fields), "Content page verification failed");
-    },
+    stageContentPage: (hash, fields, lease) => stagePage("websiteContentPages/", hash, fields, lease),
+    stageReadIndex: (hash, fields, lease) => stagePage("websiteReadIndexes/", hash, fields, lease),
     // The only delete operation in this client is confined to eight private
     // cache documents. A replacement always survives an older cleanup.
     previewSlot(index) {
@@ -286,6 +308,9 @@ export function googleStore(request=fetch,legacy,clock=Date.now) {
       const writes=[];
       const snapshot=releaseSnapshot(previous,fields,content,direct?.collections,writes,direct?.transition);
       if(past) {
+        // Recovery of a pre-index deterministic full release preserves the
+        // original manifest. Only the new pointer gains the verified root.
+        if (!past.fields.readRoot) delete snapshot.readRoot;
         assert.ok(!past.fields.retiredInventory, "Release was retired");
         assert.deepEqual(past.fields,snapshot);
         writes.push({update:{name:database+"/"+history,fields:snapshot},currentDocument:{updateTime:past.updateTime}});

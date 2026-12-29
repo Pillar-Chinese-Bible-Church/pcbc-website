@@ -19,6 +19,8 @@ Use Node 22.12 or later in the 22 series. Run commands from the repository root.
 
 Browser tests serve built files from `_site/` through Playwright. Generate a fresh build with `npm run check` and install Chromium as below. For example, check the weekly schedule in all three languages with `npm run test:browser -- tests/browser/site.spec.js -g "weekly schedule"`. For lessons use `npm run test:browser -- tests/browser/sunday-school.spec.js`.
 
+Run `npm run test:browser -- tests/browser/archive-loading.spec.js tests/browser/sunday-school.spec.js tests/browser/event-pages.spec.js` for archive placeholders, lazy loading, deferred search, retry, event continuation, changed schedules and no-script links. Both suites use fictional data and intercept network requests.
+
 ## Writing efficient tests
 
 - **Name the regression.** Look for a test that already exercises the behavior. Add a labeled input to an existing case when the expected rule is the same. Keep separate coverage for independent failures such as a stale approval and a failed upload.
