@@ -155,6 +155,8 @@ test("recovery materializes only the latest approved version and freezes until a
   await proof(f, "1", full.releaseId, true);
   const frozenActive = await call(portal, "active");
   assert(!frozenActive.previewVersion && !frozenActive.previewEpoch);
+  assert.equal(frozenActive.publishingPaused, true);
+  assert.equal((await call(f.app("history"), "active")).publishingPaused, undefined);
   await call(portal, "publish", pending, 409);
   await call(f.app("expire"), "expire", {}, 409);
   assert.deepEqual(await call(portal, "publish", req), first);

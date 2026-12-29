@@ -134,7 +134,8 @@ export function publisher({env=process.env,store=googleStore(),clock=Date.now,bu
           assert.match(activeBuild,id);
           const enabled=publication && !pointer.fields.publicationFrozen &&
             (pointer.fields.dataPublisher?.booleanValue===true || pointer.fields.directVersion.integerValue==="2");
-          return {...summary,content:editorial(content),build:activeBuild,
+          const paused=pointer.fields.publicationFrozen || (publication && !enabled);
+          return {...summary,content:editorial(content),build:activeBuild,...(paused?{publishingPaused:true}:{}),
             ...(enabled?{previewVersion:2,previewEpoch:digest(pointer.updateTime)}:{})};
         }
         return {...summary,content:editorial(content)};
