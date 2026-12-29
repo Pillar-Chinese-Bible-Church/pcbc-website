@@ -7,7 +7,7 @@ import nunjucks from "nunjucks";
 import { imageTransform } from "./image-transform.mjs";
 import { registerPages, registerFilters, imageOptions } from "../eleventy.config.js";
 import { eventData } from "../lib/events.js";
-import { lessonData } from "../lib/sunday-school.js";
+import { lessonData, lessonRoutes, assertLessons } from "../lib/sunday-school.js";
 import { assertSermon, sermonData, sermonRoutes, assertUpcomingSermonLimit, sermonArchiveWeeks } from "../lib/sermons.js";
 import { locales as langs } from "../lib/locales.js";
 import { digest, settings } from "../google/release.mjs";
@@ -30,6 +30,13 @@ async function resolveRow(records, item, path, data, content, v1, now, full) {
     if (archive.current || archive.latest || archive.items.length) return { ...item, archivePending: true };
   }
   const sermon = async ref => ref && assertSermon(await records.row("sermons", ref));
+  async function lesson(ref) {
+    if (!ref) return ref;
+    const row = await records.row("lessons", ref);
+    assertLessons({version: 1, items: [row]});
+    const entry = lessonRoutes({ items: [row] }).pages[0].latest;
+    return { ...entry, back: ref.back };
+  }
   if (item.sermonPage) {
     const row = item.sermonPage;
     return { sermonPage: { ...row, sermon: await sermon(row.sermon) } };
@@ -38,6 +45,12 @@ async function resolveRow(records, item, path, data, content, v1, now, full) {
     const row = item.sermonArchivePage;
     const [current, items] = await Promise.all([sermon(row.current), Promise.all(row.items.map(sermon))]);
     return { sermonArchivePage: { ...row, current, items } };
+  }
+  if (item.lessonPage) {
+    const row = item.lessonPage;
+    if (row.lesson) return { lessonPage: { ...row, lesson: await lesson(row.lesson) } };
+    const [latest, items] = await Promise.all([lesson(row.latest), Promise.all(row.items.map(lesson))]);
+    return { lessonPage: { ...row, latest, items } };
   }
   return item;
 }
@@ -93,7 +106,7 @@ export function renderer(calendarAt, contactKey, input = "src", transform = imag
     // layer selects the current week and removes expired cards from it.
     const sermons = (records ? sermonRoutes : sermonData)(content.sermons, v1?.weekAt ?? now);
     const archive = v1 ? sermonArchiveWeeks(sermons) : [{ week: sermons.bulletinSunday, prefix: "", data: sermons }];
-    const lessons = lessonData(content.lessons);
+    const lessons = (records ? lessonRoutes : lessonData)(content.lessons);
     const source = v1 ? { ...content.events,
       items: content.events.items.filter(row => Object.hasOwn(v1.eventEnds, row.slug)) } : content.events;
     const eventAt = v1 ? Math.min(now, ...Object.values(v1.eventEnds)) - 1 : now;
