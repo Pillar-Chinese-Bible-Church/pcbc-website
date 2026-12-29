@@ -26,7 +26,9 @@ async function calendarStamp(release, view, now) {
     const [, day, time] = bytes.toString().match(/^DTSTAMP:(\d{8})T(\d{6})Z\r?$/m);
     stamp ??= Date.parse(day.slice(0,4) + "-" + day.slice(4,6) + "-" + day.slice(6) + "T" +
       time.slice(0,2) + ":" + time.slice(2,4) + ":" + time.slice(4) + "Z");
-    assert.equal(bytes.toString(), eventCalendar(event, apex, stamp));
+    // The manifest already checked the bytes. In collection mode we compare
+    // the rendered calendar when the specific record is requested.
+    if (!view.records) assert.equal(bytes.toString(), eventCalendar(event, apex, stamp));
   }));
   for (const row of events.values())
     if (Date.parse(row.end) > now) assert(Object.hasOwn(eventEnds, row.slug));
@@ -61,6 +63,11 @@ async function timed(stages, key, action) {
 }
 
 async function snapshot(source, pointer, build) {
+  if (source.record && pointer.fields.readRoot && pointer.fields.websiteBuild.stringValue === build) {
+    const { indexedView } = await import("./read-index.mjs");
+    const view = await indexedView(source, pointer);
+    if (view) return view;
+  }
   const names = ["websiteReleases/" + pointer.fields.releaseId.stringValue,
     "websiteRevisions/" + pointer.fields.sourceSha.stringValue];
   const [docs, { approved }] = await Promise.all([
@@ -92,7 +99,7 @@ async function prepareData(source, pointer, settings, clock, onRender, reuse) {
   } };
   const handle = pilotReader({ store, clock, build, contactKey, calendarAt: Date.parse(identity.calendarAt),
     onRender, transforms: reuse.transforms, pinnedData: { pointer, view }, assets: async () => release });
-  return { handle };
+  return { handle, indexed: Boolean(view.records) };
 }
 
 async function prepare(source, pointer, settings, clock, onRender, timings, current) {
@@ -130,7 +137,9 @@ async function prepare(source, pointer, settings, clock, onRender, timings, curr
   const { manifest } = release;
   assert.match(index.weeks[0], /^\d{4}-\d{2}-\d{2}$/);
   const weekAt = Date.parse(index.weeks[0] + "T12:00:00Z");
-  const sermons = sermonData(view.content.sermons, weekAt);
+  const sermons = view.records
+    ? (await import("../lib/sermons.js")).sermonRoutes(view.content.sermons, weekAt)
+    : sermonData(view.content.sermons, weekAt);
   assert(sermons.bulletinSunday <= sundayWindow(clock()).bulletinSunday);
   assert.deepEqual(index, { version: 1, weeks: sermonArchiveWeeks(sermons).map(row => row.week),
     dates: sermons.datedItems.map(row => row.date) });
@@ -160,7 +169,7 @@ async function prepare(source, pointer, settings, clock, onRender, timings, curr
   };
   const handle = pilotReader({ store, clock, build, calendarAt, contactKey, onRender, timings,
     pinnedV1: { pointer, view, weekAt, eventEnds: manifest.eventEnds }, assets: async () => release });
-  return { handle, manifest, overlap, content: view.content };
+  return { handle, manifest, overlap, content: view.content, indexed: Boolean(view.records) };
 }
 
 const marker = "/assets/release.json";
@@ -272,8 +281,10 @@ async function follow(select, settings, clock, onRender, publicPolicy, timings) 
         if (!req) return;
         let recheckWindow;
         const result = await page.handle(req, { onWindow: check => { recheckWindow = check; } });
-        if (result.status >= 500) return unavailable();
         if ((await select()).identity === selected.identity) {
+          // A native lookup can race an atomic publication. Retry when
+          // the generation changed, otherwise report the original failure.
+          if (result.status >= 500) return unavailable();
           // The final pointer read can cross event expiry or a Pacific week
           // boundary even when the active Firestore version is unchanged.
           if (recheckWindow && !recheckWindow()) continue;
@@ -281,6 +292,7 @@ async function follow(select, settings, clock, onRender, publicPolicy, timings) 
           if (publicPolicy && result.ok && new URL(req.url).pathname === marker) {
             result.headers.set("X-PCBC-Direct-Version", selected.pointer.fields.directVersion.integerValue);
             result.headers.set("X-PCBC-Storage-Capability", "3");
+            if (page.indexed) result.headers.set("X-PCBC-Read-Mode", "collections");
             if (selected.pointer.fields.storageFormat?.integerValue === "3")
               result.headers.set("X-PCBC-Storage-Format", "3");
             if (selected.pointer.fields.directVersion.integerValue === "2" || selected.pointer.fields.dataPublisher?.booleanValue === true)
