@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import posthtml from "posthtml";
+import { mobilePhotos } from "../lib/mobile-photos.js";
 
 async function loadPlugin(input, options) {
   const { eleventyImageTransformPlugin } = await import("@11ty/eleventy-img");
@@ -60,6 +61,7 @@ export function imageTransform(input, options, { lookup, capture } = {}) {
       } else {
         const plugin = await (pending ??= loadPlugin(input, options));
         await plugin({ page: { url: path, inputPath: input + "/index.njk" } })(tree);
+        mobilePhotos(tree);
       }
       // The plugin mutates nodes in place. Cache only its final markup, never
       // anything else in the page or a mutable PostHTML tree.

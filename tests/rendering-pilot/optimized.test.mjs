@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { parseHTML } from "linkedom";
 import { candidate } from "../../google/direct-content.mjs";
 import { digest } from "../../google/release.mjs";
 import { plan } from "../../google/release-plan.mjs";
@@ -118,8 +119,28 @@ test("precomputed Git photos match all localized pages and require exact attribu
   for (const prefix of prefixes) for (const page of ["/index.html", "/about/index.html"]) {
     const path = prefix + page;
     const before = hits;
-    assert.equal(await actual.render(path), await expected.render(path));
+    const cached = await actual.render(path);
+    assert.equal(cached, await expected.render(path));
     assert(hits > before);
+    if (page === "/index.html") {
+      const { document } = parseHTML(cached);
+      const hero = document.querySelector(".hero-img");
+      assert.equal(hero.getAttribute("loading"), "eager");
+      assert.equal(hero.getAttribute("fetchpriority"), "high");
+      const secondary = document.querySelector(".sunday-photo img");
+      assert.equal(secondary.getAttribute("loading"), "lazy");
+      assert.equal(secondary.getAttribute("fetchpriority"), "low");
+      for (const image of [hero, secondary]) {
+        const sources = [...image.parentNode.querySelectorAll("source")];
+        assert.deepEqual(sources.map(node => node.getAttribute("media")), ["(max-width: 640px)", "(max-width: 640px)", null]);
+        assert.deepEqual(sources.slice(0, 2).map(node => node.getAttribute("type")), ["image/webp", "image/jpeg"]);
+        for (const source of sources.slice(0, 2)) {
+          assert.match(source.getAttribute("srcset"), / 480w, [^,]+ 640w$/);
+        }
+        assert.match(sources[2].getAttribute("srcset"), / 960w/);
+      }
+      assert.equal(document.querySelector(".event-image source[media]"), null);
+    }
   }
   const changed = '<img class="hero-img" src="/images/hero-sanctuary.jpg" alt="New caption" loading="eager" fetchpriority="high">';
   const before = hits;
