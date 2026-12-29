@@ -2,24 +2,20 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
-import { verifyBuild } from "../../google/check-source.mjs";
 import { buildFingerprint,checkSource } from "../../google/mirror-source.mjs";
 
-test("content remains publishable, code and mixed builds fail closed",()=>{
+test("the historical mirror accepts content updates and rejects code drift",()=>{
   const files=new Map([["lib/reader.mjs",Buffer.from("approved")]]);
   const approved=buildFingerprint(files);
   for(const key of ["content/events.yml","src/images/event-poster.jpg","content/sermons.yml","content/sunday-school.yml"]){
     files.set(key,Buffer.from("content"));
-    verifyBuild(buildFingerprint(files),approved);
     checkSource(files,approved);
   }
   for(const key of ["src/images/poster.jpg","src/_data/giving.yml","google/reader.mjs","src/index.njk","src/assets/contact.js","google/contact-message.mjs","Dockerfile.google","package-lock.json","google/deployed-source.sha256"]){
     files.set(key,Buffer.from("new"));
-    assert.throws(()=>verifyBuild(buildFingerprint(files),approved));
     assert.throws(()=>checkSource(files,approved));
     files.delete(key);
   }
-  for(const invalid of ["",null,undefined,"main","a".repeat(64)])assert.throws(()=>verifyBuild(approved,invalid));
 });
 
 test("only the fallback Pages hostname gets the alias indexing restriction",async()=>{

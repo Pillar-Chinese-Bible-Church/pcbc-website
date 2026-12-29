@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
+import { cpSync } from "node:fs";
+import { join } from "node:path";
+import { render } from "../../google/direct-render.mjs";
 import { start, call } from "./fixture.mjs";
 import { changes, at, end } from "../rendering-pilot/fixture.mjs";
 import { productionReader } from "../../google/shadow-reader.mjs";
@@ -31,8 +34,8 @@ async function proof(f, version, pin, frozen = false, read = f.read) {
   assert.equal(res.headers.get("X-PCBC-Publication-Frozen"), frozen ? "1" : null);
   assert.equal((await res.json()).branch, "live");
 }
-function job(f, mode, pin, build = f.build) {
-  return f.app(mode, { build, env: { ...f.env, PUBLISHER_MODE: mode, RECOVERY_RELEASE_ID: pin } });
+function job(f, mode, pin, build = f.build, renderer) {
+  return f.app(mode, { build, renderer, env: { ...f.env, PUBLISHER_MODE: mode, RECOVERY_RELEASE_ID: pin } });
 }
 
 test("corrupting one publisher's starting release cannot affect the next", async t => {
@@ -199,9 +202,24 @@ test("recovery materializes only the latest approved version and freezes until a
   await assert.rejects(f.app("rebuild").rebuild(), /recoveryRequired/);
   await assert.rejects(job(f,"recover",initial.releaseId).rebuild(), /stale/);
   await assert.rejects(job(f,"recover",first.releaseId,other).rebuild(), /buildChanged/);
-  const recover = job(f,"recover",first.releaseId);
+  // These transitions use identical approved pages and timestamps. Render
+  // once and give every staging attempt a fresh copy before retention runs.
+  const source = join(f.dir, "recovery");
+  let inputs, output;
+  function renderer(data, dir, ...args) {
+    if (!output) {
+      inputs = structuredClone([data, ...args]);
+      output = render(data, source, ...args);
+    } else {
+      assert.deepEqual([data, ...args], inputs);
+    }
+    cpSync(join(source, "output"), join(dir, "output"), { recursive: true });
+    return structuredClone(output);
+  }
+  const recover = job(f, "recover", first.releaseId, f.build, renderer);
   f.flags.block = name => name.startsWith("releases/");
   await assert.rejects(recover.rebuild());
+  assert(f.uploads.some(name => name.startsWith("releases/")));
   await proof(f, "2", first.releaseId);
   f.flags.block = undefined;
   const full = await recover.rebuild();
@@ -218,7 +236,7 @@ test("recovery materializes only the latest approved version and freezes until a
   await call(f.app("expire"), "expire", {}, 409);
   assert.deepEqual(await call(portal, "publish", req), first);
   assert.match(await (await f.read(path)).text(), /Keep through rescue/);
-  const rebuilt = await job(f, "rebuild", undefined, other).rebuild();
+  const rebuilt = await job(f, "rebuild", undefined, other, renderer).rebuild();
   assert.equal(rebuilt.sourceSha, first.sourceSha);
   const mixed = await f.read(marker);
   assert.equal(mixed.headers.get("X-PCBC-Build"), other);
@@ -226,10 +244,10 @@ test("recovery materializes only the latest approved version and freezes until a
   const current = await productionReader({ ...f.settings, build: other }, f.request, f.clock);
   await proof(f, "1", rebuilt.releaseId, false, path => current(new Request(f.env.WEBSITE_ORIGIN + path)));
   await call(f.app("portal", { build: other }), "publish", pending, 409);
-  const frozen = await job(f,"recover",rebuilt.releaseId,other).rebuild();
+  const frozen = await job(f, "recover", rebuilt.releaseId, other, renderer).rebuild();
   assert.equal(frozen.sourceSha, first.sourceSha);
   await proof(f, "1", frozen.releaseId, true);
-  const reversed = await job(f,"rebuild",undefined,other).rebuild();
+  const reversed = await job(f, "rebuild", undefined, other, renderer).rebuild();
   await proof(f, "1", reversed.releaseId, false);
 });
 
