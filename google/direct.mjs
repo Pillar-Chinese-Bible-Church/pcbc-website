@@ -6,7 +6,7 @@ import { eventRetention } from "../lib/events.js";
 import { editorial } from "./workspace.mjs";
 import { packaged } from "./packaged.mjs";
 import { productionConfig } from "./canonical.mjs";
-import { LeaseConflict } from "./writer-lease.mjs";
+import { LeaseConflict,writeBudgetMs } from "./writer-lease.mjs";
 import { googleStore } from "./release-store.mjs";
 import { serve } from "./server.mjs";
 import { historical,image,keys,readPublished,Rejection,requireInput,uuid } from "./direct-content.mjs";
@@ -53,17 +53,17 @@ export function publisher({env=process.env,store=googleStore(),clock=Date.now,bu
   const mode=env.PUBLISHER_MODE;
   assert(["portal","history","expire","rebuild"].includes(mode));
   const key=env.RECAPTCHA_SITE_KEY;
-  async function execute(action,request){
+  async function execute(action,request,deadline=clock()+writeBudgetMs){
     try{
-      const result=await reconcile(action,request);
+      const result=await reconcile(action,request,deadline);
       if(action==="publish")await discardPreview(store,request);
       return result;
     }finally{
       if(action==="expire")await sweepPreviews(store,clock());
     }
   }
-  async function reconcile(action,request){
-    try{return await attempt(action,request);}
+  async function reconcile(action,request,deadline){
+    try{return await attempt(action,request,deadline);}
     catch(error){
       // A winning request can commit between our first receipt lookup and
       // any later pointer, build, lease or upload check. Recover its exact
@@ -80,7 +80,7 @@ export function publisher({env=process.env,store=googleStore(),clock=Date.now,bu
       throw error;
     }
   }
-  async function attempt(action,request){
+  async function attempt(action,request,deadline){
     const publish=action==="publish",expireOnly=action==="expire",rebuild=action==="rebuild";
     const preview=action==="preview"||action==="render";
     const {approvalId}=request;
@@ -106,7 +106,7 @@ export function publisher({env=process.env,store=googleStore(),clock=Date.now,bu
     // release retention still run in the outer handlers.
     if(expireOnly && !eventRetention(view.content.events.items,clock()).expired.length)
       return {...view.summary,unchanged:true};
-    return processCandidate({action,request,requestHash,pointer,view,store,clock,build,key,renderer,retention});
+    return processCandidate({action,request,requestHash,pointer,view,store,clock,build,key,renderer,retention,deadline});
   }
 
   async function retire(){
@@ -116,6 +116,7 @@ export function publisher({env=process.env,store=googleStore(),clock=Date.now,bu
     });
   }
   async function dispatch(request){
+    const deadline=clock()+writeBudgetMs;
     const url=new URL(request.url);
     const path=url.pathname;
     requireInput(!request.headers.has("origin")&&!request.headers.has("cookie"),403,"forbidden");
@@ -147,7 +148,7 @@ export function publisher({env=process.env,store=googleStore(),clock=Date.now,bu
       if(route&&(route==="expire"?mode==="expire":mode==="portal")){
         const value=await body(request);
         requireInput(value&&typeof value==="object"&&!Array.isArray(value));
-        const result=await execute(route,value);
+        const result=await execute(route,value,deadline);
         if(mode==="expire")await retire();
         return result;
       }

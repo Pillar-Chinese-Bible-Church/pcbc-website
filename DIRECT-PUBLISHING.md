@@ -52,13 +52,26 @@ A crashed owner stops blocking the next request after ten minutes from the Fires
 
 Each previously unseen release gets a private `websiteStaging/{releaseId}` record with the expected marker and file count before the first release upload. This record is diagnostic only. It cannot authorize a read, delivery, rollback, promotion or deletion. The original Firestore role must permit reads and conditional updates of the lease and create/read of these staging records. No delete permission on those documents or change in the public reader is required.
 
-Under the writer lease, each create-only upload of original media or release files has
-15 seconds and each verification read has five seconds. A timeout, network
-interruption or transient HTTP error allows one retry of that object operation
-after checking the lease again. An existing object must match byte for byte.
-The publisher logs the operation, failure category, HTTP status when available,
-attempt and retry decision under `websiteStaging`. It omits paths and content.
-This retry never repeats activation or requests subscriber delivery.
+The publisher budgets nine minutes from request arrival (or rebuild start)
+for website writes. Rendering and retention work consume that budget before
+the lease is acquired. The earlier of the request deadline and the lease's
+write cutoff limits storage calls, backoff, lease checks and activation.
+Receipt recovery and conditional lock release can still run after that cutoff.
+
+Each create-only upload of original media or release files has up to 30 seconds.
+Verification reads have up to five seconds. On a timeout, network interruption
+or transient HTTP error, the publisher retries that object operation up to
+twice, waiting 250 ms then 500 ms and checking the lease before each retry.
+If the final upload response is uncertain and time remains, the publisher
+rechecks the lease and reads the object. Only a matching SHA-256 digest allows
+staging to continue. Missing, unreadable or mismatched objects stop publication.
+
+Under `websiteStaging`, failed attempts include the operation, failure category,
+HTTP status when available, duration, byte count, attempt and retry decision.
+Successful uploads taking at least five seconds and successful retries also
+log timing and size. A verified recovery after an ambiguous failure emits
+`verifiedAfterFailure`. Logs omit object paths and content.
+Storage retries never repeat activation or request subscriber delivery.
 
 ### Handling a retention hold
 
