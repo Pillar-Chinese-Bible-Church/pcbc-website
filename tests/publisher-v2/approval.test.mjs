@@ -283,19 +283,21 @@ test("calendar changes use this approval's time and survive lost replies and rec
   assert.equal(await calendar(), updated);
 });
 
-test("the final active read cannot carry a cached event or Sunday alias into a new window", async t => {
+for (const mixed of [false, true]) test("the final active read respects expiry and Sunday rollover on " +
+    (mixed ? "the frozen previous build" : "the current release"), async t => {
   const f = await start();
   t.after(f.close);
   const portal = f.app();
   const request = await review(portal, change(await call(portal, "active"), "Window change"));
-  await call(portal, "publish", request);
+  const receipt = await call(portal, "publish", request);
+  if (mixed) await job(f, "recover", receipt.releaseId).rebuild();
   let reads = 0, advanceTo;
   const transport = async (url, options) => {
     const result = await f.request(url, options);
     if (advanceTo && url.endsWith("/website/active") && ++reads === 2) f.time.now = advanceTo;
     return result;
   };
-  const handler = await productionReader(f.settings, transport, f.clock);
+  const handler = await productionReader(mixed ? { ...f.settings, build: other } : f.settings, transport, f.clock);
   async function advance(url, from, to) {
     reads = 0;
     advanceTo = to;

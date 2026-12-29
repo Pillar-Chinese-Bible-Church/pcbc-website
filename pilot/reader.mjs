@@ -6,7 +6,7 @@ import { websiteFromRelease } from "../google/reader.mjs";
 import { readFileSync } from "node:fs";
 import { canonical, digest, id, overlapIndex } from "../google/release.mjs";
 import { renderer } from "./pages.mjs";
-import { windowFor } from "./window.mjs";
+import { applyWindow, windowFor } from "./window.mjs";
 
 const failure = method => new Response(method === "HEAD" ? null : "Temporarily unavailable. Please try again.", {
   status: 503, headers: { "Retry-After": "5", "Cache-Control": "no-store", "X-Robots-Tag": "noindex" },
@@ -32,17 +32,6 @@ function cache(maxPages, maxBytes) {
       size += bytes.length;
     },
   };
-}
-
-// Recheck both time and remaining shared cache life after any final network wait.
-function applyWindow(response, { from, until }, now) {
-  if (now < from || now >= until) return false;
-  const ttl = Math.min(30, Math.floor((until - now) / 1000));
-  const policy = response.headers.get("Cache-Control") ?? "";
-  if (!response.ok || (!ttl && !policy.includes("immutable"))) response.headers.set("Cache-Control", "no-store");
-  else if (policy.includes("s-maxage="))
-    response.headers.set("Cache-Control", "public, max-age=0, s-maxage=" + ttl + ", must-revalidate");
-  return true;
 }
 
 // One current snapshot and one Pacific window. Replacing either drops the

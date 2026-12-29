@@ -7,6 +7,7 @@ import { digest, imageOverlap } from "./release.mjs";
 import { releaseReader } from "./storage.mjs";
 import { activeFromSource } from "./canonical-active.mjs";
 import { activeSelections, followSource } from "./shadow-google.mjs";
+import { applyWindow, windowFor } from "../pilot/window.mjs";
 import { sundayWindow } from "../lib/sermon-calendar.js";
 import { eventCalendar } from "../lib/event-calendar.js";
 
@@ -206,10 +207,20 @@ async function follow(select, settings, clock, onRender, publicPolicy, timings) 
     if (publicPolicy && pointer.fields.directVersion.integerValue === "2") {
       page = await prepareData(source, pointer, settings, clock, onRender);
     } else if (publicPolicy && pointer.fields.websiteBuild.stringValue !== settings.build) {
-      await snapshot(source, pointer, settings.build);
+      const view = await snapshot(source, pointer, settings.build);
       const handle = activeFromSource({ get: source.get, activeFields: async () => pointer.fields },
         { RECAPTCHA_SITE_KEY: settings.contactKey, PREVIOUS_CONTACT_SHA: settings.PREVIOUS_CONTACT_SHA }, clock);
-      page = { handle };
+      // While builds overlap, the static handler also serves time-sensitive
+      // aliases. Validate its window after the same final pointer lookup.
+      let window;
+      page = { async handle(req, { onWindow } = {}) {
+        const now = clock();
+        if (!window || now < window.from || now >= window.until) window = windowFor(view.content, now);
+        const selectedWindow = window;
+        const response = await handle(req);
+        onWindow?.(() => applyWindow(response, selectedWindow, clock()));
+        return response;
+      } };
     } else {
       page = await prepare(source, pointer, settings, clock, onRender, timings, () => pointer);
     }
