@@ -5,6 +5,7 @@ import { canonicalHandler } from "../google/canonical-reader.mjs";
 import { websiteFromRelease } from "../google/reader.mjs";
 import { readFileSync } from "node:fs";
 import { canonical, digest, id, overlapIndex } from "../google/release.mjs";
+import { photoTransform } from "./static-photos.mjs";
 import { renderer } from "./pages.mjs";
 import { applyWindow, windowFor } from "./window.mjs";
 
@@ -40,7 +41,8 @@ export function pilotReader({ store, clock, build, calendarAt, contactKey, asset
   pinnedV1, pinnedData, timings, transforms, maxPages = 64, maxBytes = 4 << 20 }) {
   assert.match(build, id);
   assert(Number.isSafeInteger(maxPages) && maxPages >= 0 && Number.isSafeInteger(maxBytes) && maxBytes >= 0);
-  const engine = renderer(calendarAt, contactKey, input);
+  const transform = !input ? photoTransform(build) : undefined;
+  const engine = renderer(calendarAt, contactKey, input, transform);
   let latest;
   const active = () => store.doc("website/active");
   const identity = pointer => canonical([build, pointer.updateTime, pointer.fields]);
@@ -53,7 +55,7 @@ export function pilotReader({ store, clock, build, calendarAt, contactKey, asset
     const release = await assets?.(summary.releaseId, pointer, view);
     const files = {};
     const stamp = pointer.fields.calendarAt?.stringValue;
-    const templates = stamp && Date.parse(stamp) !== calendarAt ? renderer(Date.parse(stamp), contactKey, input) : engine;
+    const templates = stamp && Date.parse(stamp) !== calendarAt ? renderer(Date.parse(stamp), contactKey, input, transform) : engine;
     if (release) {
       const manifest = release.manifest;
       for (const key of ["releaseId", "sourceSha", "contentRevision", "rendererDigest"])

@@ -35,7 +35,8 @@ COPY google/credentials.mjs google/storage.mjs google/server.mjs google/
 COPY google/canonical-active.mjs google/shadow-source.mjs google/shadow-source.json google/
 COPY google/shadow-reader.mjs google/shadow-google.mjs google/approved-assets.mjs google/
 COPY pilot/reader.mjs pilot/pages.mjs pilot/media.mjs pilot/window.mjs pilot/snapshot.mjs pilot/
-COPY pilot/image-transform.mjs pilot/image-worker.mjs pilot/
+COPY pilot/image-transform.mjs pilot/image-worker.mjs pilot/static-photos.mjs pilot/
+RUN node pilot/static-photos.mjs
 
 FROM approved-reader-base AS shadow-reader
 COPY google/shadow.mjs google/shadow-cold.mjs google/shadow-compare.mjs google/

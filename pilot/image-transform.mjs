@@ -26,14 +26,14 @@ function pictureNode(object) {
   return { tag, attrs, ...(children && { content: children.filter(Boolean).map(pictureNode) }) };
 }
 
-export function imageTransform(input, options) {
+export function imageTransform(input, options, { lookup, capture } = {}) {
   let pending;
   return async (html, path, metadata) => {
     // Ignored thumbnails need only the normal PostHTML serialization
     // and removal of Eleventy directives. Resolve no image URLs here.
     const result = await posthtml().use(async tree => {
       let resize = false;
-      const ignored = [], posters = [];
+      const ignored = [], posters = [], originals = [];
       tree.match({ tag: "img" }, node => {
         const attrs = node.attrs;
         if (Object.hasOwn(attrs, "eleventy:ignore")) ignored.push(attrs);
@@ -44,6 +44,12 @@ export function imageTransform(input, options) {
           node.tag = "pcbc-poster";
         } else {
           assert.match(attrs.src, /^\/images\/[a-zA-Z0-9_-]+\.(?:jpe?g|webp|png)$/);
+          if (lookup || capture) {
+            const key = JSON.stringify([path, attrs]);
+            const hit = lookup?.(key);
+            if (hit) return hit;
+            if (capture) originals.push([key, node]);
+          }
           resize = true;
         }
         return node;
@@ -55,6 +61,9 @@ export function imageTransform(input, options) {
         const plugin = await (pending ??= loadPlugin(input, options));
         await plugin({ page: { url: path, inputPath: input + "/index.njk" } })(tree);
       }
+      // The plugin mutates nodes in place. Cache only its final markup, never
+      // anything else in the page or a mutable PostHTML tree.
+      for (const [key, node] of originals) capture.set(key, tree.render([node]));
       if (posters.length) {
         const { generateObject } = await import("@11ty/eleventy-img");
         for (const node of posters) {
