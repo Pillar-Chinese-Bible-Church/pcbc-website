@@ -151,11 +151,22 @@ test("the selected image executes its real job and rejects changed packaged code
   t.diagnostic(JSON.stringify(result));
 });
 
+// Both reader tests consume the same immutable second release. Keep the
+// readers, document stores and activation histories independent.
+let lessonRelease;
+async function nextRelease() {
+  if (lessonRelease) return lessonRelease;
+  const seed = fixture();
+  const data = candidate(seed, (await changes(seed, build)).lesson, at, baseBuild);
+  const dir = join(directory, "canonical");
+  const { manifest: release } = render(data, dir, at, "test-key");
+  lessonRelease = { data, dir, release };
+  return lessonRelease;
+}
+
 test("packaged canonical-rendered starts cold, follows approval, serves mixed v1 and rejects unsafe startup", async () => {
   const { runImage } = await import("./shadow-image.mjs");
-  const data = candidate(fixture(), (await changes(fixture(), build)).lesson, at, baseBuild);
-  const dir = join(directory, "canonical");
-  const { manifest: next } = render(data, dir, at, "test-key");
+  const { data, dir, release: next } = await nextRelease();
   const production = { nextDocs: memory(data, next.releaseId, next.rendererDigest).docs, nextDir: join(dir, "output") };
   await runImage({ env, docs, at, releaseDir: join(directory, "output"), production });
 });
@@ -258,9 +269,7 @@ test("cold reads keep CSS and contact checks, verify Git bytes and fetch request
 });
 
 test("private and production-shaped readers verify A to B to A, cold B, lag and mixed code", async () => {
-  const data = candidate(fixture(), (await changes(fixture(), build)).lesson, at, baseBuild);
-  const dir = join(directory, "switch");
-  const { manifest: release } = render(data, dir, at, "test-key");
+  const { data, dir, release } = await nextRelease();
   assert.equal(release.rendererDigest, manifest.rendererDigest);
   const entries = new Map([["manifest.json", Buffer.from(canonical(release))]]);
   for (const path of Object.keys(release.files))

@@ -58,11 +58,23 @@ Open [the local site](http://localhost:8080/). Use `npm run dev:school` for less
 
 ## Engineering checks and content contracts
 
+For a focused run, use `node --test tests/release-store.test.js` or choose the affected file.
+The direct publisher tests separate [writer rules](tests/direct.test.js), [real rendering](tests/direct-render.test.js) and [preview reuse](tests/direct-cache.test.js). Run all three with `node --test tests/direct*.test.js` (also includes image packaging).
+
+To reproduce the required `check` status, run both groups below. CI runs them in parallel.
+Run the browser tests after `npm run check` builds the live site.
+
 ```sh
+# Site
+npm run check:contract
 npm run check
-python3 -B tests/test_website_deploy.py
 npx --no-install playwright install chromium
 npm run test:browser
+
+# Publisher and deployment
+python3 -I -B tests/test_website_deploy.py
+python3 -I -B tests/publisher-v2/deployment.py
+node --test tests/publisher-v2/*.test.mjs
 ```
 
 The [checks workflow](.github/workflows/check.yml) runs validation, Node tests, generated-site checks and browser tests. Keep the required `check` status on `main`. Preserve the exact event schema, lock and required fields in [EVENT-CONTRACT.md](EVENT-CONTRACT.md). The [release workflow](.github/workflows/main-release.yml) also tests deployment logic on a build. Check the release result separately.

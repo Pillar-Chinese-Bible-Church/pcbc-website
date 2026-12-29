@@ -89,10 +89,26 @@ test("failures remain visible in GitHub without a credential or checkout",()=>{
   assert.match(run,/GITHUB_STEP_SUMMARY/);
   assert.match(run,/AUTOMATIC-RELEASE.md#recovery/);
   assert.match(run,/exit 1\s*$/);
-  for(const name of ["main-release","check"]){
-    const source=readFileSync(".github/workflows/"+name+".yml","utf8");
-    assert.match(source,/python3 -I -B tests\/test_website_deploy.py/);
-    assert.match(source,/npm run check\n/);
-    assert.doesNotMatch(source,/test:rehearsal/);
+});
+
+test("the required check covers both jobs and runs each release check once",()=>{
+  const {jobs}=parse(readFileSync(".github/workflows/check.yml","utf8"));
+  const release=parse(readFileSync(".github/workflows/main-release.yml","utf8"));
+  assert.deepEqual(jobs.check.needs,["site","publisher"]);
+  assert.equal(jobs.check.if,"always()");
+  const [gate]=jobs.check.steps;
+  for(const job of jobs.check.needs){
+    const variable=job.toUpperCase();
+    assert.equal(gate.env[variable],"${{ needs."+job+".result }}");
+    assert.ok(gate.run.split("\n").includes('test "$'+variable+'" = success'));
   }
+
+  const commands=steps=>steps.flatMap(step=>step.run?.trim().split("\n")??[]);
+  const validation=release.jobs.validate.steps.filter(step=>step.if==="steps.plan.outputs.action == 'build'");
+  const expected=commands(validation).filter(command=>command!=="npm ci");
+  const actual=jobs.check.needs.flatMap(job=>commands(jobs[job].steps)).filter(command=>command!=="npm ci");
+  assert.ok(expected.includes("python3 -I -B tests/test_website_deploy.py"));
+  assert.ok(expected.includes("npm run check"));
+  assert.ok(!expected.some(command=>command.includes("test:rehearsal")));
+  assert.deepEqual(actual.sort(),expected.sort());
 });

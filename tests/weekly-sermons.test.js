@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import os from "node:os";
+import { siteFixture } from "./fixtures/site.js";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { parseHTML } from "linkedom";
@@ -14,14 +14,12 @@ const request = (route, method = "GET") => new Request(origin + route, { method 
 const prefixes = ["", "/en", "/zh-hant"];
 
 test("one production build rolls the archive, search, bulletin and return links forward together", async t => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "pcbc-rollover-"));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  for (const dir of ["src", "lib", "schemas", "scripts", "content"]) fs.cpSync(dir, path.join(root, dir), { recursive: true });
-  for (const name of ["package.json", ".pages.yml", "eleventy.config.js"]) fs.copyFileSync(name, path.join(root, name));
-  fs.symlinkSync(fs.realpathSync("node_modules"), path.join(root, "node_modules"));
+  const now = Date.parse("2026-12-27T18:00:00Z");
+  const { root, close, options } = siteFixture(now);
+  t.after(close);
 
   // Six past Sundays fill page one. The next service skips a week.
-  const start = dateNumber(sundayWindow().bulletinSunday);
+  const start = dateNumber(sundayWindow(now).bulletinSunday);
   const week = offset => dateString(start + offset * 7 * 86400000);
   const items = [2, 1, 0, -1, -2, -3, -4, -5, -6].map(offset => ({
     date: week(offset), published: offset !== 1, recording: "pending",
@@ -29,15 +27,13 @@ test("one production build rolls the archive, search, bulletin and return links 
     bulletin: { program: [{ label: { zh: "祷告", en: "Prayer" } }], announcements: [] },
   }));
   fs.writeFileSync(path.join(root, "content/sermons.yml"), JSON.stringify({ version: 1, items }));
-  execFileSync(process.execPath, ["scripts/build.mjs"], {
-    cwd: root, env: { ...process.env, CF_PAGES_BRANCH: "live" }, stdio: "pipe", timeout: 60000,
-  });
+  execFileSync(process.execPath, ["scripts/build.mjs"], options);
   // checkSite reads source content relative to cwd. Validate against this
   // fixture's drafts, even if the real collection uses the same dates.
   execFileSync(process.execPath, [
     "--input-type=module", "-e",
     'import { checkSite } from "./scripts/check-site.mjs"; checkSite("_site", true);',
-  ], { cwd: root, stdio: "pipe", timeout: 60000 });
+  ], options);
   const output = path.join(root, "_site");
   const env = { ASSETS: { async fetch(url) {
     const file = path.join(output, url.pathname, url.pathname.endsWith("/") ? "index.html" : "");

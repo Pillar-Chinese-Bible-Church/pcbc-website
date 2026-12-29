@@ -13,7 +13,22 @@ import { activeProject } from "../../google/storage.mjs";
 import { productionReader } from "../../google/shadow-reader.mjs";
 import { publisherV2 } from "../../google/publisher-v2.mjs";
 
-export async function start({ data = fixture(), at = initial, build = "b".repeat(64) } = {}) {
+// Only the default starting release is identical across tests in this process.
+// Keep its bytes private. Tests can corrupt or remove their own copies.
+let baseline;
+function startingRelease(data, dir, at, key, useBaseline) {
+  if (useBaseline && baseline) return baseline;
+  const { manifest } = render(data, dir, at, key);
+  const files = Object.keys(manifest.files).map(path =>
+    [path, readFileSync(join(dir, "output/files", path))]);
+  const release = { manifest, files };
+  if (useBaseline) baseline = release;
+  return release;
+}
+
+export async function start({ data, at = initial, build = "b".repeat(64) } = {}) {
+  const useBaseline = data === undefined && at === initial;
+  if (data === undefined) data = fixture();
   const dir = mkdtempSync(join(tmpdir(), "pcbc-publisher-v2-"));
   const close = () => rmSync(dir, { recursive: true, force: true });
   const key = "fixture-only";
@@ -28,11 +43,12 @@ export async function start({ data = fixture(), at = initial, build = "b".repeat
   }
   let manifest;
   try {
-    ({ manifest } = render(data, dir, at, key));
+    const release = startingRelease(data, dir, at, key, useBaseline);
+    manifest = structuredClone(release.manifest);
     const prefix = "releases/" + manifest.releaseId + "/";
     objects.set(prefix + "manifest.json", Buffer.from(canonical(manifest)));
-    for (const path of Object.keys(manifest.files))
-      objects.set(prefix + "files/" + path, readFileSync(join(dir, "output/files", path)));
+    for (const [path, bytes] of release.files)
+      objects.set(prefix + "files/" + path, Buffer.from(bytes));
     for (const bytes of Object.values(data.media)) objects.set("publisher-media/" + digest(bytes), bytes);
     for (const [name, doc] of memory(data, manifest.releaseId, manifest.rendererDigest).docs) {
       if (name === "website/active") {
