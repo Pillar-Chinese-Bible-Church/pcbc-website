@@ -1,10 +1,10 @@
-import { writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { mkdir, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { inspect } from "../google/canonical.mjs";
 import { approved } from "./snapshot.mjs";
 import assert from "node:assert/strict";
 import { posterVariants } from "./media.mjs";
-import { canonical, digest, id, safePath } from "../google/release.mjs";
+import { canonical, digest, id, safePath, imageOverlap, overlapIndex, variant, overlapMs, overlapLimit } from "../google/release.mjs";
 import { mediaIndex, requireInput, uuid, keys, hydrate } from "../google/direct-content.mjs";
 import { sameWindow } from "../google/preview-cache.mjs";
 import { render } from "../google/direct-render.mjs";
@@ -34,23 +34,40 @@ export function publishedAssets(store, base) {
     }
     assert.equal(pointer.fields.staticReleaseId.stringValue, base.manifest.releaseId);
     const files = { ...base.manifest.files };
+    const aliases = new Map();
+    const overlap = await imageOverlap(files, base.bytes);
     for (const path of Object.keys(files)) if (/^images\/bulletins\/\d/.test(path)) delete files[path];
     const index = await assetIndex(store, pointer);
     for (const [name, sha256] of Object.entries(index)) {
       assert.match(name, safePath);
       assert.match(sha256, id);
+      // Old v2 indexes included dated cover aliases. They cannot determine
+      // the current cover after a removal or a return to the base artwork.
+      if (name.startsWith("images/bulletins/")) continue;
+      if (files[name]) assert.equal(files[name].sha256, sha256);
       files[name] = { sha256 };
+      delete overlap[name];
     }
+    // A re-approved variant in v2 no longer inherits an obsolete deadline
+    // from the frozen base. All other carried URLs keep their original TTL.
+    const deadlines = Buffer.from(canonical(overlap));
+    if (files[overlapIndex]) files[overlapIndex] = { size: deadlines.length, sha256: digest(deadlines) };
     for (const row of view.content.sermons.items) {
       if (!row.bulletin) continue;
       const name = "images/bulletins/" + row.date + "/cover.jpg";
-      files[name] = files[name] || files["images/bulletins/default.jpg"];
+      const cover = row.bulletin.email_cover;
+      const target = cover ? "images/bulletin-" + cover.sha256 + ".jpg" : "images/bulletins/default.jpg";
+      assert(files[target] && (!cover || files[target].sha256 === cover.sha256));
+      aliases.set(name, target);
+      files[name] = files[target];
     }
     return {
       manifest: { ...view.summary, rendererDigest: pointer.fields.rendererDigest.stringValue, files },
       async bytes(name) {
-        if (!Object.hasOwn(index, name))
-          return base.bytes(/^images\/bulletins\/\d/.test(name) ? "images/bulletins/default.jpg" : name);
+        assert(Object.hasOwn(files, name));
+        if (name === overlapIndex) return deadlines;
+        name = aliases.get(name) ?? name;
+        if (!Object.hasOwn(index, name)) return base.bytes(name);
         const bytes = await store.read("pilot-assets/" + index[name]);
         assert.equal(digest(bytes), index[name]);
         return bytes;
@@ -59,32 +76,49 @@ export function publishedAssets(store, base) {
   };
 }
 
-async function stage(store, { data, view, pointer, now }) {
+async function stage(store, { data, view, pointer, now }, assets) {
+  const current = await assets?.(view.summary.releaseId, pointer, view);
+  const overlap = current ? await imageOverlap(current.manifest.files, current.bytes) : {};
   const index = await assetIndex(store, pointer);
   for (const path of Object.keys(index)) if (path.startsWith("images/bulletins/")) delete index[path];
+  // Resolve against the exact active snapshot and verify bytes before
+  // reusing a base or previously indexed asset. A hash collision or corrupt
+  // activated object must stop publication, even if the input is unchanged.
+  async function include(path, bytes) {
+    const sha = digest(bytes);
+    const existing = current?.manifest.files[path];
+    if (existing) {
+      assert.equal(existing.sha256, sha);
+      assert.equal(digest(await current.bytes(path)), sha);
+      if (!Object.hasOwn(overlap, path)) return;
+    }
+    if (Object.hasOwn(index, path)) {
+      assert.equal(index[path], sha);
+      assert.equal(digest(await store.read("pilot-assets/" + sha)), sha);
+      return;
+    }
+    assert.equal(await store.put("pilot-assets", bytes), sha);
+    index[path] = sha;
+  }
   const media = mediaIndex(data);
   for (const [name, bytes] of Object.entries(data.media)) {
     if (view.media[name] !== media[name]) assert.equal(await store.put("publisher-media", bytes), media[name]);
-    if (name.startsWith("bulletin-")) index["images/" + name] = await store.put("pilot-assets", bytes);
-  }
-  for (const row of data.content.sermons.items) {
-    const cover = row.bulletin?.email_cover;
-    if (cover) index["images/bulletins/" + row.date + "/cover.jpg"] = cover.sha256;
+    if (name.startsWith("bulletin-")) await include("images/" + name, bytes);
   }
   for (const [path, bytes] of await publicPosters(data, now, [])) {
-    if (index[path] === digest(bytes)) continue;
-    index[path] = await store.put("pilot-assets", bytes);
-    for (const file of await posterVariants(bytes)) {
-      const key = file.url.slice(1);
-      const sha = await store.put("pilot-assets", Buffer.from(file.buffer));
-      assert(!Object.hasOwn(index, key) || index[key] === sha);
-      index[key] = sha;
-    }
+    await include(path, bytes);
+    for (const file of await posterVariants(bytes))
+      await include(file.url.slice(1), Buffer.from(file.buffer));
   }
-  return store.put("pilot-assets", Buffer.from(canonical(index)));
+  const bytes = Buffer.from(canonical(index));
+  const sha = digest(bytes);
+  if (pointer.fields.directVersion.integerValue === "2" && pointer.fields.assetDigest.stringValue === sha)
+    return sha;
+  assert.equal(await store.put("pilot-assets", bytes), sha);
+  return sha;
 }
 
-export function dataPublisher({ store, clock, build, preview, mode }) {
+export function dataPublisher({ store, clock, build, preview, mode, assets }) {
   assert.equal(mode, "local-data-v2");
   async function publish(request) {
     keys(request, ["approvalId", "previewDigest", "input"]);
@@ -110,7 +144,7 @@ export function dataPublisher({ store, clock, build, preview, mode }) {
       const sourceSha = content.sourceSha;
       const releaseId = hash(["local-data-v2", build, approvalId, requestHash, contentRevision]);
       return await store.exclusive(releaseId, async lease => {
-        const assetDigest = await stage(store, prepared);
+        const assetDigest = await stage(store, prepared, assets);
         const result = { releaseId, sourceSha, contentRevision, previousSha: view.summary.sourceSha, approvalId, expiredAt: null };
         const fields = { releaseId: string(releaseId), sourceSha: string(sourceSha), contentRevision: string(contentRevision),
           staticReleaseId: pointer.fields.staticReleaseId ?? pointer.fields.releaseId,
@@ -148,7 +182,8 @@ export async function recover({ store, dir, contactKey, clock, build, assets }) 
   const view = await approved(store, pointer, build);
   assert.equal(view.summary.releaseId, pointer.fields.releaseId.stringValue);
   const data = await hydrate(store, view);
-  const { manifest } = render(data, dir, clock(), contactKey, undefined, undefined, Date.parse(pointer.fields.calendarAt.stringValue));
+  const now = clock();
+  const { manifest } = render(data, dir, now, contactKey, undefined, undefined, Date.parse(pointer.fields.calendarAt.stringValue));
   assert.equal(manifest.sourceSha, view.summary.sourceSha);
   assert.equal(manifest.contentRevision, view.summary.contentRevision);
   // Restore historical poster links from both the static pin and every
@@ -156,16 +191,40 @@ export async function recover({ store, dir, contactKey, clock, build, assets }) 
   const release = await assets(view.summary.releaseId, pointer, view);
   const out = join(dir, "output");
   const { releaseId, ...body } = manifest;
+  // Previously linked versions may still be in cached HTML when switching
+  // back to a full release. Keep existing deadlines and never silently cut
+  // a live URL if the cumulative pilot index exceeds the v1 overlap budget.
+  const prior = await imageOverlap(release.manifest.files, release.bytes);
+  const deadlines = {};
+  let retainedBytes = 0;
   for (const [name, entry] of Object.entries(release.manifest.files)) {
-    if (!/^images\/(?:bulletin-[a-f0-9]{64}\.jpg|event-[a-z0-9-]+-[a-f0-9]{16}\.(?:jpe?g|png|webp))$/.test(name)) continue;
+    const resized = variant.test(name);
+    if (!resized && !/^images\/(?:bulletin-[a-f0-9]{64}\.jpg|event-[a-z0-9-]+-[a-f0-9]{16}\.(?:jpe?g|png|webp))$/.test(name)) continue;
     if (body.files[name]) {
       assert.equal(body.files[name].sha256, entry.sha256);
       continue;
     }
+    if (resized) {
+      const until = prior[name] ?? now + overlapMs;
+      if (until <= now) continue;
+      deadlines[name] = until;
+      assert(Object.keys(deadlines).length <= overlapLimit.count, "Recovery overlap count exceeded");
+    }
     const bytes = await release.bytes(name);
     assert.equal(digest(bytes), entry.sha256);
+    if (resized) {
+      retainedBytes += bytes.length;
+      assert(retainedBytes <= overlapLimit.bytes, "Recovery overlap bytes exceeded");
+    }
     await writeFile(join(out, "files", name), bytes, { flag: "wx" });
     body.files[name] = { size: bytes.length, sha256: entry.sha256 };
+  }
+  if (Object.keys(deadlines).length) {
+    const file = join(out, "files", overlapIndex);
+    const bytes = Buffer.from(canonical(deadlines));
+    await mkdir(dirname(file), { recursive: true });
+    await writeFile(file, bytes, { flag: "wx" });
+    body.files[overlapIndex] = { size: bytes.length, sha256: digest(bytes) };
   }
   const next = hash(body);
   if (next !== releaseId) await writeFile(join(out, "manifest.json"), canonical({ ...body, releaseId: next }));
