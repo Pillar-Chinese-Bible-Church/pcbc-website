@@ -1,6 +1,11 @@
 // Fixed interface wording (menu, labels, buttons). Editors change page content in the YAML files instead.
 export default {
   "zh-Hans": {
+    loading: {
+      open: "打开完整页面", error: "内容暂时无法加载。",
+      sermons: "正在加载主日崇拜…", lessons: "正在加载主日学…", bulletin: "正在加载周报…", events: "正在加载活动…",
+      search: "正在加载搜索内容…", searchError: "暂时无法搜索。您仍可浏览下方的内容。", retry: "重试",
+    },
     nav: { sermons: "主日崇拜", about: "关于我们", life: "教会生活", events: "近期活动", sunday: "主日崇拜", groups: "团契小组", beliefs: "信仰告白", giving: "奉献", contact: "联系我们" },
     menu: "菜单", close: "关闭", langGroup: "语言", sundayResources: "主日资源",
     notFound: { title: "找不到这个页面", description: "链接可能已过期，或页面已搬移。您可以返回首页查找最新信息。" },
@@ -11,6 +16,8 @@ export default {
     skip: "跳到正文", askAbout: "询问", videoPending: "视频链接待确认，欢迎联系教会。",
     events: {
       previous: "上一组活动", next: "下一组活动",
+      more: "更多活动", view: "查看活动", empty: "目前没有即将举行的活动。", count: "已显示 {count} 项活动。",
+      error: "暂时无法加载活动。", refreshed: "活动有更新，已刷新列表。",
       sample: "示例活动 · 非真实安排", details: "活动详情", back: "← 返回近期活动",
       info: "活动信息", when: "时间", where: "地点", joining: "参加方式", until: "至",
       timezone: "美国太平洋时间", about: "活动介绍", register: "报名参加", directions: "查看路线", calendar: "添加到日历",
@@ -19,6 +26,11 @@ export default {
     sep: "：", // between a name and its time in the footer
   },
   "zh-Hant": {
+    loading: {
+      open: "開啟完整頁面", error: "內容暫時無法載入。",
+      sermons: "正在載入主日崇拜…", lessons: "正在載入主日學…", bulletin: "正在載入週報…", events: "正在載入活動…",
+      search: "正在載入搜尋內容…", searchError: "暫時無法搜尋。您仍可瀏覽下方的內容。", retry: "重試",
+    },
     nav: { sermons: "主日崇拜", about: "關於我們", life: "教會生活", events: "近期活動", sunday: "主日崇拜", groups: "團契小組", beliefs: "信仰告白", giving: "奉獻", contact: "聯絡我們" },
     menu: "選單", close: "關閉", langGroup: "語言", sundayResources: "主日資源",
     notFound: { title: "找不到這個頁面", description: "連結可能已過期，或頁面已搬移。您可以返回首頁查找最新資訊。" },
@@ -29,6 +41,8 @@ export default {
     skip: "跳到正文", askAbout: "詢問", videoPending: "影片連結待確認，歡迎聯絡教會。",
     events: {
       previous: "上一組活動", next: "下一組活動",
+      more: "更多活動", view: "查看活動", empty: "目前沒有即將舉行的活動。", count: "已顯示 {count} 項活動。",
+      error: "暫時無法載入活動。", refreshed: "活動有更新，已重新載入列表。",
       sample: "示例活動 · 非真實安排", details: "活動詳情", back: "← 返回近期活動",
       info: "活動資訊", when: "時間", where: "地點", joining: "參加方式", until: "至",
       timezone: "美國太平洋時間", about: "活動介紹", register: "報名參加", directions: "查看路線", calendar: "加入行事曆",
@@ -37,6 +51,11 @@ export default {
     sep: "：",
   },
   en: {
+    loading: {
+      open: "Open full page", error: "We couldn’t load this section.",
+      sermons: "Loading sermons…", lessons: "Loading Sunday School…", bulletin: "Loading the bulletin…", events: "Loading events…",
+      search: "Preparing search…", searchError: "Search is unavailable. You can still browse below.", retry: "Retry",
+    },
     nav: { sermons: "Sunday Worship", about: "About Us", life: "Church Life", events: "Events", sunday: "Sunday Worship", groups: "Groups", beliefs: "Beliefs", giving: "Giving", contact: "Contact" },
     menu: "Menu", close: "Close", langGroup: "Language", sundayResources: "Sunday resources",
     notFound: { title: "Page not found", description: "This link may have expired or the page may have moved. Visit the homepage for current information." },
@@ -47,6 +66,8 @@ export default {
     skip: "Skip to content", askAbout: "Ask about", videoPending: "Video link to be confirmed. Please contact the church.",
     events: {
       previous: "Previous events", next: "Next events",
+      more: "More events", view: "View events", empty: "No upcoming events are scheduled.", count: "Upcoming events ({count})",
+      error: "We couldn’t load events.", refreshed: "The schedule changed. Showing the latest events.",
       sample: "Sample event · not an actual plan", details: "View event", back: "← Back to upcoming events",
       info: "Event information", when: "When", where: "Where", joining: "Joining", until: "Until",
       timezone: "US Pacific time", about: "About this event", register: "Register", directions: "Get directions", calendar: "Add to calendar",
