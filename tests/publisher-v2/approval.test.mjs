@@ -175,3 +175,39 @@ test("recovery materializes only the latest approved version and freezes until a
   const reversed = await job(f,"rebuild",undefined,other).rebuild();
   await proof(f, "1", reversed.releaseId, false);
 });
+
+test("legacy writer cannot mutate enabled or frozen v1, including scheduled maintenance", async t => {
+  const f = await start();
+  t.after(f.close);
+  for (const frozen of [false,true]) {
+    const fields = f.docs.get("website/active").fields;
+    if (frozen) {
+      delete fields.dataPublisher;
+      fields.publicationFrozen = { booleanValue: true };
+      f.set("website/active", fields);
+    }
+    const old = mode => publisher({ store: f.store, build: f.build, clock: f.clock,
+      env: { ...f.env, PUBLISHER_MODE: mode } });
+    const portal = old("portal");
+    const active = await call(portal,"active");
+    assert.equal(active.publishingPaused,true);
+    assert.equal((await call(old("history"),"active")).releaseId, active.releaseId);
+    await call(portal,"preview",change(active,"Blocked"),409);
+    await call(portal,"publish",{ ...change(active,"Blocked"),approvalId:randomUUID(),previewDigest:other },409);
+    await call(old("expire"),"expire",{},409);
+    await assert.rejects(old("rebuild").rebuild(), /buildChanged/);
+    assert.equal(f.uploads.length,0);
+    assert.equal(f.commits.length,0);
+  }
+});
+
+test("cleanup receives only its exact lease token and explicitly enabled asset mode", async () => {
+  const { cleanupEnvironment } = await import("../../google/direct.mjs");
+  const updateTime = "2026-12-28T10:00:00.123456Z";
+  const lease = { candidate:"cleanup",release:{currentDocument:{updateTime}} };
+  const env = { PUBLISHER_MODE:"expire",RELEASE_CLEANUP:"dry-run",RELEASE_PINS:"[]",UNRELATED:"secret" };
+  assert.deepEqual(cleanupEnvironment(env,lease), { RELEASE_CLEANUP:"dry-run",RELEASE_PINS:"[]",RELEASE_CLEANUP_LEASE:updateTime });
+  assert.equal(cleanupEnvironment({ ...env, PUBLISHER_MODE:"rebuild", RELEASE_ASSET_CLEANUP:"active" },lease).RELEASE_ASSET_CLEANUP,"active");
+  assert.throws(() => cleanupEnvironment({ ...env,PUBLISHER_MODE:"portal" },lease));
+  assert.throws(() => cleanupEnvironment(env,{ ...lease, candidate:other }));
+});

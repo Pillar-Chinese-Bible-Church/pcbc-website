@@ -2,6 +2,7 @@
 // are reachable only through the validated active release and its index.
 import assert from "node:assert/strict";
 import { canonical, digest, id, sha, imageOverlap, overlapIndex, overlapLimit, variant } from "./release.mjs";
+import { parseHTML } from "linkedom";
 import { releaseReader } from "./storage.mjs";
 
 export const original = /^images\/(?:bulletin-([a-f0-9]{64})\.jpg|event-[a-z0-9]+(?:-[a-z0-9]+)*-([a-f0-9]{16})\.(?:jpe?g|webp|png))$/;
@@ -101,7 +102,19 @@ export async function priorIndex(source, pointer, view, base) {
     if (!original.test(name)) continue;
     assert.equal(files[name].sha256, view.media[name.slice(7)]);
     const html = (await base.bytes("events/" + row.slug + "/index.html")).toString();
-    const paths = [...html.matchAll(/\/(img\/[A-Za-z0-9_-]{10}-\d+\.(?:jpeg|webp))/g)].map(m => m[1]);
+    const { document } = parseHTML(html);
+    const paths = [];
+    for (const tag of document.querySelectorAll(".event-description img, .event-description source")) {
+      for (const key of ["src", "srcset"]) {
+        const attr = tag.getAttribute(key);
+        if (!attr) continue;
+        for (const item of attr.split(",")) {
+          const path = item.trim().split(/\s+/)[0];
+          assert(path.startsWith("/") && variant.test(path.slice(1)));
+          paths.push(path.slice(1));
+        }
+      }
+    }
     index.posters[name] = [...new Set(paths)].sort();
   }
   return verifiedIndex(index, files);

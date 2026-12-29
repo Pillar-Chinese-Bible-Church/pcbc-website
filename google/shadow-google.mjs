@@ -52,7 +52,10 @@ function transport(settings, request, allowMixed = false) {
     const pointer = await doc("website/active");
     const { fields } = pointer;
     const data = allowMixed && fields.directVersion.integerValue === "2";
+    if (fields.publicationFrozen) assert(fields.publicationFrozen.booleanValue === true && !fields.dataPublisher);
+    if (fields.dataPublisher) assert(fields.dataPublisher.booleanValue === true);
     if (data) {
+      assert(!fields.publicationFrozen && !fields.dataPublisher);
       assert.match(fields.staticReleaseId.stringValue, id);
       assert.equal(fields.websiteBuild.stringValue, settings.build);
     } else assert.equal(fields.directVersion.integerValue, "1");

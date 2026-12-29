@@ -39,12 +39,18 @@ async function receipt(store,approvalId,requestHash){
   return record.result;
 }
 
+export function cleanupEnvironment(env,lease){
+  assert(["expire","rebuild"].includes(env.PUBLISHER_MODE));
+  assert.equal(lease.candidate,"cleanup");
+  const stamp=lease.release.currentDocument.updateTime;
+  assert(Number.isFinite(Date.parse(stamp)));
+  return {RELEASE_CLEANUP:env.RELEASE_CLEANUP,RELEASE_PINS:env.RELEASE_PINS,
+    RELEASE_CLEANUP_LEASE:stamp,...(env.RELEASE_ASSET_CLEANUP==="active"?{RELEASE_ASSET_CLEANUP:"active"}:{})};
+}
 function cleanup(env,lease){
   if(!env.RELEASE_CLEANUP)return;
   const report=execFileSync("/usr/bin/python3",["-I","-B","/app/google/direct_retention.py"],{
-    env:{RELEASE_CLEANUP:env.RELEASE_CLEANUP,RELEASE_PINS:env.RELEASE_PINS,
-      RELEASE_CLEANUP_LEASE:lease.release.currentDocument.updateTime,
-      ...(env.RELEASE_ASSET_CLEANUP==="active"?{RELEASE_ASSET_CLEANUP:"active"}:{})},
+    env:cleanupEnvironment(env,lease),
     timeout:180000,stdio:"pipe",encoding:"utf8"});
   console.log(JSON.stringify({retention:JSON.parse(report)}));
 }
@@ -57,13 +63,18 @@ export function publisher({env=process.env,store=googleStore(),clock=Date.now,bu
   const key=env.RECAPTCHA_SITE_KEY;
   const activeView=publication?.activeView??readPublished;
   const processRequest=publication?.process??processCandidate;
+  function legacyAllowed(pointer){
+    return pointer?.fields?.directVersion?.integerValue==="1" &&
+      !pointer.fields.publicationFrozen && !pointer.fields.dataPublisher;
+  }
   async function execute(action,request,deadline=clock()+writeBudgetMs){
     try{
       const result=await reconcile(action,request,deadline);
       if(action==="publish")await discardPreview(store,request);
       return result;
     }finally{
-      if(action==="expire")await sweepPreviews(store,clock());
+      if(action==="expire" && (publication || legacyAllowed(await store.active())))
+        await sweepPreviews(store,clock());
     }
   }
   async function reconcile(action,request,deadline){
@@ -99,6 +110,7 @@ export function publisher({env=process.env,store=googleStore(),clock=Date.now,bu
       if(action==="render")requireInput(typeof request.path==="string");
     }else keys(request,[]);
     const pointer=await store.active();
+    if(!publication)requireInput(legacyAllowed(pointer),409,"buildChanged");
     const view=await activeView(store,pointer);
     const {releaseId:baseReleaseId}=view.summary;
     if(!rebuild){
@@ -117,6 +129,7 @@ export function publisher({env=process.env,store=googleStore(),clock=Date.now,bu
   async function retire(){
     if(env.RELEASE_CLEANUP)await store.exclusive("cleanup",async lease=>{
       await lease.verify();
+      if(!publication)requireInput(legacyAllowed(await store.active()),409,"buildChanged");
       cleanup(env,lease);
     });
   }
@@ -134,7 +147,7 @@ export function publisher({env=process.env,store=googleStore(),clock=Date.now,bu
           assert.match(activeBuild,id);
           const enabled=publication && !pointer.fields.publicationFrozen &&
             (pointer.fields.dataPublisher?.booleanValue===true || pointer.fields.directVersion.integerValue==="2");
-          const paused=pointer.fields.publicationFrozen || (publication && !enabled);
+          const paused=pointer.fields.publicationFrozen || (publication ? !enabled : pointer.fields.dataPublisher);
           return {...summary,content:editorial(content),build:activeBuild,...(paused?{publishingPaused:true}:{}),
             ...(enabled?{previewVersion:2,previewEpoch:digest(pointer.updateTime)}:{})};
         }

@@ -12,7 +12,7 @@ export function publisherV2({ env = process.env, ...options } = {}) {
     assert(recover);
     assert.match(expected, /^[a-f0-9]{64}$/);
   }
-  return publisher({ ...options, env: recover ? { ...env, PUBLISHER_MODE: "rebuild" } : env,
+  return publisher({ ...options, env: recover ? { ...env, PUBLISHER_MODE: "rebuild", RELEASE_CLEANUP: undefined, RELEASE_ASSET_CLEANUP: undefined } : env,
     publication: { activeView, process: context => processData(context, recover, expected) } });
 }
 
@@ -20,6 +20,8 @@ if (import.meta.main) {
   try {
     assert.equal(process.argv.length, 2);
     assert.match(process.env.MIRROR_BUILD ?? "", /^sha256:[a-f0-9]{64}$/);
+    if (process.env.PUBLISHER_MODE === "recover")
+      assert.match(process.env.RECOVERY_RELEASE_ID ?? "", /^[a-f0-9]{64}$/);
     const app = publisherV2();
     if (["rebuild", "recover"].includes(process.env.PUBLISHER_MODE)) {
       const { releaseId, sourceSha, contentRevision } = await app.rebuild();
