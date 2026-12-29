@@ -19,6 +19,14 @@ Use Node 22.12 or later in the 22 series. Run commands from the repository root.
 
 Browser tests serve built files from `_site/` through Playwright. Generate a fresh build with `npm run check` and install Chromium as below. For example, check the weekly schedule in all three languages with `npm run test:browser -- tests/browser/site.spec.js -g "weekly schedule"`. For lessons use `npm run test:browser -- tests/browser/sunday-school.spec.js`.
 
+## Writing efficient tests
+
+- **Name the regression.** Look for a test that already exercises the behavior. Add a labeled input to an existing case when the expected rule is the same. Keep separate coverage for independent failures such as a stale approval and a failed upload.
+- **Choose the smallest test that can catch it.** Test data rules in Node, generated links and metadata against rendered output, and browser behavior such as focus and navigation in Playwright. Keep a real render when the output itself is under test.
+- **Reuse expensive setup safely.** Share a starting render only for identical inputs. Copy mutable files, buffers and records for each test, as in the [publisher fixture](publisher-v2/fixture.mjs). Keep workers independent and verify cache misses still reach the [real renderer](direct-fallback.test.js).
+- **Control time.** Use a fixed clock for date boundaries. For retries, record the requested delays and assert their sequence and final outcome without sleeping. See the [storage tests](release-store.test.js).
+- **Measure and preserve coverage.** Find the slowest cases in the test output. Repeat the same focused command before and after with comparable cache and worker settings. Report timings and test counts. Before removing a case, identify where the same failure is still caught, including affected languages and publishing paths. Never skip cases or weaken assertions for speed.
+
 ## Run the full checks
 
 The required `check` status depends on two parallel jobs. The site job runs contract, generated-site and browser checks. The publisher job runs both Python suites and the publisher Node tests. Both must succeed.

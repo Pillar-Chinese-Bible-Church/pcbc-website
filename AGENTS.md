@@ -28,4 +28,6 @@ Read [the event contract](EVENT-CONTRACT.md) before changing event schemas, coll
 
 ## Verification
 
+When adding, changing or removing tests, follow [Writing efficient tests](tests/README.md#writing-efficient-tests).
+
 Run `npm run check:contract` first, then the [focused checks](tests/README.md#choose-a-check). Run `npm run check` before proposing a PR. Use the [full test sequence](tests/README.md#run-the-full-checks) for release verification. Report any checks you could not run. Update the relevant guide when behavior changes.
