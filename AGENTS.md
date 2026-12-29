@@ -5,7 +5,7 @@ Use [`$website-development`](.agents/skills/website-development/SKILL.md) to loc
 | Change | Start here |
 | --- | --- |
 | Copy, photos or weekly schedule | [Static content in Git](README.md#static-content-in-git) |
-| Page, language or interaction | [Page map](README.md#find-a-page) and [UI checklist](docs/BEST_PRACTICES.md#pages-and-interactions) |
+| Page, language or interaction | [Page map](README.md#find-a-page) and [UI checklist](docs/BEST_PRACTICES.md#pages-and-interactions) and [component loading rules](docs/BEST_PRACTICES.md#loading-dynamic-content) |
 | Load time, image delivery or caching | [Performance guide](docs/PERFORMANCE.md) |
 | Published records, previews or approvals | [Portal workflow](PORTAL-PUBLISHING.md) and [Firestore map](google/README.md#trace-a-publication) |
 | Build, hosting or recovery | [Release guide](AUTOMATIC-RELEASE.md) and [services](google/README.md) |

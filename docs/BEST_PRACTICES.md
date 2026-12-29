@@ -15,6 +15,16 @@
 - Check keyboard navigation, visible focus, meaningful image descriptions and accessible control names. Exercise empty results, pending actions and recoverable errors where applicable.
 - For time-sensitive UI, test both sides of a boundary in [church time](../lib/locales.js). Check the archive, current shortcut and dated link independently. For a weekly schedule change, compare the home timeline and site footer.
 
+### Loading dynamic content
+
+**Never use a page-wide loading bar for website navigation or component data.** Render the destination page first. Keep its heading, navigation, footer and available content usable while each section fetches what it needs.
+
+- Put a skeleton inside the waiting section. Match the final layout at each screen width, including the number of rows, thumbnail proportions, text lines and actions. Keep known headings, dates and links real. Replace only the pending content.
+- Prioritize what visitors can see. The homepage should make no sermon or lesson requests. Load event cards as the section approaches the viewport or immediately on an explicit jump to Events. Load search data on first use.
+- Keep existing cards visible when adding more. Show a localized status and mark only the changing region busy. Hide decorative shapes from assistive technology, respect reduced motion and preserve keyboard focus.
+- Offer retry in the affected section on failure. Show an empty state only after a successful response confirms it. Preserve working links and a server-rendered fallback without JavaScript.
+- Test with the data response held open. Verify that navigation works, the placeholder fits the final content and retry recovers without a page reload. Check all three languages and narrow screens. See the [archive tests](../tests/browser/archive-loading.spec.js) and [event tests](../tests/browser/event-pages.spec.js).
+
 ## Verification and documentation
 
 Start with a [focused regression check](../tests/README.md#choose-a-check). For a speed change, compare [measurements](PERFORMANCE.md) under the same conditions. Keep each rule in its owning guide and link to it. Verify the paths, headings and commands you change.
