@@ -32,6 +32,7 @@ COPY google/fields.mjs google/legacy-settings.mjs google/legacy-settings.json go
 COPY google/workspace.mjs google/direct-content.mjs google/release.mjs google/source-inventory.mjs google/
 COPY google/canonical.mjs google/canonical-reader.mjs google/review-headers.mjs google/reader.mjs google/
 COPY google/credentials.mjs google/storage.mjs google/server.mjs google/
+COPY google/shadow-cold.mjs google/canonical-active.mjs google/
 COPY google/shadow.mjs google/shadow-source.mjs google/shadow-source.json google/
 COPY google/shadow-reader.mjs google/shadow-google.mjs google/shadow-compare.mjs google/
 COPY pilot/reader.mjs pilot/pages.mjs pilot/media.mjs pilot/window.mjs pilot/snapshot.mjs pilot/

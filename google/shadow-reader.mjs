@@ -5,6 +5,8 @@ import { apex, verifyActiveForm } from "./canonical.mjs";
 import { websiteFromRelease } from "./reader.mjs";
 import { digest } from "./release.mjs";
 import { releaseReader } from "./storage.mjs";
+import { activeFromSource } from "./canonical-active.mjs";
+import { activeSelections, followSource } from "./shadow-google.mjs";
 import { approved } from "../pilot/snapshot.mjs";
 import { pilotReader } from "../pilot/reader.mjs";
 import { sermonData, sermonArchiveWeeks } from "../lib/sermons.js";
@@ -17,7 +19,7 @@ async function calendarStamp(release, view, now) {
   const { eventEnds, files } = release.manifest;
   const events = new Map(view.content.events.items.map(row => [row.slug, row]));
   let stamp;
-  for (const [slug, end] of Object.entries(eventEnds)) {
+  await Promise.all(Object.entries(eventEnds).map(async ([slug, end]) => {
     const event = events.get(slug);
     assert(event && Date.parse(event.end) === end);
     const path = "events/" + slug + "/calendar.ics";
@@ -27,7 +29,7 @@ async function calendarStamp(release, view, now) {
     stamp ??= Date.parse(day.slice(0,4) + "-" + day.slice(4,6) + "-" + day.slice(6) + "T" +
       time.slice(0,2) + ":" + time.slice(2,4) + ":" + time.slice(4) + "Z");
     assert.equal(bytes.toString(), eventCalendar(event, apex, stamp));
-  }
+  }));
   for (const row of events.values())
     if (Date.parse(row.end) > now) assert(Object.hasOwn(eventEnds, row.slug));
   return stamp ?? now;
@@ -54,13 +56,44 @@ export async function staticReference(source, settings, clock) {
   });
 }
 
-export async function shadowReader(source, settings, clock = Date.now, onRender) {
+async function timed(stages, key, action) {
+  const start = performance.now();
+  try { return await action(); }
+  finally { if (stages) stages[key] = performance.now() - start; }
+}
+
+async function snapshot(source, pointer, build) {
+  const names = ["websiteReleases/" + pointer.fields.releaseId.stringValue,
+    "websiteRevisions/" + pointer.fields.sourceSha.stringValue];
+  const docs = await Promise.all(names.map(name => source.doc(name)));
+  return approved({ doc: name => docs[names.indexOf(name)] }, pointer, build);
+}
+
+async function prepare(source, pointer, settings, clock, onRender, timings, current) {
   const { build, contactKey } = settings;
-  const { release, pointer } = await pinned(source, settings);
-  const view = await approved(source, pointer, build);
-  const calendarAt = await calendarStamp(release, view, clock());
+  const pin = pointer.fields.releaseId.stringValue;
+  const load = timed(timings, "manifestMs", async () => {
+    const release = await releaseReader(source)(pin);
+    for (const key of ["sourceSha", "contentRevision", "rendererDigest", "releaseId"])
+      assert.equal(release.manifest[key], pointer.fields[key].stringValue);
+    return release;
+  });
+  const loadView = timed(timings, "snapshotMs", () => snapshot(source, pointer, build));
+  const [release, view] = await Promise.all([load, loadView]);
   const { manifest } = release;
-  const index = JSON.parse(await release.bytes("assets/sermon-weeks.json"));
+  const [calendarAt, index] = await timed(timings, "assetsMs", () => Promise.all([
+    calendarStamp(release, view, clock()),
+    release.bytes("assets/sermon-weeks.json").then(bytes => JSON.parse(bytes)),
+    verifyActiveForm(release, contactKey),
+    // Warm the verified object reader while the other mandatory objects
+    // load. The template hashes are still checked before any response.
+    ...["site.css", "site.js", "lang.js", "sermons.js", "sermon-search.js"].map(name => release.bytes("assets/" + name)),
+    ...["assets/giving.js", "images/favicon.svg", "images/logo-pillar.svg", "img/church-logo-white.png",
+      "images/giving-zelle.webp", "assets/lesson-hills.webp"].map(async path => {
+      const file = path.replace(/^img\//, "images/");
+      assert.equal(digest(await release.bytes(path)), digest(readFileSync("src/" + file)));
+    }),
+  ]));
   assert.match(index.weeks[0], /^\d{4}-\d{2}-\d{2}$/);
   const weekAt = Date.parse(index.weeks[0] + "T12:00:00Z");
   const sermons = sermonData(view.content.sermons, weekAt);
@@ -77,39 +110,117 @@ export async function shadowReader(source, settings, clock = Date.now, onRender)
     assert(name.startsWith("images/") && hash && manifest.files[name]?.sha256 === hash);
     posters.set("publisher-media/" + hash, name);
   }
-  const store = { doc: source.doc, read: path => {
+  for (const [name, hash] of Object.entries(view.media))
+    if (name.startsWith("bulletin-")) assert.equal(manifest.files["images/" + name]?.sha256, hash);
+  const store = { doc: current, read: path => {
     assert(posters.has(path));
     return release.bytes(posters.get(path));
   } };
-  for (const path of ["assets/giving.js", "images/favicon.svg", "images/logo-pillar.svg",
-    "img/church-logo-white.png", "images/giving-zelle.webp", "assets/lesson-hills.webp"]) {
-    const file = path.replace(/^img\//, "images/");
-    assert.equal(digest(await release.bytes(path)), digest(readFileSync("src/" + file)));
-  }
-  const read = pilotReader({ store, clock, build, calendarAt, contactKey, onRender,
-    pinnedV1: { weekAt, eventEnds: manifest.eventEnds }, assets: async () => release });
-  const handle = async request => {
-    const result = await read(request);
-    if (new URL(request.url).pathname === "/assets/release.json" && result.ok) {
-      try { await source.doc("website/active"); }
-      catch { return new Response(null, { status: 503, headers: { "Cache-Control": "no-store" } }); }
-    }
-    return result;
-  };
+  const handle = pilotReader({ store, clock, build, calendarAt, contactKey, onRender, timings,
+    pinnedV1: { pointer, view, weekAt, eventEnds: manifest.eventEnds }, assets: async () => release });
   return { handle, manifest, content: view.content };
 }
 
-// For a separately IAM-protected service only. Never forward host, tokens,
-// credentials or cookies. The shadow marker carries its own build identity.
+const marker = "/assets/release.json";
+const unavailable = () => new Response(null, { status: 503,
+  headers: { "Cache-Control": "no-store", "Retry-After": "5" } });
+
+export async function shadowReader(source, settings, clock = Date.now, onRender, timings) {
+  const pointer = await timed(timings, "pointerMs", () => source.doc("website/active"));
+  const prepared = await prepare(source, pointer, settings, clock, onRender, timings, source.doc);
+  return { ...prepared, async handle(request) {
+    const result = await prepared.handle(request);
+    if (new URL(request.url).pathname === marker && result.ok) {
+      try { await source.doc("website/active"); } catch { return unavailable(); }
+    }
+    return result;
+  } };
+}
+
+// Every response is bracketed by fresh Firestore reads. Never mutate an
+// in-flight generation. One new load is shared and becomes eligible only
+// after validation, a successful marker and an unchanged active pointer.
+export async function followingReader(settings, request = fetch, clock = Date.now, onRender) {
+  return privateService(await follow(followSource(settings, request), settings, clock, onRender, false));
+}
+
+// Offline rehearsal only. No Docker command selects this public policy.
+// A mixed-build revision may serve its own verified static bytes only.
+export async function productionReader(settings, request = fetch, clock = Date.now, onRender) {
+  return follow(activeSelections(settings, request), settings, clock, onRender, true);
+}
+
+async function follow(select, settings, clock, onRender, publicPolicy) {
+  let latest;
+  async function load(selected) {
+    const { pointer, source, identity } = selected;
+    let page;
+    if (publicPolicy && pointer.fields.websiteBuild.stringValue !== settings.build) {
+      await snapshot(source, pointer, settings.build);
+      const handle = activeFromSource({ get: source.get, activeFields: async () => pointer.fields },
+        { RECAPTCHA_SITE_KEY: settings.contactKey }, clock);
+      page = { handle };
+    } else {
+      page = await prepare(source, pointer, settings, clock, onRender, undefined, () => pointer);
+    }
+    const check = await page.handle(new Request(apex + marker));
+    assert(check.ok && check.headers.get("X-PCBC-Release") === selected.pin);
+    assert.equal(check.headers.get("X-PCBC-Build"), publicPolicy ? pointer.fields.websiteBuild.stringValue : settings.build);
+    assert.equal((await select()).identity, identity);
+    return page;
+  }
+  function ready(selected) {
+    if (latest?.identity !== selected.identity) {
+      const slot = { identity: selected.identity };
+      latest = slot;
+      slot.promise = load(selected).catch(error => {
+        if (latest === slot) latest = undefined;
+        throw error;
+      });
+    }
+    return latest.promise;
+  }
+  await ready(await select());
+  return async req => {
+    try {
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const selected = await select();
+        const page = await ready(selected);
+        const result = await page.handle(req);
+        if ((await select()).identity === selected.identity) return result;
+      }
+    } catch { return unavailable(); }
+    return unavailable();
+  };
+}
+
+// Cloud Run must enforce authenticated invocation before this adapter.
+// No browser-supplied origin, identity header or token is used as authority.
 export function privateService(handle) {
   return async request => {
     const { pathname, search } = new URL(request.url);
     const headers = { "Cache-Control": "private, no-store", "X-Robots-Tag": "noindex, nofollow" };
     if (!["GET", "HEAD"].includes(request.method)) return new Response(null, { status: 405, headers });
     if (pathname.startsWith("//") || pathname.startsWith("/api/")) return new Response(null, { status: 404, headers });
-    const response = await handle(new Request(apex + pathname + search, { method: request.method,
-      headers: { "Accept-Language": request.headers.get("Accept-Language") ?? "" } }));
-    for (const [key, value] of Object.entries(headers)) response.headers.set(key, value);
-    return response;
+    try {
+      const response = await handle(new Request(apex + pathname + search, { method: request.method,
+        headers: { "Accept-Language": request.headers.get("Accept-Language") ?? "",
+          Accept: request.headers.get("Accept") ?? "", "User-Agent": request.headers.get("User-Agent") ?? "" } }));
+      const output = new Headers(response.headers);
+      output.set("X-PCBC-Shadow-Cache-Control", output.get("Cache-Control") ?? "no-store");
+      for (const key of ["Build", "Release"]) {
+        const name = "X-PCBC-" + key;
+        if (response.ok && output.has(name)) output.set("X-PCBC-Shadow-" + key, output.get(name));
+        output.delete(name);
+      }
+      for (const [key, value] of Object.entries(headers)) output.set(key, value);
+      if (pathname === marker && response.ok && request.method === "GET") {
+        const { version, revision } = await response.json();
+        return Response.json({ version, revision, branch: "shadow" }, { headers: output });
+      }
+      return new Response(response.body, { status: response.status, headers: output });
+    } catch {
+      return new Response(null, { status: 503, headers: { ...headers, "Retry-After": "5" } });
+    }
   };
 }

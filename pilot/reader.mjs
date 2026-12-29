@@ -37,7 +37,7 @@ function cache(maxPages, maxBytes) {
 // One current snapshot and one Pacific window. Replacing either drops the
 // entire page cache in all languages. There is no draft input on this path.
 export function pilotReader({ store, clock, build, calendarAt, contactKey, assets, input, onRender,
-  pinnedV1, maxPages = 64, maxBytes = 4 << 20 }) {
+  pinnedV1, timings, maxPages = 64, maxBytes = 4 << 20 }) {
   assert.match(build, id);
   assert(Number.isSafeInteger(maxPages) && maxPages >= 0 && Number.isSafeInteger(maxBytes) && maxBytes >= 0);
   const engine = renderer(calendarAt, contactKey, input);
@@ -46,7 +46,8 @@ export function pilotReader({ store, clock, build, calendarAt, contactKey, asset
   const identity = pointer => canonical([build, pointer.updateTime, pointer.fields]);
 
   async function load(pointer) {
-    const view = await approved(store, pointer, build);
+    if (pinnedV1) assert.equal(identity(pointer), identity(pinnedV1.pointer));
+    const view = pinnedV1?.view ?? await approved(store, pointer, build);
     const { content, summary } = view;
     const release = await assets?.(summary.releaseId, pointer, view);
     const files = {};
@@ -56,11 +57,11 @@ export function pilotReader({ store, clock, build, calendarAt, contactKey, asset
       const manifest = release.manifest;
       for (const key of ["releaseId", "sourceSha", "contentRevision", "rendererDigest"])
         assert.equal(manifest[key], pointer.fields[key].stringValue);
-      for (const name of ["assets/site.css", "assets/contact.js", "assets/site.js", "assets/sermons.js", "assets/sermon-search.js"]) {
+      await Promise.all(["assets/site.css", "assets/contact.js", "assets/site.js", "assets/sermons.js", "assets/sermon-search.js"].map(async name => {
         const expected = name.endsWith(".css") ? templates.css : readFileSync(new URL("../src/" + name, import.meta.url));
         assert.equal(manifest.files[name].sha256, digest(expected));
         assert.equal(digest(await release.bytes(name)), digest(expected));
-      }
+      }));
       if (pinnedV1) assert.equal(digest(await release.bytes("assets/lang.js")), digest(templates.lang));
       // No fallback to published HTML or stale indexes for a missing route.
       for (const [name, entry] of Object.entries(manifest.files))
@@ -117,7 +118,10 @@ export function pilotReader({ store, clock, build, calendarAt, contactKey, asset
           if (!pending.has(name)) {
             const render = async () => {
               await onRender?.(name);
-              return Buffer.from(await window.views.render("/" + name));
+              const start = performance.now();
+              const body = Buffer.from(await window.views.render("/" + name));
+              if (timings) timings.renderMs += performance.now() - start;
+              return body;
             };
             // Keep the shared result available while the first response
             // rechecks its pointer. Overlapping cloud reads can finish
@@ -136,7 +140,12 @@ export function pilotReader({ store, clock, build, calendarAt, contactKey, asset
         if (response.status >= 500) return failure(request.method);
         if (!selected) return response;
         const { key, window, fresh } = selected;
-        if (fresh.size && identity(await active()) !== key) continue;
+        if (fresh.size) {
+          const start = performance.now();
+          const next = await active();
+          if (timings) timings.recheckMs += performance.now() - start;
+          if (identity(next) !== key) continue;
+        }
         const now = clock();
         if (now < window.from || now >= window.until) continue;
         if (response.ok) for (const [name, body] of fresh) window.pages.save(name, body);

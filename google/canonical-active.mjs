@@ -10,7 +10,12 @@ export function activeReader(env,request=fetch,clock=Date.now) {
   productionConfig(env);
   assert.equal(env.WEBSITE_DATABASE,"pcbc-website");
   assert.equal(env.WEBSITE_BUCKET,"pcbc-production-published-562809889891");
-  const source=googleSource(env,request);
+  return activeFromSource(googleSource(env,request),env,clock);
+}
+
+// Shared lazy v1 handler. The shadow benchmark supplies a strictly pinned
+// GET-only adapter. The live executable retains its production guards above.
+export function activeFromSource(source,env,clock=Date.now) {
   const current=releaseReader(source);
   const key=env.RECAPTCHA_SITE_KEY;
   if(env.PREVIOUS_CONTACT_SHA) assert.match(env.PREVIOUS_CONTACT_SHA,/^[a-f0-9]{64}$/);

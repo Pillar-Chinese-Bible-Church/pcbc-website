@@ -9,7 +9,7 @@ import { candidate } from "../../google/direct-content.mjs";
 import { digest, canonical } from "../../google/release.mjs";
 import { render } from "../../google/direct-render.mjs";
 import { compare } from "../../google/shadow-compare.mjs";
-import { shadowReader, privateService } from "../../google/shadow-reader.mjs";
+import { shadowReader, privateService, followingReader, productionReader } from "../../google/shadow-reader.mjs";
 import { shadowSettings, shadowSource } from "../../google/shadow-google.mjs";
 
 const directory = mkdtempSync(join(tmpdir(), "pcbc-shadow-"));
@@ -82,8 +82,11 @@ test("private service pins v1 and declines API access, submissions and stale mar
   const service = privateService(handle);
   const marker = await service(req("/assets/release.json"));
   assert.equal(marker.status, 200);
-  assert.equal(marker.headers.get("x-pcbc-build"), build);
-  assert.equal(marker.headers.get("x-pcbc-release"), manifest.releaseId);
+  assert.equal(marker.headers.get("x-pcbc-build"), null);
+  assert.equal(marker.headers.get("x-pcbc-release"), null);
+  assert.equal(marker.headers.get("x-pcbc-shadow-build"), build);
+  assert.equal(marker.headers.get("x-pcbc-shadow-release"), manifest.releaseId);
+  assert.equal((await marker.json()).branch, "shadow");
   assert.equal(marker.headers.get("cache-control"), "private, no-store");
   assert.match(marker.headers.get("x-robots-tag"), /noindex/);
   assert.equal((await service(req("/api/website-preview/fake/"))).status, 404);

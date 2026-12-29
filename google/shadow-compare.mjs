@@ -56,7 +56,7 @@ async function measured(handler, path, method) {
   return { response, body, ms: elapsed(start) };
 }
 
-export async function compare(settings, request = fetch, clock = Date.now) {
+export async function compare(settings, request = fetch, clock = Date.now, processCold) {
   const started = performance.now();
   const reference = shadowSource(settings, request), candidate = shadowSource(settings, request);
   const stats = { ok: false, code: "reference", paths: 0, images: 0, redirects: 0, missing: 0,
@@ -112,6 +112,10 @@ export async function compare(settings, request = fetch, clock = Date.now) {
     stats.code = "cold";
     stats.samples.cold = await check(list);
     assert(stats.freshRenders > 0);
+    if (processCold) {
+      assert.equal(reference.identity(), candidate.identity());
+      stats.samples.processCold = await processCold(reference.identity());
+    }
     const renders = stats.freshRenders;
     stats.code = "warm";
     const warm = [];

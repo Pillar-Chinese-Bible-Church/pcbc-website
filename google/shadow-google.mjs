@@ -17,52 +17,117 @@ export function shadowSettings(env, build) {
   return Object.freeze({ project, database, bucket, build, pin, baseBuild, contactKey });
 }
 
-// This capability can only GET the exact pointer, its immutable documents,
-// and the selected static release. It never accepts an origin or a raw URL.
-export function shadowSource(settings, request = fetch) {
-  const { project, database, bucket, pin, baseBuild } = settings;
+// One bounded pool per reader, including concurrent cold requests and complete
+// response bodies. A selected release has immutable, path-scoped capabilities.
+function transport(settings, request, allowMixed = false) {
+  const { project, database, bucket, baseBuild } = settings;
   const authorized = authorizedRequest(request);
   const root = "projects/" + project + "/databases/" + database + "/documents/";
-  let revision, identity;
   const reads = { documents: 0, objects: 0, objectBytes: 0 };
-  async function get(url) {
-    const response = await authorized(url, { method: "GET" });
-    assert(response.status === 200 && !response.redirected);
-    return response;
+  let active = 0;
+  const waiting = [];
+  async function get(url, decode) {
+    if (active < 6) active++;
+    else {
+      assert(waiting.length < 256);
+      await new Promise(resolve => waiting.push(resolve));
+    }
+    try {
+      const response = await authorized(url, { method: "GET" });
+      assert(response.status === 200 && !response.redirected);
+      return await decode(response);
+    } finally {
+      if (waiting.length) waiting.shift()();
+      else active--;
+    }
   }
   async function doc(path) {
-    assert(path === "website/active" || (revision && (path === "websiteReleases/" + pin ||
-      path === "websiteRevisions/" + revision)));
     reads.documents++;
-    const value = await (await get("https://firestore.googleapis.com/v1/" + root + path)).json();
+    const value = await get("https://firestore.googleapis.com/v1/" + root + path, res => res.json());
     assert.equal(value.name, root + path);
     assert(Number.isFinite(Date.parse(value.updateTime)));
-    if (path === "website/active") {
-      const { fields } = value;
-      assert.equal(fields.directVersion.integerValue, "1");
-      assert.equal(fields.websiteBuild.stringValue, baseBuild);
-      assert.equal(fields.releaseId.stringValue, pin);
-      assert.match(fields.sourceSha.stringValue, sha);
-      assert.match(fields.rendererDigest.stringValue, id);
-      assert.match(fields.contentRevision.stringValue, id);
-      const current = canonical([value.updateTime, fields]);
-      identity ??= current;
-      assert.equal(current, identity);
-      revision = fields.sourceSha.stringValue;
-    }
     return value;
   }
+  async function select() {
+    const pointer = await doc("website/active");
+    const { fields } = pointer;
+    assert.equal(fields.directVersion.integerValue, "1");
+    assert.match(fields.websiteBuild.stringValue, id);
+    if (!allowMixed) assert.equal(fields.websiteBuild.stringValue, baseBuild);
+    const pin = fields.releaseId.stringValue;
+    assert.match(pin, id);
+    const revision = fields.sourceSha.stringValue;
+    assert.match(revision, sha);
+    assert.match(fields.rendererDigest.stringValue, id);
+    assert.match(fields.contentRevision.stringValue, id);
+    const identity = canonical([pointer.updateTime, fields]);
+    const source = {
+      reads,
+      async doc(path) {
+        assert(path === "websiteReleases/" + pin || path === "websiteRevisions/" + revision);
+        return doc(path);
+      },
+      async get(release, name) {
+        assert(release === pin);
+        assert(name === "manifest.json" || (name.startsWith("files/") && safePath.test(name)));
+        const path = encodeURIComponent("releases/" + pin + "/" + name);
+        reads.objects++;
+        const bytes = await get("https://storage.googleapis.com/storage/v1/b/" + bucket + "/o/" + path + "?alt=media",
+          async res => Buffer.from(await res.arrayBuffer()));
+        reads.objectBytes += bytes.length;
+        return bytes;
+      },
+    };
+    return { source, pin, pointer, identity };
+  }
+  return { reads, select };
+}
+
+// Only the private HTTP service follows approved v1 switches. An incompatible
+// build must never receive a marker or an old page from the previous cache.
+export function followSource(settings, request = fetch) {
+  const { select } = transport(settings, request);
+  let renderer;
+  return async () => {
+    const selected = await select();
+    const digest = selected.pointer.fields.rendererDigest.stringValue;
+    if (!renderer) {
+      assert.equal(selected.pin, settings.pin);
+      renderer = digest;
+    }
+    assert.equal(digest, renderer);
+    return selected;
+  };
+}
+
+// Comparison mode stays pinned, including timestamp changes and ABA switches.
+export function shadowSource(settings, request = fetch) {
+  const { reads, select } = transport(settings, request);
+  let initial;
   return {
-    reads, doc,
+    reads,
+    identity: () => initial?.identity,
+    async doc(path) {
+      if (path === "website/active") {
+        const selected = await select();
+        assert.equal(selected.pin, settings.pin);
+        initial ??= selected;
+        assert.equal(initial.identity, selected.identity);
+        return selected.pointer;
+      }
+      assert(initial);
+      return initial.source.doc(path);
+    },
     async get(release, name) {
-      assert(revision && release === pin);
-      assert(name === "manifest.json" || (name.startsWith("files/") && safePath.test(name)));
-      const path = encodeURIComponent("releases/" + pin + "/" + name);
-      reads.objects++;
-      const response = await get("https://storage.googleapis.com/storage/v1/b/" + bucket + "/o/" + path + "?alt=media");
-      const bytes = Buffer.from(await response.arrayBuffer());
-      reads.objectBytes += bytes.length;
-      return bytes;
+      assert(initial);
+      return initial.source.get(release, name);
     },
   };
+}
+
+
+// Used only by the offline production-shaped rehearsal. The caller must
+// route every nonmatching code build through the verified static handler.
+export function activeSelections(settings, request) {
+  return transport(settings, request, true).select;
 }

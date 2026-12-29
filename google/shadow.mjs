@@ -4,26 +4,22 @@ let code = "configuration";
 try {
   const { verifyImage } = await import("./shadow-source.mjs");
   const build = verifyImage(process.env.SHADOW_BUILD);
-  const { shadowSettings, shadowSource } = await import("./shadow-google.mjs");
+  const { shadowSettings } = await import("./shadow-google.mjs");
   const settings = shadowSettings(process.env, build);
   const command = process.argv[2];
   if (process.argv.length !== 3 || !["compare", "serve"].includes(command)) throw Error();
   code = "startup";
   if (command === "compare") {
     const { compare } = await import("./shadow-compare.mjs");
-    const report = await compare(settings);
+    const { processCold } = await import("./shadow-cold.mjs");
+    const report = await compare(settings, fetch, Date.now, processCold);
     console.log(JSON.stringify({ ...report, sourceVerified: true }));
     if (!report.ok) process.exitCode = 1;
   } else {
-    const { shadowReader, privateService } = await import("./shadow-reader.mjs");
+    if (!process.env.K_SERVICE || !process.env.K_REVISION) throw Error();
+    const { followingReader } = await import("./shadow-reader.mjs");
     const { serve } = await import("./server.mjs");
-    const { apex } = await import("./canonical.mjs");
-    const { handle } = await shadowReader(shadowSource(settings), settings);
-    for (const path of ["/assets/release.json", "/sunday-school/"]) {
-      const probe = await handle(new Request(apex + path));
-      if (!probe.ok || probe.headers.get("X-PCBC-Build") !== build) throw Error();
-    }
-    serve(privateService(handle));
+    serve(await followingReader(settings));
   }
 } catch {
   console.log(JSON.stringify({ ok: false, code }));
