@@ -3,6 +3,8 @@ import test from "node:test";
 import { randomUUID } from "node:crypto";
 import { Worker } from "node:worker_threads";
 import { execFileSync } from "node:child_process";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import sharp from "sharp";
 import { start, call } from "./fixture.mjs";
 import { at, fixture } from "../rendering-pilot/fixture.mjs";
@@ -31,12 +33,16 @@ function verifyRetention(f, index) {
   if (!folder) return;
   const fields = f.docs.get("website/active").fields;
   const object = { size: String(Buffer.byteLength(canonical(index))) };
+  // Large manifests can stall a synchronous stdin pipe on macOS. Keep the
+  // synthetic payload inside the fixture's disposable workspace instead.
+  const path = join(f.dir, "retention-fixture.json");
+  writeFileSync(path, JSON.stringify([fields,index,f.manifest.files,object]));
   execFileSync("python3", ["-I","-B","-c", [
     "import json,sys", "sys.path.insert(0,sys.argv[1])", "import plan",
-    "fields,index,base,obj=json.load(sys.stdin)", "values=plan.data_identity(fields)",
+    "with open(sys.argv[2]) as source: fields,index,base,obj=json.load(source)", "values=plan.data_identity(fields)",
     "obj['md5Hash']=plan.gcs_md5(plan.canonical(index))",
     "plan.verify_index(index,values['assetDigest'],obj,base)",
-  ].join("\n"), folder], { input: JSON.stringify([fields,index,f.manifest.files,object]) });
+  ].join("\n"), folder, path], { timeout: 10000 });
 }
 
 test("verified media reuse, interrupted upload, immutable subscriber links, dated aliases, pruning and recovery", async t => {

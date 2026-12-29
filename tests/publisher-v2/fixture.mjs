@@ -90,7 +90,7 @@ export async function start({ data = fixture(), at = initial, build = "b".repeat
     return handle(new Request(env.WEBSITE_ORIGIN + path));
   }
   return { app, env, store, request, settings, build, clock, time, data, manifest, docs, objects,
-    flags, uploads, reads, commits, read, set, close };
+    flags, uploads, reads, commits, read, set, dir, close };
 }
 
 export async function call(app, path, input, status = 200) {
