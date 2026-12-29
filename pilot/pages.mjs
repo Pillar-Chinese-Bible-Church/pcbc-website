@@ -8,7 +8,7 @@ import { imageTransform } from "./image-transform.mjs";
 import { registerPages, registerFilters, imageOptions } from "../eleventy.config.js";
 import { eventData } from "../lib/events.js";
 import { lessonData } from "../lib/sunday-school.js";
-import { sermonData, assertUpcomingSermonLimit, sermonArchiveWeeks } from "../lib/sermons.js";
+import { assertSermon, sermonData, sermonRoutes, assertUpcomingSermonLimit, sermonArchiveWeeks } from "../lib/sermons.js";
 import { locales as langs } from "../lib/locales.js";
 import { digest, settings } from "../google/release.mjs";
 import { validateShape } from "../google/workspace.mjs";
@@ -20,6 +20,27 @@ import sermonUi from "../src/_data/sermonUi.js";
 import ui from "../src/_data/ui.js";
 
 const read = path => readFileSync("src/" + path, "utf8");
+// Resolve only the selected page. Never mutate shared template inputs while
+// requests for different languages and archive pages are running concurrently.
+async function resolveRow(records, item, path, data, content, v1, now, full) {
+  // Use only approved routing projections to size the destination page.
+  // The browser requests the populated component independently of the shell.
+  if (!full && (item.sermonArchivePage || (item.lessonPage && !item.lessonPage.lesson))) {
+    const archive = item.sermonArchivePage || item.lessonPage;
+    if (archive.current || archive.latest || archive.items.length) return { ...item, archivePending: true };
+  }
+  const sermon = async ref => ref && assertSermon(await records.row("sermons", ref));
+  if (item.sermonPage) {
+    const row = item.sermonPage;
+    return { sermonPage: { ...row, sermon: await sermon(row.sermon) } };
+  }
+  if (item.sermonArchivePage) {
+    const row = item.sermonArchivePage;
+    const [current, items] = await Promise.all([sermon(row.current), Promise.all(row.items.map(sermon))]);
+    return { sermonArchivePage: { ...row, current, items } };
+  }
+  return item;
+}
 const fixed = { langs, ui, contact, lessonUi, sermonUi, assets: assets(),
   deployment: { url: "https://pillarcbc.org" },
   ...Object.fromEntries(settings.map(key => [key, load(read("_data/" + key + ".yml"))])) };
@@ -64,13 +85,13 @@ export function renderer(calendarAt, contactKey, input = "src", transform = imag
   assert.match(contactKey, /^[A-Za-z0-9_-]{1,128}$/);
   const contactConfig = { mode: "production", key: contactKey, policy: deliveryPolicy(directEndpoint).contactPolicy };
   assert(Number.isFinite(calendarAt));
-  const { pages, css, lang } = templates(calendarAt);
-  return { css, lang, views(content, now, poster, v1, posterPaths, transforms) {
+  const { pages, css, lang, listing } = templates(calendarAt);
+  return { css, lang, views(content, now, poster, v1, posterPaths, transforms, records) {
     validateShape(content);
     assertUpcomingSermonLimit(content.sermons, now);
     // Recreate the v1 source context, not the HTML. The existing response
     // layer selects the current week and removes expired cards from it.
-    const sermons = sermonData(content.sermons, v1?.weekAt ?? now);
+    const sermons = (records ? sermonRoutes : sermonData)(content.sermons, v1?.weekAt ?? now);
     const archive = v1 ? sermonArchiveWeeks(sermons) : [{ week: sermons.bulletinSunday, prefix: "", data: sermons }];
     const lessons = lessonData(content.lessons);
     const source = v1 ? { ...content.events,
@@ -95,15 +116,16 @@ export function renderer(calendarAt, contactKey, input = "src", transform = imag
         const item = spec ? { [spec.alias]: row } : {};
         const path = page.url.render(item);
         assert(!routes.has(path), "Duplicate route");
-        routes.set(path, () => page.render(data, item));
+        routes.set(path, records ? async full => page.render(data,
+          await resolveRow(records, item, path, data, content, v1, now, full)) : () => page.render(data, item));
       }
     }
     return {
       paths: [...routes.keys()],
-      async render(path) {
+      async render(path, full = true) {
         const page = routes.get(path);
         if (!page) return undefined;
-        const body = page();
+        const body = await page(full);
         if (!path.endsWith(".html")) return body;
         const images = events.items.filter(e => e.image && body.includes('src="' + e.image + '"'));
         if (!poster || !images.length) return transform(body, path);
