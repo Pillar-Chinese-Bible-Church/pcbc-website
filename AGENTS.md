@@ -1,22 +1,31 @@
-# Shared website / portal event contract
+# Working on the PCBC website
 
-Read `EVENT-CONTRACT.md` before changing event schemas, collection structure, CMS
-fields, validation or event templates. The church portal is a separate deployed
-consumer in `Pillar-Chinese-Bible-Church/pcbc-dashboard`.
+Use [`$website-development`](.agents/skills/website-development/SKILL.md) to locate the code, content owner and tests for a website task. Read the guides that apply to the change.
 
-- `schemas/event-v1.schema.json` must match the portal's
-  `src/features/website/event-v1.schema.json` exactly after JSON parsing/stringifying,
-  including property order. Even making a field optional can break portal listing.
-- Keep required data when hiding a field in templates. Do not remove `joining`
-  merely because the public event page does not display it.
-- Run `npm run check:contract` first and `npm run check` before proposing a PR.
-  A schema mismatch is an integration failure; do not update the compatibility
-  lock merely to silence it. Follow the coordinated rollout in `EVENT-CONTRACT.md`.
-- Code and layout merges use AUTOMATIC-RELEASE.md. Coordinate shared schema migrations separately. Portal event
-  content may publish only through explicit reviewed approval and the guarded flow
-  in `PORTAL-PUBLISHING.md`. Keep its contract in sync with the portal and preserve
-  exact-target, provenance and full-diff checks.
-- Scheduled content retention removes published events seven days after their
-  end time. Published past sermons are kept indefinitely.
-  Preserve samples, drafts, images, required checks, and verified production
-  synchronization before applying a cleanup.
+| Change | Start here |
+| --- | --- |
+| Copy, photos or weekly schedule | [Static content in Git](README.md#static-content-in-git) |
+| Page, language or interaction | [Page map](README.md#find-a-page) and [UI checklist](docs/BEST_PRACTICES.md#pages-and-interactions) |
+| Load time, image delivery or caching | [Performance guide](docs/PERFORMANCE.md) |
+| Published records, previews or approvals | [Portal workflow](PORTAL-PUBLISHING.md) and [Firestore map](google/README.md#trace-a-publication) |
+| Build, hosting or recovery | [Release guide](AUTOMATIC-RELEASE.md) and [services](google/README.md) |
+
+Use fictional fixtures and offline services for local tests. Keep private drafts, personal details, message bodies and credentials out of Git and diagnostics.
+
+## Shared website / portal event contract
+
+Read [the event contract](EVENT-CONTRACT.md) before changing event schemas, collection structure, CMS fields, validation or event templates. The [Portal](https://github.com/Pillar-Chinese-Bible-Church/pcbc-dashboard) deploys separately.
+
+- Keep `schemas/event-v1.schema.json` identical to the Portal’s `src/features/website/event-v1.schema.json` after parsing and serializing JSON, including property order. Even making a field optional can hide every event.
+- Preserve required data when hiding a field in templates. Keep `joining` even when the public event page omits it.
+- Treat a mismatch as an integration failure. Follow the [coordinated rollout](EVENT-CONTRACT.md#changing-the-contract) before changing the compatibility lock.
+
+## Publishing and retention
+
+- Code and layout merges use [automatic releases](AUTOMATIC-RELEASE.md). Coordinate shared schema migrations separately.
+- Publish editorial changes only through [explicit Portal approval](PORTAL-PUBLISHING.md). Keep the [publisher contract](schemas/portal-publishing.json) in sync with the Portal. Preserve exact-target, provenance and full-diff checks.
+- Scheduled retention removes published events seven complete days after their end time. Published past sermons remain available indefinitely. Preserve samples, drafts, images, required checks and verified production synchronization during cleanup.
+
+## Verification
+
+Run `npm run check:contract` first, then the [focused checks](tests/README.md#choose-a-check). Run `npm run check` before proposing a PR. Use the [full test sequence](tests/README.md#run-the-full-checks) for release verification. Report any checks you could not run. Update the relevant guide when behavior changes.
