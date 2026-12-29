@@ -72,16 +72,18 @@ async function snapshot(source, pointer, build) {
   return approved({ doc: name => docs[names.indexOf(name)] }, pointer, build);
 }
 
-async function prepareData(source, pointer, settings, clock, onRender) {
+async function prepareData(source, pointer, settings, clock, onRender, reuse) {
   const { build, contactKey } = settings;
   const { staticBase, priorIndex, bindAssets, dataIdentity } = await import("./approved-assets.mjs");
   const identity = dataIdentity(pointer.fields);
   assert.equal(identity.websiteBuild, build);
-  const [view, base, { pilotReader }] = await Promise.all([
+  const [view, base, { pilotReader, byteCache }] = await Promise.all([
     snapshot(source, pointer, build), staticBase(source, pointer), import("../pilot/reader.mjs"),
   ]);
   const [index] = await Promise.all([priorIndex(source, pointer, view, base), verifyActiveForm(base, contactKey)]);
-  const release = bindAssets(source, pointer, view, base, index, clock());
+  reuse.media ??= byteCache(128, 16 << 20);
+  reuse.transforms ??= byteCache(32, 2 << 20);
+  const release = bindAssets(source, pointer, view, base, index, clock(), reuse.media);
   const store = { doc: async () => pointer, read: async path => {
     const item = Object.entries(view.media).find(([name, hash]) =>
       name.startsWith("event-") && path === "publisher-media/" + hash);
@@ -89,7 +91,7 @@ async function prepareData(source, pointer, settings, clock, onRender) {
     return release.bytes("images/" + item[0]);
   } };
   const handle = pilotReader({ store, clock, build, contactKey, calendarAt: Date.parse(identity.calendarAt),
-    onRender, pinnedData: { pointer, view }, assets: async () => release });
+    onRender, transforms: reuse.transforms, pinnedData: { pointer, view }, assets: async () => release });
   return { handle };
 }
 
@@ -148,6 +150,14 @@ async function prepare(source, pointer, settings, clock, onRender, timings, curr
     assert(posters.has(path));
     return release.bytes(posters.get(path));
   } };
+  release.posterPaths = async name => {
+    // Retained events can share this URL but have no page in the full release.
+    const row = view.content.events.items.find(item => item.image === "/images/" + name &&
+      Object.hasOwn(manifest.eventEnds, item.slug));
+    assert(row);
+    const { posterPaths } = await import("./approved-assets.mjs");
+    return posterPaths(release, row.slug);
+  };
   const handle = pilotReader({ store, clock, build, calendarAt, contactKey, onRender, timings,
     pinnedV1: { pointer, view, weekAt, eventEnds: manifest.eventEnds }, assets: async () => release });
   return { handle, manifest, overlap, content: view.content };
@@ -200,12 +210,25 @@ export async function productionReader(settings, request = fetch, clock = Date.n
 
 async function follow(select, settings, clock, onRender, publicPolicy, timings) {
   class Superseded extends Error {}
+  // The existing multi-region homepage checks visit the reader every five
+  // minutes. Use the committed server timestamp, even after a cold start.
+  let nextWarning = 0;
+  function observeFreeze(pointer) {
+    if (!publicPolicy || !pointer.fields.publicationFrozen?.booleanValue) return;
+    const now = clock();
+    if (now >= nextWarning && now - Date.parse(pointer.updateTime) >= 15 * 60_000) {
+      nextWarning = now + 5 * 60_000;
+      console.warn(JSON.stringify({ pcbcPublishing: "frozen" }));
+    }
+  }
+
+  const reuse = {};
   let latest;
   async function load(selected) {
     const { pointer, source, identity } = selected;
     let page;
     if (publicPolicy && pointer.fields.directVersion.integerValue === "2") {
-      page = await prepareData(source, pointer, settings, clock, onRender);
+      page = await prepareData(source, pointer, settings, clock, onRender, reuse);
     } else if (publicPolicy && pointer.fields.websiteBuild.stringValue !== settings.build) {
       const view = await snapshot(source, pointer, settings.build);
       const handle = activeFromSource({ get: source.get, activeFields: async () => pointer.fields },
@@ -254,6 +277,7 @@ async function follow(select, settings, clock, onRender, publicPolicy, timings) 
           // The final pointer read can cross event expiry or a Pacific week
           // boundary even when the active Firestore version is unchanged.
           if (recheckWindow && !recheckWindow()) continue;
+          observeFreeze(selected.pointer);
           if (publicPolicy && result.ok && new URL(req.url).pathname === marker) {
             result.headers.set("X-PCBC-Direct-Version", selected.pointer.fields.directVersion.integerValue);
             if (selected.pointer.fields.directVersion.integerValue === "2" || selected.pointer.fields.dataPublisher?.booleanValue === true)

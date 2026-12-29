@@ -12,6 +12,12 @@ import { eventRetention } from "../lib/events.js";
 import { bulletinFiles } from "../lib/bulletin-images.js";
 
 export { seed };
+// Measure the canonical editorial JSON, excluding media blobs and Git settings.
+export const contentLimit = 900_000;
+export function capacitySignal(contentBytes) {
+  if (contentBytes >= contentLimit * 0.85) return "capacity85";
+  if (contentBytes >= contentLimit * 0.70) return "capacity70";
+}
 export const filename=/^[A-Za-z0-9_-]+\.(?:jpe?g|webp|png)$/;
 export const uuid=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 export class Rejection extends Error {
@@ -130,7 +136,7 @@ function next(data,content,images,baseReleaseId,build){
   });
   requireInput(result.contentRevision!==data.contentRevision,409,"unchanged");
   content.sourceSha=digest(canonical(["pcbc-publish-v1",baseReleaseId,build,result.contentRevision])).slice(0,40);
-  requireInput(Buffer.byteLength(canonical(content))<900000,413,"contentLimit");
+  requireInput(Buffer.byteLength(canonical(content))<contentLimit,413,"contentLimit");
   return result;
 }
 export function expire(data,baseReleaseId,now,build) {

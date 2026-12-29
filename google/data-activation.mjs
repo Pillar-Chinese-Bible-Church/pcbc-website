@@ -4,7 +4,7 @@ import { posterVariants } from "../pilot/media.mjs";
 import { windowFor } from "../pilot/window.mjs";
 import { processCandidate } from "./direct-activation.mjs";
 import { retainMedia } from "./direct-render.mjs";
-import { readPublished, hydrate, expire, image, indexedCandidate, mediaIndex, requireInput } from "./direct-content.mjs";
+import { readPublished, hydrate, expire, image, indexedCandidate, mediaIndex, requireInput, capacitySignal } from "./direct-content.mjs";
 import { bindAssets, dataFields, dataIdentity, original, priorIndex, staticBase, staticVariants, verifiedIndex } from "./approved-assets.mjs";
 import { canonical, digest, id, overlapMs } from "./release.mjs";
 import { editorial } from "./workspace.mjs";
@@ -232,14 +232,21 @@ export async function processData(context, recover, expected) {
     approvalId: publish ? request.approvalId : null, expiredAt: publish ? null : now };
   const create = [["websiteRevisions/" + sourceSha, { ...result, media, contentVersion: 2 }]];
   if (publish) create.push(["websiteApprovals/" + result.approvalId, { requestHash, result }]);
-  return store.exclusive(releaseId, async lease => {
+  const serialized = canonical(editorial(content));
+  const receipt = await store.exclusive(releaseId, async lease => {
     requireInput(canonical(await store.active()) === canonical(pointer), 409, "stale");
     requireInput(sameWindow(data, now, clock()), 409, "previewChanged");
     await batch([...uploads], ([name, bytes]) => store.create(name, bytes, lease), lease);
     await lease.verify();
     const final = clock();
     requireInput(sameWindow(data, now, final) && sameWindow(data, now, final + commitMargin), 409, "previewChanged");
-    requireInput(await store.activateData(pointer, fields, canonical(editorial(content)), create, lease), 409, "stale");
+    requireInput(await store.activateData(pointer, fields, serialized, create, lease), 409, "stale");
     return result;
   }, deadline);
+  // Report committed data only. Neither preview requests nor rejected writes
+  // should page operators. The daily expiry also checks the active snapshot.
+  const contentBytes = Buffer.byteLength(serialized);
+  const pcbcPublishing = capacitySignal(contentBytes);
+  if (pcbcPublishing) console.log(JSON.stringify({ pcbcPublishing, contentBytes }));
+  return receipt;
 }

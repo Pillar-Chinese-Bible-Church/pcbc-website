@@ -9,7 +9,7 @@ import { productionConfig } from "./canonical.mjs";
 import { LeaseConflict,writeBudgetMs } from "./writer-lease.mjs";
 import { googleStore } from "./release-store.mjs";
 import { serve } from "./server.mjs";
-import { historical,image,keys,readPublished,Rejection,requireInput,uuid } from "./direct-content.mjs";
+import { capacitySignal,historical,image,keys,readPublished,Rejection,requireInput,uuid } from "./direct-content.mjs";
 import { render,retain } from "./direct-render.mjs";
 import { discardPreview,sweepPreviews } from "./preview-cache.mjs";
 
@@ -121,8 +121,11 @@ export function publisher({env=process.env,store=googleStore(),clock=Date.now,bu
     // The release and editorial index are verified above. An expiry with
     // nothing due needs no original uploads. Preview sweeping and normal
     // release retention still run in the outer handlers.
-    if(expireOnly && !eventRetention(view.content.events.items,clock()).expired.length)
+    if(expireOnly && !eventRetention(view.content.events.items,clock()).expired.length){
+      const contentBytes = Buffer.byteLength(canonical(editorial(view.content)));
+      console.log(JSON.stringify({ pcbcPublishing: capacitySignal(contentBytes) ?? "capacityOK", contentBytes }));
       return {...view.summary,unchanged:true};
+    }
     return processRequest({action,request,requestHash,pointer,view,store,clock,build,key,renderer,retention,deadline});
   }
 

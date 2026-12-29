@@ -1,4 +1,5 @@
 """Build, pin and verify reviewed images in the website registry."""
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import os
@@ -77,24 +78,36 @@ def build_all(fingerprint, target):
     tag(JOB, source, "retention-source-v2" if PROFILE == "data" else "retention-source")
     with open("google/deployed-source.sha256", "x") as out:
         print(fingerprint, file=out)
-    images, built = {}, {}
-    for name, (package, stage, _, module) in TARGETS.items():
-        if package in built:
-            images[name] = built[package]
-            continue
-        print("Building", name, flush=True)
-        repo = REGISTRY + package
-        image = repo + ":main-" + target + "-" + os.environ["GITHUB_RUN_ID"] + "-" + os.environ["GITHUB_RUN_ATTEMPT"]
-        subprocess.run(docker_build(stage, image, fingerprint), check=True)
-        check = "await import('./google/" + module + "');"
-        if stage == "canonical-rendered":
-            check += "if ((await import('./google/canonical-rendered.mjs')).verifyProduction() !== " + json.dumps(fingerprint) + ")process.exit(1)"
-        if name in PRIVATE:
-            check += "if((await import('./google/packaged.mjs')).packaged!==" + json.dumps(fingerprint) + ")process.exit(1)"
-        run("docker", "run", "--rm", "--network=none", "--entrypoint=node", image, "--input-type=module", "-e", check)
-        pushed = run("docker", "push", image)
-        digest, = re.findall(r"digest: (" + DIGEST + r")", pushed)
-        images[name] = repo + "@" + digest
-        built[package] = images[name]
-        tag(name, images[name], "incoming")
-    return images
+    return build_packages(fingerprint, target)
+
+
+def build_packages(fingerprint, target):
+    # Only independent image preparation overlaps. Keep one writer for
+    # incoming tags and all changes to the live environment serialized.
+    first = {}
+    for name, (package, *_) in TARGETS.items():
+        first.setdefault(package, name)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        tasks = {package: pool.submit(build_image, name, fingerprint, target)
+                 for package, name in first.items()}
+        built = {package: task.result() for package, task in tasks.items()}
+    for package, name in first.items():
+        tag(name, built[package], "incoming")
+    return {name: built[spec[0]] for name, spec in TARGETS.items()}
+
+
+def build_image(name, fingerprint, target):
+    package, stage, _, module = TARGETS[name]
+    print("Building", name, flush=True)
+    repo = REGISTRY + package
+    image = repo + ":main-" + target + "-" + os.environ["GITHUB_RUN_ID"] + "-" + os.environ["GITHUB_RUN_ATTEMPT"]
+    subprocess.run(docker_build(stage, image, fingerprint), check=True)
+    check = "await import('./google/" + module + "');"
+    if stage == "canonical-rendered":
+        check += "if ((await import('./google/canonical-rendered.mjs')).verifyProduction() !== " + json.dumps(fingerprint) + ")process.exit(1)"
+    if name in PRIVATE:
+        check += "if((await import('./google/packaged.mjs')).packaged!==" + json.dumps(fingerprint) + ")process.exit(1)"
+    run("docker", "run", "--rm", "--network=none", "--entrypoint=node", image, "--input-type=module", "-e", check)
+    pushed = run("docker", "push", image)
+    digest, = re.findall(r"digest: (" + DIGEST + r")", pushed)
+    return repo + "@" + digest

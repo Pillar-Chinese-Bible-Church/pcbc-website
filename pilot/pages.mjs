@@ -10,7 +10,7 @@ import { eventData } from "../lib/events.js";
 import { lessonData } from "../lib/sunday-school.js";
 import { sermonData, assertUpcomingSermonLimit, sermonArchiveWeeks } from "../lib/sermons.js";
 import { locales as langs } from "../lib/locales.js";
-import { settings } from "../google/release.mjs";
+import { digest, settings } from "../google/release.mjs";
 import { validateShape } from "../google/workspace.mjs";
 import assets from "../src/_data/assets.js";
 import contact from "../src/_data/contact.js";
@@ -65,7 +65,7 @@ export function renderer(calendarAt, contactKey, input = "src", transform = imag
   const contactConfig = { mode: "production", key: contactKey, policy: deliveryPolicy(directEndpoint).contactPolicy };
   assert(Number.isFinite(calendarAt));
   const { pages, css, lang } = templates(calendarAt);
-  return { css, lang, views(content, now, poster, v1) {
+  return { css, lang, views(content, now, poster, v1, posterPaths, transforms) {
     validateShape(content);
     assertUpcomingSermonLimit(content.sermons, now);
     // Recreate the v1 source context, not the HTML. The existing response
@@ -86,7 +86,7 @@ export function renderer(calendarAt, contactKey, input = "src", transform = imag
       getSermonPreviews: () => [], sermonPreviewEnabled: () => false,
     });
     data.sermonArchiveManifest.weeks = sermonArchiveWeeks(sermons).map(row => row.week);
-    const metadata = poster && posterMetadata(poster);
+    const metadata = poster && posterMetadata(poster, posterPaths);
     const routes = new Map();
     for (const page of pages) {
       const spec = page.pagination;
@@ -107,7 +107,16 @@ export function renderer(calendarAt, contactKey, input = "src", transform = imag
         if (!path.endsWith(".html")) return body;
         const images = events.items.filter(e => e.image && body.includes('src="' + e.image + '"'));
         if (!poster || !images.length) return transform(body, path);
-        return transform(body, path, await metadata(images.map(event => event.image)));
+        const stats = await metadata(images.map(event => event.image));
+        if (!transforms) return transform(body, path, stats);
+        // Share only identical public transform inputs within this build.
+        // Always regenerate the raw template and recheck its approved sizes.
+        const key = digest(JSON.stringify([path, body, [...stats]]));
+        const hit = transforms.get(key);
+        if (hit) return hit.toString();
+        const html = await transform(body, path, stats);
+        transforms.save(key, Buffer.from(html));
+        return html;
       },
     };
   } };

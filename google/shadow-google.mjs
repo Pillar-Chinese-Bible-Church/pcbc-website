@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { setTimeout as delay, setImmediate as tick } from "node:timers/promises";
 import { authorizedRequest } from "./credentials.mjs";
 import { productionConfig } from "./canonical.mjs";
 import { id, sha, safePath, canonical } from "./release.mjs";
@@ -17,6 +18,27 @@ export function shadowSettings(env, build) {
   return Object.freeze({ project, database, bucket, build, pin, baseBuild, contactKey });
 }
 
+// Read-only transport. One retry for a transient failure, including response
+// body interruption, within a single deadline. Never retry validation errors,
+// authorization failures, explicit retry delays or any publisher operation.
+async function read(authorized, url, decode) {
+  const deadline = performance.now() + 5500;
+  const remaining = () => Math.max(0, Math.floor(deadline - performance.now()));
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const response = await authorized(url, { method: "GET" }, { remaining });
+      if (response.status === 200 && !response.redirected) return await decode(response);
+      await response.body?.cancel();
+      if (response.redirected || response.headers.has("Retry-After") ||
+          ![408, 429, 500, 502, 503, 504].includes(response.status)) throw Error("Unavailable");
+    } catch (error) {
+      if (!(error?.name === "TimeoutError" || error instanceof TypeError && error.cause)) throw error;
+    }
+    if (attempt || remaining() < 300) throw Error("Unavailable");
+    await delay(80);
+  }
+}
+
 // One bounded pool per reader, including concurrent cold requests and complete
 // response bodies. A selected release has immutable, path-scoped capabilities.
 function transport(settings, request, allowMixed = false) {
@@ -33,9 +55,7 @@ function transport(settings, request, allowMixed = false) {
       await new Promise(resolve => waiting.push(resolve));
     }
     try {
-      const response = await authorized(url, { method: "GET" });
-      assert(response.status === 200 && !response.redirected);
-      return await decode(response);
+      return await read(authorized, url, decode);
     } finally {
       if (waiting.length) waiting.shift()();
       else active--;
@@ -144,5 +164,12 @@ export function shadowSource(settings, request = fetch) {
 // Used by the separately selected canonical reader. The caller must
 // route every nonmatching code build through the verified static handler.
 export function activeSelections(settings, request) {
-  return transport(settings, request, true).select;
+  const { select } = transport(settings, request, true);
+  // Batch only requests already waiting *before* the Firestore GET starts.
+  // A later recheck must never join an older in-flight pointer read.
+  let pending;
+  return () => pending ??= tick().then(() => {
+    pending = undefined;
+    return select();
+  });
 }

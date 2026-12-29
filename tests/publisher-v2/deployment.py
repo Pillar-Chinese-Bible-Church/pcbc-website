@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import sys
 import tempfile
+import threading
 import unittest
 from unittest.mock import patch
 
@@ -44,6 +45,35 @@ class Targets(unittest.TestCase):
             self.assertEqual("WEBSITE_BUILD="+BASE["build"] in cmd, profile != "full")
         with self.assertRaises(RuntimeError):
             cfg.release_targets("shadow-reader")
+
+    def test_only_independent_packages_overlap(self):
+        barrier = threading.Barrier(2, timeout=5)
+        def build(name, fingerprint, target):
+            if name in (cfg.READER, cfg.DELIVERY):
+                barrier.wait()
+            self.assertEqual((fingerprint, target), ("fingerprint", "target"))
+            return "image-" + name
+        with patch.object(registry, "build_image", side_effect=build) as worker, patch.object(registry, "tag") as tag:
+            images = registry.build_packages("fingerprint", "target")
+        self.assertEqual(worker.call_count, 3)
+        self.assertEqual(tag.call_count, 3)
+        self.assertEqual(list(images), list(cfg.TARGETS))
+        self.assertEqual(len(set(images.values())), 3)
+        self.assertEqual(len({images[n] for n in cfg.PRIVATE}), 1)
+        for name, image in images.items():
+            if name in (cfg.READER, cfg.DELIVERY):
+                self.assertEqual(image, "image-" + name)
+                tag.assert_any_call(name, image, "incoming")
+
+    def test_failed_package_prevents_incoming_promotion(self):
+        def build(name, *args):
+            if name == cfg.DELIVERY:
+                raise RuntimeError("smoke failed")
+            return name
+        with patch.object(registry, "build_image", side_effect=build), patch.object(registry, "tag") as tag:
+            with self.assertRaisesRegex(RuntimeError, "smoke failed"):
+                registry.build_packages("fingerprint", "target")
+            tag.assert_not_called()
 
     def test_only_exact_retention_package(self):
         files = {k:"0"*64 for k in registry.FILES}

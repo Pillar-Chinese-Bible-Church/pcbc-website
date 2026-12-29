@@ -115,6 +115,7 @@ test("verified media reuse, interrupted upload, immutable subscriber links, date
   }
   f.flags.block = name => name.startsWith("releases/");
   const original = await get("/en/events/outing/");
+  assert.equal(transforms, 0, "full-base public read reuses verified poster URLs");
   const old = Object.keys(f.manifest.files).filter(path => variant.test(path) && original.includes(path));
   assert.equal(old.length, 4);
   await text(1);
@@ -138,7 +139,9 @@ test("verified media reuse, interrupted upload, immutable subscriber links, date
   const result = await publish(approval);
   const newPaths = index().posters[edit.row.image.slice(1)];
   assert.equal(newPaths.length,4);
+  transforms = 0;
   const rendered = await get("/en/events/outing/");
+  assert.equal(transforms, 0, "data-only public read reuses verified poster URLs");
   for (const name of newPaths) {
     assert(rendered.includes(name));
     assert.equal(digest(await get("/" + name)), index().files[name].sha256);
@@ -152,6 +155,10 @@ test("verified media reuse, interrupted upload, immutable subscriber links, date
   const nextCover = await jpg("blue",1240,530);
   const changed = await publish(await prepare(bulletin(service,nextCover)));
   assert.deepEqual(await get(coverPath), nextCover);
+  const afterEdit = f.reads.length;
+  assert.deepEqual(await get("/en/events/outing/"), rendered);
+  assert.deepEqual(await get(edit.row.image), nextPoster);
+  assert(!f.reads.slice(afterEdit).some(path => path.startsWith("published-assets/")));
   assert.equal((await call(history,"revision/" + changed.sourceSha)).approvalId, changed.approvalId);
   await publish(await prepare(bulletin(service,null)));
   assert.deepEqual(await get(coverPath), await get("/images/bulletins/default.jpg"));
@@ -228,4 +235,24 @@ test("retiring posters keeps Git artwork and gallery widths, but expires poster-
   const pruned = await publish({ collection: "events", key: row.slug, row, media: {} });
   for (const name of onlyPoster) assert(!pruned.files[name]);
   for (const name of shared) assert.deepEqual(pruned.files[name], before.files[name]);
+});
+
+test("a retained expired event cannot hide the live event sharing its poster", async t => {
+  const { snapshot } = await import("../../google/workspace.mjs");
+  const content = fixture().content;
+  const bytes = await jpg("olive");
+  const { row } = poster(content.events.items[0], bytes);
+  content.events.items = [
+    { ...row, slug: "previous", start: "2026-12-26T11:30:00-08:00", end: "2026-12-26T12:00:00-08:00" },
+    row,
+  ];
+  const f = await start({ data: snapshot(content, () => bytes) });
+  t.after(f.close);
+  assert.deepEqual(Object.keys(f.manifest.eventEnds), [row.slug]);
+  for (const path of ["/", "/events/welcome/", "/en/events/welcome/", "/zh-hant/events/welcome/"]) {
+    const response = await f.read(path);
+    assert.equal(response.status, 200, path);
+    assert.match(await response.text(), /\/img\//);
+  }
+  assert.equal((await f.read("/events/previous/")).status, 404);
 });

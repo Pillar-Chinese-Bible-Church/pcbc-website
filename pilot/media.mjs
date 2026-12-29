@@ -5,6 +5,7 @@ import { mkdtemp, rm, mkdir, writeFile, symlink } from "node:fs/promises";
 import { bulletinFiles, verifyBulletinFiles } from "../lib/bulletin-images.js";
 import { Worker } from "node:worker_threads";
 import { imageOptions } from "../eleventy.config.js";
+import { variant } from "../google/release.mjs";
 import { staticFiles } from "../google/workspace.mjs";
 
 async function withImages(media, run) {
@@ -78,11 +79,42 @@ async function isolated(input, run) {
   }
 }
 
+// Use verified bytes for dimensions and the approved inventory for URLs.
+// A statsOnly urlFormat bypasses Eleventy’s process-wide path cache, even
+// for buffers. Never guess a variant or retain private bytes in the worker.
+async function approvedStats(read, paths, name) {
+  const [bytes, variants, { default: sharp }, { Image }] = await Promise.all([
+    read(name), paths(name), import("sharp"), import("@11ty/eleventy-img"),
+  ]);
+  const urls = new Set(variants);
+  assert(urls.size > 0 && urls.size === variants.length && variants.every(path => variant.test(path)));
+  assert(variants.every(path => path.slice(0, 14) === variants[0].slice(0, 14)), "Mixed poster variants");
+  const image = new Image(bytes, { ...imageOptions(), statsOnly: true, useCache: false,
+    urlFormat({ width, format }) {
+      const path = variants.find(path => path.endsWith("-" + width + "." + format));
+      assert(path && urls.delete(path), "Missing approved poster size");
+      return "/" + path;
+    },
+  });
+  const stats = image.getFullStats(await sharp(bytes).metadata());
+  assert.equal(urls.size, 0, "Unexpected approved poster size");
+  return stats;
+}
+
 // Share only derived dimensions and URLs inside one verified view. A new
 // release or time window gets a new map. A failed read remains retryable.
-export function posterMetadata(read) {
+export function posterMetadata(read, paths) {
   const cache = new Map();
   async function load(names) {
+    if (paths) {
+      const result = new Map();
+      // Limit the number of full-resolution images in memory on a homepage.
+      for (let start = 0; start < names.length; start += 3) {
+        await Promise.all(names.slice(start, start + 3).map(async name =>
+          result.set(name, await approvedStats(read, paths, name))));
+      }
+      return result;
+    }
     const media = {};
     for (const name of names) media[name] = await read(name);
     return withImages(media, dir => isolated(dir, send => send({ names })));

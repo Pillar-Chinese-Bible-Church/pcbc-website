@@ -62,3 +62,42 @@ test("only production renderer changes require a release", () => {
     assert.equal(plan(new Map(), files, [path]), path.startsWith("tests/") ? "reuse" : "build");
   }
 });
+
+test("approved poster inventory skips workers, shares exact transforms and rejects missing sizes", async t => {
+  const { Worker } = await import("node:worker_threads");
+  const { byteCache } = await import("../../pilot/reader.mjs");
+  const { posterVariants } = await import("../../pilot/media.mjs");
+  const { existsCache } = await import("../../node_modules/@11ty/eleventy-img/src/caches.js");
+  const seed = fixture(), data = candidate(seed, edit(seed), at, build);
+  const name = data.content.events.items[0].image.slice(8);
+  const read = async key => data.media[key];
+  const variants = (await posterVariants(await read(name))).map(file => file.url.slice(1));
+  const engine = renderer(at, "fixture");
+  const paths = prefixes.flatMap(prefix => [prefix + "/index.html", prefix + "/events/welcome/index.html"]);
+  const expected = await mediaWorkspace(data, async transform => {
+    const full = renderer(at, "fixture", "src", transform).views(data.content, at);
+    const pages = [];
+    for (const path of paths) pages.push(await full.render(path));
+    return pages;
+  });
+  t.mock.method(Worker.prototype, "postMessage", () => assert.fail("Unexpected poster worker"));
+  const cache = byteCache(32, 2 << 20);
+  const save = t.mock.method(cache, "save");
+  const view = (source, urls) => engine.views(source, at, read, undefined, () => urls, cache);
+  const render = views => Promise.all(paths.map(path => views.render(path)));
+  await engine.views(seed.content, at).render(paths[0]); // warm only Git artwork
+  const before = existsCache.size;
+  assert.deepEqual(await render(view(data.content, variants)), expected);
+  assert.equal(save.mock.callCount(), 6);
+  const edited = structuredClone(data.content);
+  edited.lessons.items[1].youtube_id = "example9999";
+  assert.deepEqual(await render(view(edited, variants)), expected);
+  assert.equal(save.mock.callCount(), 6);
+  edited.events.items[0].image_alt.en = "A different poster";
+  const result = await render(view(edited, variants));
+  assert(result[3].includes("A different poster"));
+  assert(save.mock.callCount() > 6);
+  await assert.rejects(view(data.content, variants.slice(1)).render(paths[0]), /Missing approved poster size/);
+  await assert.rejects(view(data.content, [...variants, variants[0]]).render(paths[0]));
+  assert.equal(existsCache.size, before);
+});
