@@ -8,7 +8,19 @@ After [local setup](../README.md#run-it-on-your-computer), install Chromium with
 npm run measure:homepages -- http://localhost:8080
 ```
 
-Omitting the origin targets the live website. Use the same origin, browser and fixtures for both versions. The script runs three fresh Pixel 7 contexts per Chinese locale with network and CPU throttling. Compare the median largest contentful paint (`lcpMs`), transferred font bytes and font responses for each locale. Inspect English separately at `/en/`.
+Omitting the origin targets the live website. Set `PLAYWRIGHT_CHANNEL=msedge` to use an installed Microsoft Edge browser. Use the same origin, browser and fixtures for both versions. The script runs three fresh Pixel 7 contexts for Simplified Chinese, Traditional Chinese and English with 150 ms latency, 200,000 bytes per second download, 93,750 bytes per second upload and 4× CPU throttling. Loopback runs block external requests, including fonts. Compare local runs against local runs and check again on the deployed site.
+
+Add `--journeys` on a server with working weekly routes to include Sermons, Sunday School and direct bulletin navigation. Verify that the weekly link resolves to a real dated bulletin before comparing bulletin timings. Static Eleventy output alone serves the empty fallback there.
+
+| Route | Mobile LCP target |
+| --- | --- |
+| Homepage | Under 2.5 seconds |
+| Sermons and Sunday School | Under 2 seconds each |
+| Weekly bulletin including the redirect | Under 1.5 seconds |
+
+The summary flags a median largest contentful paint (LCP) above the budget, any cumulative layout shift (CLS) of 0.1 or more, or an initial search index request. Three laboratory runs help identify regressions. Use a representative sample for field percentiles. Check time to first byte (TTFB), hero and total image bytes, and font responses separately. Inspect a desktop viewport too.
+
+The [homepage](../src/_includes/home-content.njk) flags the hero, entrance and ministry photos for [mobile sources](../lib/mobile-photos.js). The static build and public renderer offer candidates up to 640 pixels wide on phones up to 640 CSS pixels. Wider screens retain the full responsive set. Only the hero should be eager and high priority. Keep the original photo dimensions, localized captions and the uncapped gallery viewer.
 
 A fresh browser context can hit a warm server. For a repeat visit, reload in the same context with caching enabled. Record the URL, language, build and cache conditions with the results. Local Eleventy timings exclude production hosting and Firestore.
 
