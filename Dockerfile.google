@@ -46,7 +46,7 @@ RUN node google/shadow-source.mjs --verify
 ENTRYPOINT ["node", "google/shadow.mjs"]
 CMD ["compare"]
 
-# Opt-in only. The release workflow still selects canonical-active.
+# Production reader for the reader and data release profiles.
 FROM approved-reader-base AS canonical-rendered
 COPY google/canonical-rendered.mjs google/
 ARG WEBSITE_BUILD

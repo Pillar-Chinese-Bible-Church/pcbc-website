@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { candidate } from "../../google/direct-content.mjs";
 import { digest } from "../../google/release.mjs";
+import { plan } from "../../google/release-plan.mjs";
 import { renderer } from "../../pilot/pages.mjs";
 import { mediaWorkspace } from "../../pilot/media.mjs";
 import { privatePilot } from "../../pilot/preview.mjs";
@@ -52,5 +53,12 @@ test("event and lesson edits review detail pages only, removals review affected 
       assert.deepEqual(Object.keys(proof.pages), prefixes.map(prefix => prefix + url));
       await api.verify(proposal, proof);
     }
+  }
+});
+
+test("only production renderer changes require a release", () => {
+  for (const path of ["tests/rendering-pilot/publication.mjs", "pilot/pages.mjs"]) {
+    const files = new Map([[path, readFileSync(path)]]);
+    assert.equal(plan(new Map(), files, [path]), path.startsWith("tests/") ? "reuse" : "build");
   }
 });

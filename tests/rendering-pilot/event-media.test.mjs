@@ -7,7 +7,7 @@ import { localSource, releaseReader } from "../../google/storage.mjs";
 import { websiteFromRelease } from "../../google/reader.mjs";
 import { digest, variant, overlapMs, overlapIndex } from "../../google/release.mjs";
 import { candidate } from "../../google/direct-content.mjs";
-import { recover } from "../../pilot/publication.mjs";
+import { recover } from "./publication.mjs";
 import { start } from "./local.mjs";
 import { at, fixture } from "./fixture.mjs";
 

@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { timingSafeEqual } from "node:crypto";
-import { historical, image, Rejection, requireInput } from "../google/direct-content.mjs";
-import { id } from "../google/release.mjs";
-import { privatePilot } from "./preview.mjs";
+import { historical, image, Rejection, requireInput } from "../../google/direct-content.mjs";
+import { id } from "../../google/release.mjs";
+import { privatePilot } from "../../pilot/preview.mjs";
 import { dataPublisher } from "./publication.mjs";
 
 const headers = { "Cache-Control": "private, no-store", "X-Robots-Tag": "noindex, nofollow", "X-Content-Type-Options": "nosniff" };

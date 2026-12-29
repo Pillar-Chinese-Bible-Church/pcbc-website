@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { chromium } from "@playwright/test";
 import { websiteFromRelease } from "../../google/reader.mjs";
 import { canonicalHandler } from "../../google/canonical-reader.mjs";
-import { listen } from "../../pilot/listen.mjs";
+import { listen } from "./listen.mjs";
 import { start } from "./local.mjs";
 
 const app = await start({ port: Number(process.env.PCBC_PILOT_PORT || 18876) });

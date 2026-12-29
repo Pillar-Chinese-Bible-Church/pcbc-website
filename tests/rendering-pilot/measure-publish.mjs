@@ -11,7 +11,7 @@ import { render, retain } from "../../google/direct-render.mjs";
 import { readPublished, candidate } from "../../google/direct-content.mjs";
 import { canonical, digest } from "../../google/release.mjs";
 import { previewProof, savePreview } from "../../google/preview-cache.mjs";
-import { dataPublisher } from "../../pilot/publication.mjs";
+import { dataPublisher } from "./publication.mjs";
 import { privatePilot, templateBuild } from "../../pilot/preview.mjs";
 import { at, changes, fixture, memory } from "./fixture.mjs";
 

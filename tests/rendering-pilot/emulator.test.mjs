@@ -5,7 +5,7 @@ import { join } from "node:path";
 import sharp from "sharp";
 import { digest } from "../../google/release.mjs";
 import { privatePilot } from "../../pilot/preview.mjs";
-import { dataPublisher, recover } from "../../pilot/publication.mjs";
+import { dataPublisher, recover } from "./publication.mjs";
 import { pilotReader } from "../../pilot/reader.mjs";
 import { start } from "./local.mjs";
 import { candidate } from "../../google/direct-content.mjs";
