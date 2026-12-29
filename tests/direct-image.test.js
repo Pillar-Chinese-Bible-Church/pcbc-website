@@ -55,7 +55,10 @@ for (const stage of ["direct","direct-v2"]) test(stage+" loads from selected sou
     assert(!existsSync(join(dir,path)),path);
   execFileSync(process.execPath,["--input-type=module","-e",`
     import "./google/direct.mjs";
+    // Like the Docker build, require the deferred write modules to load too.
+    import "./google/direct-activation.mjs";
     if ("${stage}"==="direct-v2") {
+      await import("./google/data-activation.mjs");
       const {publisherV2} = await import("./google/publisher-v2.mjs");
       for (const mode of ["portal","history","expire","rebuild","recover"]) {
         const instance = publisherV2({env: { CONTACT_MODE:"production", WEBSITE_ORIGIN:"https://pillarcbc.org",
