@@ -8,6 +8,10 @@ The website has three [release profiles](google/website_release/__init__.py). Th
 | reader | canonical-rendered | direct | Verify on-demand HTML while maintaining full releases |
 | data | canonical-rendered | direct-v2 | Edit approved data without building an entire site |
 
+## Publishing a change
+
+A successful [data approval](DIRECT-PUBLISHING.md#data-only-approvals) confirms a Firestore commit. The Portal can finish while the public site is slow. A request reaching the reader sees the new version and uses a fresh page cache. Shared HTML may take up to 30 seconds to refresh. The subscriber worker checks the public site separately before sending. A delayed page should never prompt a second publication.
+
 ## Before enabling data edits
 
 1. Review and release the Portal's preview, retry and subscriber changes independently. Check the active approval queue and reconcile pending publications. Keep the original receipt and delivery decision when a request times out.
