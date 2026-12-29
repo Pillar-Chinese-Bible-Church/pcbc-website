@@ -222,7 +222,7 @@ export async function processData(context, recover, expected) {
   const { contentRevision, content } = data;
   const sourceSha = content.sourceSha;
   const fields = dataFields({ sourceSha, contentRevision, rendererDigest: build, websiteBuild: build,
-    staticReleaseId, assetDigest, calendarAt: new Date(pointer.updateTime).toISOString() });
+    staticReleaseId, assetDigest, calendarAt: new Date(now).toISOString() });
   const releaseId = fields.releaseId.stringValue;
   const result = { releaseId, sourceSha, contentRevision, previousSha: view.summary.sourceSha,
     approvalId: publish ? request.approvalId : null, expiredAt: publish ? null : now };

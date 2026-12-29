@@ -255,3 +255,30 @@ test("cleanup receives only its exact lease token and explicitly enabled asset m
   assert.throws(() => cleanupEnvironment({ ...env,PUBLISHER_MODE:"portal" },lease));
   assert.throws(() => cleanupEnvironment(env,{ ...lease, candidate:other }));
 });
+
+test("calendar changes use this approval's time and survive lost replies and recovery", async t => {
+  const f = await start();
+  t.after(f.close);
+  const portal = f.app();
+  const calendar = async () => {
+    const res = await f.read("/events/welcome/calendar.ics");
+    assert.equal(res.status, 200);
+    return res.text();
+  };
+  const original = await calendar();
+  assert.match(original, /DTSTAMP:20261227T180000Z/);
+  f.time.now += 3600000;
+  const request = await review(portal, change(await call(portal, "active"), "Updated meeting"));
+  f.time.now += 45000;
+  f.flags.lost = true;
+  const first = await call(portal, "publish", request);
+  const updated = await calendar();
+  assert.match(updated, /SUMMARY:.*Updated meeting/);
+  assert.match(updated, /DTSTAMP:20261227T190045Z/);
+  assert.equal(f.docs.get("website/active").fields.calendarAt.stringValue, new Date(f.clock()).toISOString());
+  f.time.now += 60000;
+  assert.deepEqual(await call(portal, "publish", request), first);
+  assert.equal(await calendar(), updated);
+  await job(f, "recover", first.releaseId).rebuild();
+  assert.equal(await calendar(), updated);
+});
