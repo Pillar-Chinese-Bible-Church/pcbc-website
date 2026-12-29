@@ -20,6 +20,19 @@ Static settings and artwork come from [Git](../README.md#static-content-in-git).
 
 For a code release, check the production reader and Firebase alias against the same source revision, build and release ID. Verify representative pages in each language, private-route denials, contact readiness without sending, historical media and the subscriber checkpoint. Inspect actual service digests and traffic separately. A job completion alone cannot establish that all of these agree.
 
+## Trace a publication
+
+The public `/assets/release.json` reports the editorial revision. The response headers identify the release and website build. A code deployment can change both headers while retaining the same revision. A Portal edit can change the revision while retaining the same build.
+
+| Question | Firestore document | Code |
+| --- | --- | --- |
+| Which release is serving? | `website/active` points to the current release and build | [Read the pointer](storage.mjs) |
+| Which content belongs to that release? | `websiteReleases/{releaseId}` stores the release record | [Resolve the release](direct-read.mjs) |
+| What changed in an editorial revision? | `websiteRevisions/{sourceSha}` links the revision to its parent and publication or expiry | [Read history](direct-read.mjs) |
+| Did the original publication commit? | `websiteApprovals/{approvalId}` stores the request hash and result | [Prepare the activation](data-activation.mjs) and [commit it](release-store.mjs) |
+
+The [private API](../DIRECT-PUBLISHING.md#json-api) exposes approved events, sermons and lessons together. Portal drafts remain private. Use the [approval reconciliation procedure](../PORTAL-PUBLISHING.md#what-publish-does) for an uncertain result. Never edit these documents by hand or repeat a publication to refresh a cached page.
+
 ## Historical migration material
 
 [Dual publishing](DUAL-PUBLISH.md) ended after the Google cutover. Import and comparison tooling exists for isolated fixtures and historical evidence. Never route a rehearsal to production, use a former comparison hostname for recovery or initialize a live database from a repository snapshot.
