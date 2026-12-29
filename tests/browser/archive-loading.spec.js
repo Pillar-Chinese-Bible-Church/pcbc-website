@@ -1,0 +1,77 @@
+import { test, expect } from "@playwright/test";
+import { start } from "../publisher-v2/fixture.mjs";
+import { index } from "../publisher-v2/index-fixture.mjs";
+
+const origin = "https://church.test";
+let site;
+test.beforeAll(async () => {
+  site = await start();
+  index(site);
+});
+test.afterAll(() => site?.close());
+test.beforeEach(async ({ page }) => {
+  await page.route("**/*", async route => {
+    const url = new URL(route.request().url());
+    if (url.origin !== origin) return route.abort();
+    const response = await site.read(url.pathname + url.search);
+    await route.fulfill({ status: response.status, headers: Object.fromEntries(response.headers),
+      body: Buffer.from(await response.arrayBuffer()) });
+  });
+});
+
+for (const path of ["/en/sermons/", "/en/sunday-school/"]) {
+  test(path + " shows the destination and matching rows before the records arrive", async ({ page }) => {
+    const wait = Promise.withResolvers();
+    const requests = [];
+    page.on("request", request => requests.push(request.url()));
+    await page.route(origin + path + "?view=full", async route => {
+      await wait.promise;
+      await route.fallback();
+    });
+    const pending = page.locator("[data-archive-pending]");
+    const heading = page.locator(".page-heading h1");
+    const rows = page.locator("main article.sermon-row");
+    try {
+      await page.goto(origin + path);
+      await expect(pending).toBeVisible();
+      await expect(heading).toBeVisible();
+      await expect(rows).toHaveCount(6);
+      await expect(rows.first().locator(".archive-placeholder")).toBeVisible();
+      await expect(page.locator("[data-page-progress]")).toHaveCount(0);
+      await page.locator("#menuBtn").click();
+      await expect(page.locator("#nav")).toBeVisible();
+      await page.locator("#menuBtn").click();
+      await heading.evaluate(node => { window.initialHeading = node; });
+    } finally {
+      wait.resolve();
+    }
+    await expect(pending).toHaveCount(0);
+    expect(await heading.evaluate(node => node === window.initialHeading)).toBe(true);
+    await expect(rows).toHaveCount(6);
+    await expect(rows.first().locator("h3 a")).toBeVisible();
+    await expect(page.locator("[data-sermon-search]")).toBeVisible();
+    expect(requests.filter(url => url.endsWith("?view=full"))).toHaveLength(1);
+    expect(requests.filter(url => url.endsWith("/search.json"))).toHaveLength(0);
+    await page.locator('input[name="query"]').fill("test");
+    await expect.poll(() => requests.filter(url => url.endsWith("/search.json")).length).toBe(1);
+  });
+}
+
+test("archive failure keeps navigation available and retries just the archive", async ({ page }) => {
+  await page.route(origin + "/en/sunday-school/?view=full", route => route.fulfill({ status: 503 }), { times: 1 });
+  await page.goto(origin + "/en/sunday-school/");
+  await expect(page.locator("[data-archive-error]")).toBeVisible();
+  await expect(page.locator(".page-heading h1")).toBeVisible();
+  await page.locator("[data-archive-retry]").click();
+  await expect(page.locator("[data-archive-pending]")).toHaveCount(0);
+  await expect(page.locator("[data-sermon-search]")).toBeVisible();
+});
+
+test.describe("without JavaScript", () => {
+  test.use({ javaScriptEnabled: false });
+  test("the numbered archive opens with real record links", async ({ page }) => {
+    await page.goto(origin + "/en/sunday-school/page/2/");
+    await expect(page.locator("article.sermon-row h3 a").first()).toBeVisible();
+    await expect(page.locator("[data-archive-pending]")).toHaveCount(0);
+  });
+});
