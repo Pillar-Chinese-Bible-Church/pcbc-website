@@ -123,14 +123,17 @@ export function render(data,dir,now,key,path,paths,calendarAt=now) {
 export async function retain(store,pin,dir,manifest,key,now=Date.now()) {
   const prefix="releases/"+pin+"/";
   const prior=verifyManifest(JSON.parse(await store.read(prefix+"manifest.json")),pin);
+  return retainMedia(prior.files,name=>store.read(prefix+"files/"+name),dir,manifest,key,now);
+}
+
+export async function retainMedia(files,read,dir,manifest,key,now) {
   const {releaseId,...body}=structuredClone(manifest);
   const out=join(dir,"output");
   const missing=[];
-  const read=name=>store.read(prefix+"files/"+name);
-  const previous=await imageOverlap(prior.files,read);
+  const previous=await imageOverlap(files,read);
   const variants=[];
   assert(!Object.hasOwn(body.files,overlapIndex));
-  for(const [name,entry] of Object.entries(prior.files)){
+  for(const [name,entry] of Object.entries(files)){
     if(variant.test(name)) {
       if(body.files[name]) {
         assert.deepEqual(body.files[name],entry,"Generated image collision");

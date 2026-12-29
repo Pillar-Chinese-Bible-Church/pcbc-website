@@ -238,7 +238,16 @@ async function follow(select, settings, clock, onRender, publicPolicy, timings) 
         if (!req) return;
         const result = await page.handle(req);
         if (result.status >= 500) return unavailable();
-        if ((await select()).identity === selected.identity) return result;
+        if ((await select()).identity === selected.identity) {
+          if (publicPolicy && result.ok && new URL(req.url).pathname === marker) {
+            result.headers.set("X-PCBC-Direct-Version", selected.pointer.fields.directVersion.integerValue);
+            if (selected.pointer.fields.directVersion.integerValue === "2" || selected.pointer.fields.dataPublisher?.booleanValue === true)
+              result.headers.set("X-PCBC-Writer-Version", "2");
+            if (selected.pointer.fields.publicationFrozen?.booleanValue === true)
+              result.headers.set("X-PCBC-Publication-Frozen", "1");
+          }
+          return result;
+        }
       } catch (error) {
         if (!(error instanceof Superseded)) throw error;
       }

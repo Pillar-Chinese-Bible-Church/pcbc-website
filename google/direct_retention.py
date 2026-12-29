@@ -18,7 +18,7 @@ def witness(response):
             and marker.get("version") == 1 and marker.get("branch") == "live"
             and re.fullmatch("[0-9a-f]{40}", marker.get("revision", ""))):
         raise ValueError("Production proof missing")
-    return {"releaseId": pin, "sourceSha": marker["revision"]}
+    return {"releaseId": pin, "sourceSha": marker["revision"], "websiteBuild": response.headers["X-PCBC-Build"]}
 
 
 def main():

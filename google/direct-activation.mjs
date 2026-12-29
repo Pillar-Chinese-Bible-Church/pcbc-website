@@ -10,7 +10,7 @@ import { candidate,expire,hydrate,mediaIndex,requireInput } from "./direct-conte
 import { reviewPaths } from "./direct-render.mjs";
 import { previewProof,savePreview,reusePreview,sameWindow } from "./preview-cache.mjs";
 
-export async function processCandidate({action,request,requestHash,pointer,view,store,clock,build,key,renderer,retention,deadline}){
+export async function processCandidate({action,request,requestHash,pointer,view,store,clock,build,key,renderer,retention,deadline,transition}){
   const publish=action==="publish",expireOnly=action==="expire",rebuild=action==="rebuild";
   const preview=action==="preview"||action==="render";
   const {releaseId:baseReleaseId,sourceSha:current}=view.summary;
@@ -22,11 +22,11 @@ export async function processCandidate({action,request,requestHash,pointer,view,
   if(action==="render")requireInput(paths.includes(request.path),404,"path");
   const dir=await mkdtemp(join(tmpdir(),"pcbc-direct-"));
   try{
-    const context={store,request,pointer,build,data,dir,key,now};
+    const context={store,request,pointer,build,data,dir,key,now,transition};
     const cached=publish ? await reusePreview(context) : undefined;
     if(publish)console.log(JSON.stringify({previewCache:{hits:cached?1:0,misses:cached?0:1}}));
     const {manifest,html,pages}=cached??await renderer(data,dir,now,key,request.path,
-      action==="preview"?paths:undefined,Date.parse(pointer.updateTime));
+      action==="preview"?paths:undefined,Date.parse(pointer.fields.calendarAt?.stringValue??pointer.updateTime));
     const sourceSha=data.content.sourceSha;
     assert.equal(manifest.sourceSha,sourceSha);
     assert.equal(manifest.contentRevision,data.contentRevision);
@@ -45,7 +45,7 @@ export async function processCandidate({action,request,requestHash,pointer,view,
   }finally{await rm(dir,{recursive:true,force:true});}
 }
 
-async function activate({store,request,pointer,build,data,dir,key,now},{action,requestHash,view,clock,manifest,retention,deadline}){
+async function activate({store,request,pointer,build,data,dir,key,now,transition},{action,requestHash,view,clock,manifest,retention,deadline}){
   const publish=action==="publish",expireOnly=action==="expire",rebuild=action==="rebuild";
   assert(publish||expireOnly||rebuild);
   const {releaseId:baseReleaseId,sourceSha:current}=view.summary;
@@ -59,7 +59,7 @@ async function activate({store,request,pointer,build,data,dir,key,now},{action,r
   const result={sourceSha,releaseId:next.releaseId,contentRevision:data.contentRevision,
     previousSha:rebuild?view.summary.previousSha:current,
     approvalId:rebuild?view.summary.approvalId:approvalId??null,expiredAt:rebuild?view.summary.expiredAt:expireOnly?now:null};
-  if(rebuild&&next.releaseId===baseReleaseId&&pointer.fields.websiteBuild?.stringValue===build)
+  if(rebuild&&!transition&&next.releaseId===baseReleaseId&&pointer.fields.websiteBuild?.stringValue===build)
     return {...result,unchanged:true};
   return await store.exclusive(next.releaseId,async lease=>{
     // A complete staged release without its activation history blocks
@@ -86,7 +86,7 @@ async function activate({store,request,pointer,build,data,dir,key,now},{action,r
     if(publish)create.push(["websiteApprovals/"+approvalId,{requestHash,result}]);
     await store.stage(next,join(dir,"output"),lease);
     try{
-      await store.activate(pointer,next,canonical(editorial(data.content)),{build,create,lease});
+      await store.activate(pointer,next,canonical(editorial(data.content)),{build,create,lease,transition});
     }catch(error){
       requireInput((await store.active())?.updateTime===pointer.updateTime,409,"stale");
       throw error;
