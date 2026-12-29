@@ -52,6 +52,14 @@ A crashed owner stops blocking the next request after ten minutes from the Fires
 
 Each previously unseen release gets a private `websiteStaging/{releaseId}` record with the expected marker and file count before the first release upload. This record is diagnostic only. It cannot authorize a read, delivery, rollback, promotion or deletion. The original Firestore role must permit reads and conditional updates of the lease and create/read of these staging records. No delete permission on those documents or change in the public reader is required.
 
+Under the writer lease, each create-only upload of original media or release files has
+15 seconds and each verification read has five seconds. A timeout, network
+interruption or transient HTTP error allows one retry of that object operation
+after checking the lease again. An existing object must match byte for byte.
+The publisher logs the operation, failure category, HTTP status when available,
+attempt and retry decision under `websiteStaging`. It omits paths and content.
+This retry never repeats activation or requests subscriber delivery.
+
 ### Handling a retention hold
 
 1. Pause cleanup. Confirm no legacy mirror or independent cleanup runner is active. Inspect the lease, active, rollback, pins, `website/retention.pending`, history, approval and staging record. Leave a live lease alone. Record the object names, sizes, generations and digests of the affected release before intervention.

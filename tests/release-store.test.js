@@ -40,6 +40,58 @@ test("an existing object must match exactly, and cannot be overwritten",async()=
   await assert.rejects(store.stage({releaseId:pin,sourceSha:source,contentRevision:pin,rendererDigest:pin,files:{}},".",lease),/file mismatch/);
 });
 
+test("a timed-out staging write can finish late without overwriting or activating twice",async t=>{
+  const timeout=t.mock.method(AbortSignal,"timeout");
+  const warn=t.mock.method(console,"warn",()=>{});
+  let stored,posts=0,reads=0,checks=0;
+  const store=mock((url,options)=>{
+    if(url.includes("websiteReleases/")||url.includes("websiteStaging/"))return new Response(null,{status:404});
+    if(url.endsWith(":commit")){
+      const [write]=JSON.parse(options.body).writes;
+      assert.ok(write.update.name.endsWith("websiteStaging/"+pin));
+      return Response.json({});
+    }
+    if(options.method==="POST"){
+      assert.match(url,/ifGenerationMatch=0/);
+      assert.equal(timeout.mock.calls.at(-1).arguments[0],15000);
+      if(++posts===1){
+        stored=options.body;
+        throw new DOMException("private object path","TimeoutError");
+      }
+      assert.equal(checks,3);
+      assert.deepEqual(options.body,stored);
+      return new Response(null,{status:412});
+    }
+    assert.equal(timeout.mock.calls.at(-1).arguments[0],5000);
+    if(++reads===1)return new Response(null,{status:503});
+    return new Response(stored);
+  });
+  await store.stage({releaseId:pin,sourceSha:source,contentRevision:pin,rendererDigest:pin,files:{}},".",
+    {...lease,verify:async()=>{checks++;}});
+  assert.deepEqual([posts,reads,checks],[2,2,4]);
+  assert.deepEqual(warn.mock.calls.map(c=>JSON.parse(c.arguments[0])),[
+    {websiteStaging:{operation:"create",reason:"timeout",attempt:1,retry:true}},
+    {websiteStaging:{operation:"read",reason:"http",status:503,attempt:1,retry:true}},
+  ]);
+});
+
+test("staging never retries a denied upload or writes again after losing its lease",async()=>{
+  for(const status of [403,429]){
+    let writes=0;
+    const store=mock((url,options)=>{
+      if(url.includes("websiteReleases/")||url.includes("websiteStaging/"))return new Response(null,{status:404});
+      if(url.endsWith(":commit"))return Response.json({});
+      assert.equal(options.method,"POST");
+      writes++;
+      return new Response(null,{status});
+    });
+    const guarded={...lease,verify:async()=>{if(writes)throw Error("Lease lost");}};
+    await assert.rejects(store.stage({releaseId:pin,sourceSha:source,contentRevision:pin,rendererDigest:pin,files:{}},".",guarded),
+      status===403?/Storage request failed/:/Lease lost/);
+    assert.equal(writes,1);
+  }
+});
+
 test("history and pointer commit together with a precondition, no retry on conflict",async()=>{
   let commits=0;
   const store=mock((url,opts)=>{

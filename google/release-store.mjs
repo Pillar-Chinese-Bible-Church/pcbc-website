@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { writerLease } from "./writer-lease.mjs";
 import { authorizedRequest } from "./credentials.mjs";
 import { canonical, digest, id, marker, verifyManifest } from "./release.mjs";
@@ -10,6 +11,31 @@ const database="projects/pcbc-production/databases/pcbc-website/documents";
 const firestore="https://firestore.googleapis.com/v1/"+database;
 const bucket="pcbc-production-published-562809889891";
 const storage="/storage/v1/b/"+bucket+"/o";
+
+// Only repeat individual object operations. A lost upload response is safe
+// because create uses ifGenerationMatch=0 and always verifies the stored bytes.
+async function objectRequest(lease,operation,run) {
+  if(!lease)return run();
+  for(let attempt=1;;attempt++){
+    try{return await run();}
+    catch(error){
+      const status=error instanceof StorageError ? error.status : undefined;
+      const timeout=error?.name==="TimeoutError";
+      const network=error instanceof TypeError && !!error.cause;
+      const retry=attempt===1 && (timeout || network || [408,429,500,502,503,504].includes(status));
+      const reason=status?"http":timeout?"timeout":network?"network":"unknown";
+      console.warn(JSON.stringify({websiteStaging:{operation,reason,status,attempt,retry}}));
+      if(!retry)throw error;
+      await delay(250);
+      await lease.verify();
+    }
+  }
+}
+
+class StorageError extends Error {
+  constructor(status){super("Storage request failed");this.status=status;}
+}
+
 export async function batch(entries,run,lease) {
   for(let i=0;i<entries.length;i+=8) {
     if(lease)await lease.verify();
@@ -43,17 +69,25 @@ export function googleStore(request=fetch,legacy,clock=Date.now) {
     assert.ok(response.ok,"Firestore commit failed");
     return response.json();
   }
-  async function read(name) {
-    const response=await call("https://storage.googleapis.com"+storage+"/"+encodeURIComponent(name)+"?alt=media");
-    assert.equal(response.status,200);
-    return Buffer.from(await response.arrayBuffer());
+  async function read(name,lease) {
+    return objectRequest(lease,"read",async()=>{
+      const response=await call("https://storage.googleapis.com"+storage+"/"+encodeURIComponent(name)+"?alt=media");
+      if(response.status!==200){
+        await response.body?.cancel();
+        throw new StorageError(response.status);
+      }
+      return Buffer.from(await response.arrayBuffer());
+    });
   }
-  async function create(name,bytes) {
+  async function create(name,bytes,lease) {
     const url="https://storage.googleapis.com/upload"+storage+"?uploadType=media&ifGenerationMatch=0&name="+encodeURIComponent(name);
-    const response=await call(url,{method:"POST",headers:{"Content-Type":"application/octet-stream"},body:bytes});
-    assert.ok(response.ok || response.status===412,"Object upload failed");
-    await response.body?.cancel();
-    assert.equal(digest(await read(name)),digest(bytes),"Published file mismatch");
+    await objectRequest(lease,"create",async()=>{
+      const response=await call(url,{method:"POST",headers:{"Content-Type":"application/octet-stream"},body:bytes},
+        lease ? 15000 : undefined);
+      await response.body?.cancel();
+      if(!response.ok && response.status!==412)throw new StorageError(response.status);
+    });
+    assert.equal(digest(await read(name,lease)),digest(bytes),"Published file mismatch");
   }
   return {
     doc, read, create,
@@ -100,7 +134,7 @@ export function googleStore(request=fetch,legacy,clock=Date.now) {
       // A previously activated release is read-only. A concurrent retirement
       // can cause verification to fail, but cannot recreate removed files.
       const put = prior ? async (name,bytes) => {
-        assert.equal(digest(await read(name)),digest(bytes),"Published file mismatch");
+        assert.equal(digest(await read(name,lease)),digest(bytes),"Published file mismatch");
       } : create;
       if(lease && !prior){
         // This immutable, non-authorizing breadcrumb distinguishes a partial
@@ -121,10 +155,10 @@ export function googleStore(request=fetch,legacy,clock=Date.now) {
         const bytes=await readFile(join(dir,"files",path));
         assert.equal(digest(bytes),expected.sha256);
         lease?.check();
-        await put(prefix+"files/"+path,bytes);
+        await put(prefix+"files/"+path,bytes,lease);
       },lease);
       if(lease)await lease.verify();
-      await put(prefix+"manifest.json",Buffer.from(canonical(manifest)));
+      await put(prefix+"manifest.json",Buffer.from(canonical(manifest)),lease);
     },
     async activate(previous,manifest,content,direct) {
       assert.ok(!previous?.fields.directVersion || direct, "Direct publication already active");

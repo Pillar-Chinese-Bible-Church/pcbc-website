@@ -78,7 +78,7 @@ async function activate({store,request,pointer,build,data,dir,key,now},{action,r
       for(const [name,hash] of Object.entries(media)){
         if(view.media[name]!==hash){
           lease.check();
-          await store.create("publisher-media/"+hash,data.media[name]);
+          await store.create("publisher-media/"+hash,data.media[name],lease);
         }
       }
       create.push(["websiteRevisions/"+sourceSha,{...result,media,contentVersion:2}]);

@@ -48,7 +48,12 @@ function fake(){
         assert.equal(u.searchParams.get("ifGenerationMatch"),"0");
         const name=u.searchParams.get("name");
         flags.uploads.push(name);
-        if(name.startsWith("releases/")&&flags.failure&&!--flags.failure)return new Response(null,{status:500});
+        if(name.startsWith("publisher-media/")&&flags.mediaTimeout){
+          flags.mediaTimeout=false;
+          throw new DOMException("Upload timed out","TimeoutError");
+        }
+        if(name.startsWith("releases/")&&flags.failure&&!--flags.failure)flags.failedObject=name;
+        if(name===flags.failedObject)return new Response(null,{status:500});
         if(objects.has(name))return new Response(null,{status:412});
         objects.set(name,Buffer.from(opts.body));
         return Response.json({});
@@ -351,6 +356,8 @@ test("offline real renderer stages no drafts, verifies full bundles, retries fai
     const partial=[...f.objects].filter(([path])=>path.startsWith("releases/"+failedPin+"/"));
     assert(partial.length>=8);
     assert.equal(f.docs.get("website/publisherLease").fields.owner.stringValue,"");
+    assert.equal(f.flags.uploads.filter(name=>name===f.flags.failedObject).length,2);
+    delete f.flags.failedObject;
     const next=await call(portal,"publish",request);
     assert.equal(builds,1);
     assert(!f.docs.has(slot));
@@ -545,6 +552,20 @@ async function reviewed(f,edit,approval=approvalId) {
   const {previewDigest}=await call(f.portal,"preview",edit);
   return {...edit,approvalId:approval,previewDigest};
 }
+test("a timed-out poster upload retries under the same approval before staging",async()=>{
+  const f=await fixture();
+  const root=await call(f.portal,"active");
+  const submission=await reviewed(f,event(f.data,root.releaseId));
+  f.flags.mediaTimeout=true;
+  const before=f.commits.length;
+  const result=await call(f.portal,"publish",submission);
+  assert.equal(result.approvalId,approvalId);
+  assert.equal(f.commits.length,before+1);
+  const posts=f.flags.uploads.filter(name=>name.startsWith("publisher-media/"));
+  assert.equal(posts.length,2);
+  assert.equal(posts[0],posts[1]);
+});
+
 test("an active change during lease acquisition stops new media and release uploads",async()=>{
   const f=await fixture();
   const root=await call(f.portal,"active");

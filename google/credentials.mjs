@@ -1,6 +1,6 @@
 export function authorizedRequest(request) {
   let auth;
-  return async function get(url, options = {}) {
+  return async function get(url, options = {}, timeoutMs = 5000) {
     if (!auth || auth.expires < Date.now()) {
       const response = await request("http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token",
         { redirect: "error", headers: { "Metadata-Flavor": "Google" }, signal: AbortSignal.timeout(2000) });
@@ -10,6 +10,6 @@ export function authorizedRequest(request) {
       auth = { token: access_token, expires: Date.now() + (expires_in - 60) * 1000 };
     }
     return request(url, { ...options, redirect: "error", headers: { ...options.headers, Authorization: "Bearer " + auth.token },
-      signal: AbortSignal.timeout(5000) });
+      signal: AbortSignal.timeout(timeoutMs) });
   };
 }
