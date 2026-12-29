@@ -45,3 +45,9 @@ npm run check
 ```
 
 Use an isolated project or local emulator for the paired Portal and subscriber exercise. Include an upload failure, delayed or missing public proof, competing decisions, expired preview, replay after a lost reply, old poster links, seven-day event expiry and full recovery with delivery intercepted.
+
+## Operational alerts
+
+The existing homepage probe reaches the public reader every five minutes. After 15 minutes on a frozen pointer, the next verified read logs `pcbcPublishing=frozen` using the Firestore update time. Each instance repeats the warning at most every five minutes. Inspect the exact deployment and both public markers before taking action. A freeze warning never unlocks writes. An unavailable reader has its own uptime check.
+
+Committed edits and expiry changes measure the same UTF-8 editorial JSON that the publisher limits to fewer than 900,000 bytes. Daily expiry checks the approved snapshot even when no event is due. At 630,000 bytes (`capacity70`), plan partitioning. At 765,000 bytes (`capacity85`), prioritize it before large additions. Logs include the level and byte count only. Keep published history intact. A successful expiry HTTP response includes the configured cleanup step. A rebuild cannot substitute for a missed expiry.

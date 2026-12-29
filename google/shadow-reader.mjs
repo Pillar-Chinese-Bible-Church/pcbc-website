@@ -200,6 +200,17 @@ export async function productionReader(settings, request = fetch, clock = Date.n
 
 async function follow(select, settings, clock, onRender, publicPolicy, timings) {
   class Superseded extends Error {}
+  // The existing multi-region homepage checks visit the reader every five
+  // minutes. Use the committed server timestamp, even after a cold start.
+  let nextWarning = 0;
+  function observeFreeze(pointer) {
+    if (!publicPolicy || !pointer.fields.publicationFrozen?.booleanValue) return;
+    const now = clock();
+    if (now >= nextWarning && now - Date.parse(pointer.updateTime) >= 15 * 60_000) {
+      nextWarning = now + 5 * 60_000;
+      console.warn(JSON.stringify({ pcbcPublishing: "frozen" }));
+    }
+  }
   let latest;
   async function load(selected) {
     const { pointer, source, identity } = selected;
@@ -254,6 +265,7 @@ async function follow(select, settings, clock, onRender, publicPolicy, timings) 
           // The final pointer read can cross event expiry or a Pacific week
           // boundary even when the active Firestore version is unchanged.
           if (recheckWindow && !recheckWindow()) continue;
+          observeFreeze(selected.pointer);
           if (publicPolicy && result.ok && new URL(req.url).pathname === marker) {
             result.headers.set("X-PCBC-Direct-Version", selected.pointer.fields.directVersion.integerValue);
             if (selected.pointer.fields.directVersion.integerValue === "2" || selected.pointer.fields.dataPublisher?.booleanValue === true)
