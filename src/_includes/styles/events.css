@@ -2,7 +2,7 @@
 .events { padding-block: 40px; }
 .section-heading { margin-bottom: 22px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px; }
 .section-heading>div:first-child { flex: 1 1 300px; }
-.section-heading h2 { font-size: 1.75rem; font-weight: 500; margin-bottom: 8px; }
+.section-heading :is(h1,h2) { font-size: 1.75rem; font-weight: 500; margin-bottom: 8px; }
 .section-heading p { color: var(--muted); }
 .event-grid { display: grid; grid-auto-flow: column; grid-auto-columns: calc((100% - 44px) / 3); gap: 22px;
   overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; padding: 4px 4px 16px; scroll-padding-inline: 4px; }
@@ -74,3 +74,28 @@
   .event-layout { gap: 30px; }
 }
 
+
+.event-progress { color: var(--muted); }
+.event-progress:empty { display: none; }
+.event-more { display: inline-flex; align-items: center; padding-block: 6px; min-height: 44px; color: var(--slate); font-weight: 500; }
+.event-more[aria-disabled="true"] { cursor: progress; }
+/* Keep the real card layout and type scale while its text and poster load. */
+.event-skeleton .event-image { height: 155px; background: var(--line); }
+.event-skeleton :is(.event-date-badge > *, .event-content > *)::before,
+.event-skeleton .event-summary::after {
+  content: ""; display: block; width: 80%; height: 1lh;
+  background: linear-gradient(var(--line), var(--line)) left center / 100% .75em no-repeat;
+}
+.event-skeleton .event-date-badge > * { width: 100%; }
+.event-skeleton .event-date-badge > *::before { width: 100%; }
+.event-skeleton h3::before { width: 68%; }
+.event-skeleton .event-meta + .event-meta::before { width: 44%; }
+.event-skeleton .event-summary::before { width: 96%; }
+.event-skeleton .event-link { width: 42%; }
+@media (prefers-reduced-motion: no-preference) {
+  .event-grid[aria-busy="true"] .event-skeleton { animation: event-pulse 1.5s ease-in-out 3; }
+  @keyframes event-pulse { 50% { opacity: .55; } }
+}
+@media (scripting: none) {
+  [data-event-pending] .event-grid { display: none; }
+}
