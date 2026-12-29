@@ -107,6 +107,19 @@ export async function staticVariants(base) {
   return paths;
 }
 
+// Read only the approved detail page. The same lookup supplies both the
+// initial data-release inventory and the full-release reader.
+export async function posterPaths(base, slug) {
+  const html = (await base.bytes("events/" + slug + "/index.html")).toString();
+  const { document } = parseHTML(html);
+  const tags = document.querySelectorAll(".event-description img, .event-description source");
+  return [...imagePaths(tags)].map(path => {
+    assert(path.startsWith("/") && variant.test(path.slice(1)));
+    assert(Object.hasOwn(base.manifest.files, path.slice(1)));
+    return path.slice(1);
+  }).sort();
+}
+
 export async function priorIndex(source, pointer, view, base) {
   const { files, eventEnds } = base.manifest;
   if (pointer.fields.directVersion.integerValue === "2") {
@@ -128,13 +141,7 @@ export async function priorIndex(source, pointer, view, base) {
     const name = row.image.slice(1);
     if (!original.test(name)) continue;
     assert.equal(files[name].sha256, view.media[name.slice(7)]);
-    const html = (await base.bytes("events/" + row.slug + "/index.html")).toString();
-    const { document } = parseHTML(html);
-    const tags = document.querySelectorAll(".event-description img, .event-description source");
-    index.posters[name] = [...imagePaths(tags)].map(path => {
-      assert(path.startsWith("/") && variant.test(path.slice(1)));
-      return path.slice(1);
-    }).sort();
+    index.posters[name] = await posterPaths(base, row.slug);
   }
   return verifiedIndex(index, files);
 }
@@ -142,7 +149,7 @@ export async function priorIndex(source, pointer, view, base) {
 // Suppress all dated aliases and old resized files from the base. Only the
 // current approved bulletin can select its email cover. Keep originals for
 // immutable links that may have been sent by an earlier publication.
-export function bindAssets(source, pointer, view, base, index, now) {
+export function bindAssets(source, pointer, view, base, index, now, media) {
   const files = { ...base.manifest.files };
   for (const path of Object.keys(files))
     if (variant.test(path) || /^images\/bulletins\/\d/.test(path) || path === overlapIndex) delete files[path];
@@ -173,14 +180,19 @@ export function bindAssets(source, pointer, view, base, index, now) {
     if (path === overlapIndex) return deadlines;
     const name = aliases.get(path) ?? path;
     const entry = files[name];
-    if (base.manifest.files[name]) return base.bytes(name);
-    assert(Object.hasOwn(index.files, name));
+    if (!Object.hasOwn(index.files, name)) return base.bytes(name);
+    // The current inventory still authorizes this path. Only share immutable
+    // media by its full hash, never the index, manifests, contact or HTML.
+    const cached = media?.get(entry.sha256);
+    if (cached && cached.length === entry.size) return cached;
     if (!pending.has(name)) pending.set(name, (async () => {
-      const body = await source.asset(entry.sha256);
+      const body = base.manifest.files[name] ? await base.bytes(name) : await source.asset(entry.sha256);
       assert(body.length === entry.size && digest(body) === entry.sha256);
+      media?.save(entry.sha256, body);
       return body;
     })().finally(() => pending.delete(name)));
     return pending.get(name);
   }
-  return { manifest: { ...view.summary, rendererDigest: pointer.fields.rendererDigest.stringValue, files }, bytes };
+  return { manifest: { ...view.summary, rendererDigest: pointer.fields.rendererDigest.stringValue, files }, bytes,
+    posterPaths: name => index.posters["images/" + name] };
 }

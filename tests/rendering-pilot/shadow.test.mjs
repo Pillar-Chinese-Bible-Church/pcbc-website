@@ -357,3 +357,71 @@ test("mixed code accepts only the exact configured prior contact client", async 
   await assert.rejects(followingReader({ ...settings, pin: prior.release.releaseId,
     PREVIOUS_CONTACT_SHA: hash }, stream.request, () => at));
 });
+
+test("concurrent public requests batch before each pointer read, never join one in flight", async () => {
+  const stream = switchable();
+  const real = { ...settings, build: baseBuild };
+  const marker = () => read(req("/assets/release.json"));
+  const started = Promise.withResolvers(), resume = Promise.withResolvers();
+  let stall = false;
+  const read = await productionReader(real, async (url, options) => {
+    const result = await stream.request(url, options);
+    if (stall && url.endsWith("/website/active")) {
+      stall = false;
+      started.resolve();
+      await resume.promise;
+    }
+    return result;
+  }, () => at);
+  stream.reads.length = 0;
+  assert((await Promise.all(Array.from({ length: 12 }, marker))).every(response => response.ok));
+  assert.deepEqual(stream.reads, ["website/active", "website/active"]);
+  stall = true;
+  const first = marker();
+  await started.promise;
+  const pointer = structuredClone(stream.documents.get("website/active"));
+  pointer.fields.publicationFrozen = { booleanValue: true };
+  pointer.updateTime = new Date(at + 1).toISOString();
+  stream.documents.set("website/active", pointer);
+  const second = marker();
+  await new Promise(resolve => setImmediate(resolve));
+  resume.resolve();
+  assert.equal(stream.reads.filter(value => value === "website/active").length, 4);
+  for (const result of await Promise.all([first, second]))
+    assert.equal(result.headers.get("X-PCBC-Publication-Frozen"), "1");
+});
+
+test("only transient reader GET failures retry once and never retain a failure", async () => {
+  const stream = switchable();
+  const real = { ...settings, build: baseBuild };
+  let faults, calls;
+  const read = await productionReader(real, async (url, options) => {
+    if (faults && url.endsWith("/website/active")) {
+      calls++;
+      const error = faults.shift();
+      if (error instanceof Error) throw error;
+      if (error) return error;
+    }
+    return stream.request(url, options);
+  }, () => at);
+  const attempt = async (errors, expected, count) => {
+    faults = errors;
+    calls = 0;
+    const res = await read(req("/assets/release.json"));
+    assert.equal(res.status, expected);
+    assert.equal(calls, count);
+    if (!res.ok) {
+      assert.equal(res.headers.get("Cache-Control"), "no-store");
+      assert.equal(res.headers.get("X-PCBC-Release"), null);
+    }
+  };
+  const failure = () => new Response(null, { status: 503 });
+  await attempt([failure()], 200, 3);
+  await attempt([null, failure()], 200, 3);
+  await attempt([new TypeError("fetch failed", { cause: Error("socket closed") })], 200, 3);
+  await attempt([failure(), failure()], 503, 2);
+  await attempt([new Response(null, { status: 429, headers: { "Retry-After": "10" } })], 503, 1);
+  for (const status of [401, 403, 404]) await attempt([new Response(null, { status })], 503, 1);
+  await attempt([new Response("bad JSON")], 503, 1);
+  await attempt([], 200, 2);
+});

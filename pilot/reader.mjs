@@ -12,7 +12,7 @@ const failure = method => new Response(method === "HEAD" ? null : "Temporarily u
   status: 503, headers: { "Retry-After": "5", "Cache-Control": "no-store", "X-Robots-Tag": "noindex" },
 });
 
-function cache(maxPages, maxBytes) {
+export function byteCache(maxPages, maxBytes) {
   const pages = new Map();
   let size = 0;
   return {
@@ -37,7 +37,7 @@ function cache(maxPages, maxBytes) {
 // One current snapshot and one Pacific window. Replacing either drops the
 // entire page cache in all languages. There is no draft input on this path.
 export function pilotReader({ store, clock, build, calendarAt, contactKey, assets, input, onRender,
-  pinnedV1, pinnedData, timings, maxPages = 64, maxBytes = 4 << 20 }) {
+  pinnedV1, pinnedData, timings, transforms, maxPages = 64, maxBytes = 4 << 20 }) {
   assert.match(build, id);
   assert(Number.isSafeInteger(maxPages) && maxPages >= 0 && Number.isSafeInteger(maxBytes) && maxBytes >= 0);
   const engine = renderer(calendarAt, contactKey, input);
@@ -53,7 +53,7 @@ export function pilotReader({ store, clock, build, calendarAt, contactKey, asset
     const release = await assets?.(summary.releaseId, pointer, view);
     const files = {};
     const stamp = pointer.fields.calendarAt?.stringValue;
-    const templates = stamp ? renderer(Date.parse(stamp), contactKey, input) : engine;
+    const templates = stamp && Date.parse(stamp) !== calendarAt ? renderer(Date.parse(stamp), contactKey, input) : engine;
     if (release) {
       const manifest = release.manifest;
       for (const key of ["releaseId", "sourceSha", "contentRevision", "rendererDigest"])
@@ -78,7 +78,7 @@ export function pilotReader({ store, clock, build, calendarAt, contactKey, asset
 
   function open(snapshot, now) {
     const window = windowFor(snapshot.content, now);
-    const views = snapshot.templates.views(snapshot.content, now, snapshot.poster, pinnedV1);
+    const views = snapshot.templates.views(snapshot.content, now, snapshot.poster, pinnedV1, snapshot.release?.posterPaths, transforms);
     if (pinnedV1) {
       // Require both inventories to agree before claiming a successful
       // marker. A missing expected route must not compare as two 404s.
@@ -95,7 +95,7 @@ export function pilotReader({ store, clock, build, calendarAt, contactKey, asset
     if (!pinnedV1) for (const row of snapshot.content.events.items)
       for (const prefix of ["", "en/", "zh-hant/"]) files[prefix + "events/" + row.slug + "/index.html"] = true;
     const manifest = { ...snapshot.summary, eventEnds: pinnedV1?.eventEnds ?? window.ends, files };
-    return { ...window, manifest, views, pages: cache(maxPages, maxBytes), pending: new Map() };
+    return { ...window, manifest, views, pages: byteCache(maxPages, maxBytes), pending: new Map() };
   }
 
   return async (request, { onWindow } = {}) => {

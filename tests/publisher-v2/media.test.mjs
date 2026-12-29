@@ -115,6 +115,7 @@ test("verified media reuse, interrupted upload, immutable subscriber links, date
   }
   f.flags.block = name => name.startsWith("releases/");
   const original = await get("/en/events/outing/");
+  assert.equal(transforms, 0, "full-base public read reuses verified poster URLs");
   const old = Object.keys(f.manifest.files).filter(path => variant.test(path) && original.includes(path));
   assert.equal(old.length, 4);
   await text(1);
@@ -138,7 +139,9 @@ test("verified media reuse, interrupted upload, immutable subscriber links, date
   const result = await publish(approval);
   const newPaths = index().posters[edit.row.image.slice(1)];
   assert.equal(newPaths.length,4);
+  transforms = 0;
   const rendered = await get("/en/events/outing/");
+  assert.equal(transforms, 0, "data-only public read reuses verified poster URLs");
   for (const name of newPaths) {
     assert(rendered.includes(name));
     assert.equal(digest(await get("/" + name)), index().files[name].sha256);
@@ -152,6 +155,10 @@ test("verified media reuse, interrupted upload, immutable subscriber links, date
   const nextCover = await jpg("blue",1240,530);
   const changed = await publish(await prepare(bulletin(service,nextCover)));
   assert.deepEqual(await get(coverPath), nextCover);
+  const afterEdit = f.reads.length;
+  assert.deepEqual(await get("/en/events/outing/"), rendered);
+  assert.deepEqual(await get(edit.row.image), nextPoster);
+  assert(!f.reads.slice(afterEdit).some(path => path.startsWith("published-assets/")));
   assert.equal((await call(history,"revision/" + changed.sourceSha)).approvalId, changed.approvalId);
   await publish(await prepare(bulletin(service,null)));
   assert.deepEqual(await get(coverPath), await get("/images/bulletins/default.jpg"));

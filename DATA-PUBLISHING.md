@@ -51,3 +51,25 @@ Use an isolated project or local emulator for the paired Portal and subscriber e
 The existing homepage probe reaches the public reader every five minutes. After 15 minutes on a frozen pointer, the next verified read logs `pcbcPublishing=frozen` using the Firestore update time. Each instance repeats the warning at most every five minutes. Inspect the exact deployment and both public markers before taking action. A freeze warning never unlocks writes. An unavailable reader has its own uptime check.
 
 Committed edits and expiry changes measure the same UTF-8 editorial JSON that the publisher limits to fewer than 900,000 bytes. Daily expiry checks the approved snapshot even when no event is due. At 630,000 bytes (`capacity70`), plan partitioning. At 765,000 bytes (`capacity85`), prioritize it before large additions. Logs include the level and byte count only. Keep published history intact. A successful expiry HTTP response includes the configured cleanup step. A rebuild cannot substitute for a missed expiry.
+
+## Reader performance and failure handling
+
+Concurrent requests on one instance can share an active-document lookup only
+before the GET starts. Every response still checks the current release and
+time window after rendering. A transient reader GET can retry once within
+5.5 seconds of starting that lookup. An explicit retry delay, missing data,
+wrong digest or failed authorization does not qualify. Persistent failure
+returns an uncached 503. This does not resubmit approvals or mail.
+
+The reader takes poster URLs from the verified full-release event page or
+the current data release’s media index. It checks the original bytes and
+reads image dimensions without a worker or resize. Drafts still use isolated
+image workers. After a data-only edit the same reader can reuse up to 16 MiB
+of immutable media by digest and 2 MiB of poster page transforms by exact
+template output, path and image metadata. Every request still needs a valid
+route and approved inventory. Response headers, aliases and expiry decisions
+are never reused across releases.
+
+Run `npm run check` from a committed checkout and
+`node --test tests/publisher-v2/*.test.mjs` to exercise pointer changes,
+read retries, poster parity, cache invalidation and recovery.
