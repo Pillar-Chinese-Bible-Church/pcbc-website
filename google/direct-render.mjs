@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { parseHTML } from "linkedom";
 import { lessonData } from "../lib/sunday-school.js";
 import { prepare } from "./render-process.mjs";
 import { inspect } from "./canonical.mjs";
 import { batch } from "./release-store.mjs";
 import { writeInput } from "./workspace.mjs";
-import { digest,canonical,verifyManifest } from "./release.mjs";
+import { digest,canonical,verifyManifest,imageOverlap,overlapIndex,overlapLimit,overlapMs,variant } from "./release.mjs";
 import { requireInput, Rejection } from "./direct-content.mjs";
 
 // These are the resolved paths accepted by Dashboard reviewPath. Never
@@ -120,24 +120,49 @@ export function render(data,dir,now,key,path,paths,calendarAt=now) {
 
 // Recover only previously activated immutable media, and verify against the
 // exact manifest pinned by the initial active read. No unlisted object survives.
-export async function retain(store,pin,dir,manifest,key) {
+export async function retain(store,pin,dir,manifest,key,now=Date.now()) {
   const prefix="releases/"+pin+"/";
   const prior=verifyManifest(JSON.parse(await store.read(prefix+"manifest.json")),pin);
   const {releaseId,...body}=structuredClone(manifest);
   const out=join(dir,"output");
   const missing=[];
+  const read=name=>store.read(prefix+"files/"+name);
+  const previous=await imageOverlap(prior.files,read);
+  const variants=[];
+  assert(!Object.hasOwn(body.files,overlapIndex));
   for(const [name,entry] of Object.entries(prior.files)){
+    if(variant.test(name)) {
+      if(body.files[name]) {
+        assert.deepEqual(body.files[name],entry,"Generated image collision");
+        continue;
+      }
+      const until=previous[name]??now+overlapMs;
+      if(until>now)variants.push({name,entry,until});
+      continue;
+    }
     if(!/^images\/(?:bulletin-[a-f0-9]{64}\.jpg|event-[a-z0-9-]+-[a-f0-9]{16}\.(?:jpe?g|png|webp))$/.test(name))continue;
     if(body.files[name]){assert.deepEqual(body.files[name],entry);continue;}
     missing.push([name,entry]);
   }
+  // Preserve the original deadline across rapid edits. Fail before staging
+  // rather than dropping still-valid URLs if a rotation exceeds the budget.
+  assert(variants.length<=overlapLimit.count &&
+    variants.reduce((sum,v)=>sum+v.entry.size,0)<=overlapLimit.bytes,"Image overlap exceeds budget");
+  for(const {name,entry} of variants)missing.push([name,entry]);
   await batch(missing, async ([name,entry])=>{
-    const bytes=await store.read(prefix+"files/"+name);
+    const bytes=await read(name);
     assert.equal(bytes.length,entry.size);
     assert.equal(digest(bytes),entry.sha256);
     writeFileSync(join(out,"files",name),bytes,{flag:"wx"});
   });
   for(const [name,entry] of missing) body.files[name]=entry;
+  if(variants.length){
+    const file=join(out,"files",overlapIndex);
+    const bytes=Buffer.from(canonical(Object.fromEntries(variants.map(v=>[v.name,v.until]))));
+    mkdirSync(dirname(file),{recursive:true});
+    writeFileSync(file,bytes,{flag:"wx"});
+    body.files[overlapIndex]={size:bytes.length,sha256:digest(bytes)};
+  }
   const next=digest(canonical(body));
   if(next!==releaseId)writeFileSync(join(out,"manifest.json"),canonical({...body,releaseId:next}));
   const verified=inspect(out,next,"production",key).manifest;

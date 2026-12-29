@@ -51,7 +51,7 @@ async function activate({store,request,pointer,build,data,dir,key,now},{action,r
   const {releaseId:baseReleaseId,sourceSha:current}=view.summary;
   const {sourceSha}=data.content;
   const {approvalId}=request;
-  const next=await retention(store,baseReleaseId,dir,manifest,key);
+  const next=await retention(store,baseReleaseId,dir,manifest,key,clock());
   assert.equal(next.sourceSha,sourceSha);
   assert.equal(next.contentRevision,data.contentRevision);
   const media=mediaIndex(data);

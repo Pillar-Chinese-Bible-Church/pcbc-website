@@ -69,12 +69,13 @@ export async function compare(settings, request = fetch, clock = Date.now, proce
     stats.samples.staticSetupMs = elapsed(start);
     stats.code = "candidate";
     start = performance.now();
-    const { handle, manifest, content } = await shadowReader(candidate, settings, clock, () => stats.freshRenders++);
+    const { handle, manifest, content, overlap } = await shadowReader(candidate, settings, clock, () => stats.freshRenders++);
     stats.samples.shadowSetupMs = elapsed(start);
-    const until = windowFor(content, before).until;
+    const until = Math.min(windowFor(content, before).until, ...Object.values(overlap).filter(t => t > before));
+    const expiredImage = path => overlap[path.slice(1)] <= before;
     const paths = pathsFor(manifest, content);
     stats.total = paths.length;
-    stats.imageTotal = paths.filter(path => /\.(?:jpe?g|webp|png|svg)$/.test(path)).length;
+    stats.imageTotal = paths.filter(path => !expiredImage(path) && /\.(?:jpe?g|webp|png|svg)$/.test(path)).length;
     async function check(path, method = "GET", count = false) {
       const [a, b] = await Promise.all([measured(original, path, method), measured(handle, path, method)]);
       const status = a.response.status;
@@ -82,8 +83,17 @@ export async function compare(settings, request = fetch, clock = Date.now, proce
       assert.equal(status, b.response.status);
       const event = path.match(/^\/(?:en\/|zh-hant\/)?events\/([a-z0-9-]+)\//)?.[1];
       const expired = event && manifest.eventEnds[event] <= before;
-      assert.equal(status === 404, Boolean(denied.has(path) || expired));
-      if (status === 200 && method === "GET") assert(b.body.length > 0);
+      assert.equal(status === 404, Boolean(denied.has(path) || expired || expiredImage(path)));
+      if (status === 200 && method === "GET") {
+        assert(b.body.length > 0);
+        // An old variant may expire only when no current page references it.
+        if (b.response.headers.get("content-type")?.startsWith("text/html")) {
+          for (const [, attr] of b.body.toString().matchAll(/(?:src|srcset)="([^"]+)"/g)) {
+            for (const [, name] of attr.matchAll(/\/(img\/[A-Za-z0-9_-]{10}-\d+\.(?:webp|jpeg))/g))
+              assert(Object.hasOwn(manifest.files, name) && !Object.hasOwn(overlap, name));
+          }
+        }
+      }
       checkHeaders(a.response, b.response, settings, count && stats.adjustedHeaders);
       assert(a.body.equals(b.body));
       if (method === "HEAD") assert.equal(b.body.length, 0);
@@ -97,7 +107,7 @@ export async function compare(settings, request = fetch, clock = Date.now, proce
       }
       if (path === list || path === "/" || path === "/contact/") assert.equal(status, 200);
       if (count) {
-        if (/\.(?:jpe?g|webp|png|svg)$/.test(path)) {
+        if (!expiredImage(path) && /\.(?:jpe?g|webp|png|svg)$/.test(path)) {
           assert(status === 200 && b.response.headers.get("content-type")?.startsWith("image/"));
           stats.images++;
         }

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import sharp from "sharp";
 import { at, changes, fixture, memory } from "./fixture.mjs";
 import { candidate } from "../../google/direct-content.mjs";
-import { digest, canonical } from "../../google/release.mjs";
+import { digest, canonical, variant, overlapIndex } from "../../google/release.mjs";
 import { render } from "../../google/direct-render.mjs";
 import { compare } from "../../google/shadow-compare.mjs";
 import { shadowReader, privateService, followingReader, productionReader } from "../../google/shadow-reader.mjs";
@@ -199,6 +199,26 @@ function recode(data, original, previous) {
   entries.set("manifest.json", Buffer.from(canonical(release)));
   return { release, content: data, entries };
 }
+
+test("comparison permits only expired overlap images, never missing current variants", async () => {
+  const name = Object.keys(manifest.files).find(path => variant.test(path) &&
+    objects.get("files/en/events/welcome/index.html").includes(path));
+  assert(name);
+  const old = "img/oldPosterX-480.jpeg";
+  for (const path of [old, name]) {
+    const stream = switchable();
+    const prior = recode(initialData, manifest, [
+      [old, objects.get("files/" + name)], [overlapIndex, Buffer.from(canonical({ [path]: at - 1 }))],
+    ]);
+    stream.activate(prior);
+    const report = await compare({ ...settings, pin: prior.release.releaseId }, stream.request, () => at);
+    assert.equal(report.ok, path === old, JSON.stringify(report));
+    if (report.ok) {
+      assert.equal(report.missing, 4);
+      assert.equal(report.images, report.imageTotal);
+    }
+  }
+});
 
 test("private and production-shaped readers verify A to B to A, cold B, lag and mixed code", async () => {
   const data = candidate(fixture(), (await changes(fixture(), build)).lesson, at, baseBuild);

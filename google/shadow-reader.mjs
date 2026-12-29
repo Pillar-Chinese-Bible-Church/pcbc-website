@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { canonicalHandler } from "./canonical-reader.mjs";
 import { apex, verifyActiveForm } from "./canonical.mjs";
 import { websiteFromRelease } from "./reader.mjs";
-import { digest } from "./release.mjs";
+import { digest, imageOverlap } from "./release.mjs";
 import { releaseReader } from "./storage.mjs";
 import { activeFromSource } from "./canonical-active.mjs";
 import { activeSelections, followSource } from "./shadow-google.mjs";
@@ -80,19 +80,20 @@ async function prepare(source, pointer, settings, clock, onRender, timings, curr
   const loadView = timed(timings, "snapshotMs", () => snapshot(source, pointer, build));
   const [release, view] = await Promise.all([load, loadView]);
   const { manifest } = release;
-  const [[calendarAt, index], { pilotReader }, { sermonData, sermonArchiveWeeks }] = await Promise.all([
+  const [[calendarAt, index, overlap], { pilotReader }, { sermonData, sermonArchiveWeeks }] = await Promise.all([
     timed(timings, "assetsMs", () => Promise.all([
-    calendarStamp(release, view, clock()),
-    release.bytes("assets/sermon-weeks.json").then(bytes => JSON.parse(bytes)),
-    verifyActiveForm(release, contactKey),
-    // Warm the verified object reader while the other mandatory objects
-    // load. The template hashes are still checked before any response.
-    ...["site.css", "site.js", "lang.js", "sermons.js", "sermon-search.js"].map(name => release.bytes("assets/" + name)),
-    ...["assets/giving.js", "images/favicon.svg", "images/logo-pillar.svg", "img/church-logo-white.png",
-      "images/giving-zelle.webp", "assets/lesson-hills.webp"].map(async path => {
-      const file = path.replace(/^img\//, "images/");
-      assert.equal(digest(await release.bytes(path)), digest(readFileSync("src/" + file)));
-    }),
+      calendarStamp(release, view, clock()),
+      release.bytes("assets/sermon-weeks.json").then(bytes => JSON.parse(bytes)),
+      imageOverlap(manifest.files, release.bytes),
+      verifyActiveForm(release, contactKey),
+      // Warm the verified object reader while the other mandatory objects
+      // load. The template hashes are still checked before any response.
+      ...["site.css", "site.js", "lang.js", "sermons.js", "sermon-search.js"].map(name => release.bytes("assets/" + name)),
+      ...["assets/giving.js", "images/favicon.svg", "images/logo-pillar.svg", "img/church-logo-white.png",
+        "images/giving-zelle.webp", "assets/lesson-hills.webp"].map(async path => {
+        const file = path.replace(/^img\//, "images/");
+        assert.equal(digest(await release.bytes(path)), digest(readFileSync("src/" + file)));
+      }),
     ])),
     import("../pilot/reader.mjs"), import("../lib/sermons.js"),
   ]);
@@ -120,7 +121,7 @@ async function prepare(source, pointer, settings, clock, onRender, timings, curr
   } };
   const handle = pilotReader({ store, clock, build, calendarAt, contactKey, onRender, timings,
     pinnedV1: { pointer, view, weekAt, eventEnds: manifest.eventEnds }, assets: async () => release });
-  return { handle, manifest, content: view.content };
+  return { handle, manifest, overlap, content: view.content };
 }
 
 const marker = "/assets/release.json";

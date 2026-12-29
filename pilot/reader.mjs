@@ -4,7 +4,7 @@ import { image } from "../google/direct-content.mjs";
 import { canonicalHandler } from "../google/canonical-reader.mjs";
 import { websiteFromRelease } from "../google/reader.mjs";
 import { readFileSync } from "node:fs";
-import { canonical, digest, id } from "../google/release.mjs";
+import { canonical, digest, id, overlapIndex } from "../google/release.mjs";
 import { renderer } from "./pages.mjs";
 import { windowFor } from "./window.mjs";
 
@@ -65,7 +65,7 @@ export function pilotReader({ store, clock, build, calendarAt, contactKey, asset
       if (pinnedV1) assert.equal(digest(await release.bytes("assets/lang.js")), digest(templates.lang));
       // No fallback to published HTML or stale indexes for a missing route.
       for (const [name, entry] of Object.entries(manifest.files))
-        if (/^(?:assets|images|img)\/.+\.(?:js|css|webp|jpe?g|png|svg)$/.test(name)) files[name] = entry;
+        if (name === overlapIndex || /^(?:assets|images|img)\/.+\.(?:js|css|webp|jpe?g|png|svg)$/.test(name)) files[name] = entry;
     }
     return { content, summary, files, release, templates, poster: name => image(store, view, name) };
   }
