@@ -55,7 +55,9 @@ test("convert a frozen approval, serve both formats, publish, recover the edit a
   await assert.rejects(job(f, "rebuild", pins).rebuild());
   f.docs.delete("events/unexpected");
   assert.equal(f.commits.length, 2);
-  const job3 = job(f, "rebuild", pins);
+  // The ordinary rebuild job has cleanup enabled in production. Neither the
+  // initial handoff nor an exact replay should run its external cleanup tool.
+  const job3 = job(f, "rebuild", { ...pins, RELEASE_CLEANUP: "active" });
   const result = await job3.rebuild();
   assert.notEqual(result.releaseId, frozen.releaseId);
   assert.equal(result.contentRevision, first.contentRevision);

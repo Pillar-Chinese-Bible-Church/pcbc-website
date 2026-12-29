@@ -35,7 +35,9 @@ export function publisherV2({ env = process.env, ...options } = {}) {
     assert(recover);
     assert.match(expected, /^[a-f0-9]{64}$/);
   }
-  return publisher({ ...options, env: recover ? { ...env, PUBLISHER_MODE: "rebuild", RELEASE_CLEANUP: undefined, RELEASE_ASSET_CLEANUP: undefined } : env,
+  // Retention has its own scheduled pass. A cleanup failure after a committed
+  // storage handoff must not turn its job result into an ambiguous failure.
+  return publisher({ ...options, env: recover || conversion ? { ...env, PUBLISHER_MODE: "rebuild", RELEASE_CLEANUP: undefined, RELEASE_ASSET_CLEANUP: undefined } : env,
     publication: { activeView, async process(context) {
       if (conversion) {
         const { store, pointer, view, build } = context;

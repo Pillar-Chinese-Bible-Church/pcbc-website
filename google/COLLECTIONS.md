@@ -57,7 +57,9 @@ required. These commands target production. Keep all pins from the same run.
 2. Verify the read-only preflight and both public origins. Match the build to
    `node google/check-source.mjs --print`. Capture the current release, source
    SHA, content revision, counts, service generations and subscriber checkpoint.
-   Hold editorial decisions and other deployments. Reconcile pending approvals
+   Hold editorial decisions and other deployments through final verification.
+   Work outside scheduled expiry. Conversion and exact replay skip cleanup.
+   Reconcile pending approvals
    and confirm no writer, expiry or cleanup is running.
 3. Use the compatible deployed job to recover the current full release. Read
    its new frozen ID from the output. The public site stays available. An
@@ -94,6 +96,8 @@ node google/inspect-collections.mjs verify
   can be checked again with the same pins. For a verified successful execution
   with temporary conversion pins still present, use
   `python3 -I -B google/deploy.py collections-reconcile BUILD FROZEN_RELEASE UPDATE_TIME PLAN_SHA EXACT_EXECUTION`.
+  A failed or cancelled execution with a committed receipt requires independent
+  reconciliation of the execution, pins and data before restoring job settings.
   Do not replay an uncertain submission or manually unlock a lease.
 - After conversion keep a format-aware build running. Follow the existing
   [recovery procedure](../DATA-PUBLISHING.md#failure-handling) with the exact
