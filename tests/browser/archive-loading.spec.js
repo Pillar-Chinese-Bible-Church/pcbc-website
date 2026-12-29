@@ -57,6 +57,26 @@ for (const path of ["/en/sermons/", "/en/sunday-school/"]) {
   });
 }
 
+test("start the single archive request while the font stylesheet is still pending", async ({ page }) => {
+  const fonts = Promise.withResolvers();
+  const requests = [];
+  await page.route("https://fonts.googleapis.com/**", async route => {
+    await fonts.promise;
+    await route.fulfill({ contentType: "text/css", body: "" });
+  });
+  page.on("request", req => {
+    if (req.url().endsWith("?view=full")) requests.push(req.url());
+  });
+  try {
+    await page.goto(origin + "/en/sunday-school/", { waitUntil: "commit" });
+    await expect.poll(() => requests.length).toBe(1);
+  } finally { fonts.resolve(); }
+  await expect(page.locator("[data-sermon-search]")).toBeVisible();
+  expect(requests).toEqual([origin + "/en/sunday-school/?view=full"]);
+  const thumbnail = page.locator('main img[src^="https://i.ytimg.com/"]').first();
+  await expect(thumbnail).toHaveAttribute("fetchpriority", "high");
+});
+
 test("archive failure keeps navigation available and retries just the archive", async ({ page }) => {
   await page.route(origin + "/en/sunday-school/?view=full", route => route.fulfill({ status: 503 }), { times: 1 });
   await page.goto(origin + "/en/sunday-school/");

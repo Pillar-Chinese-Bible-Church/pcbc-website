@@ -1,5 +1,9 @@
 # Website performance
 
+## Archive loading
+
+Sermons and Sunday School preload only the current page’s full HTML in parallel with styles and fonts. The asynchronous loader prioritizes the first recording thumbnail and fills the [matching placeholders](BEST_PRACTICES.md#loading-dynamic-content) when the page is ready. Keep the preload and fetch on the same URL and credential mode. Check the network panel for a single `?view=full` request and no search index until interaction. Run [the archive browser tests](../tests/browser/archive-loading.spec.js) with the font response held open.
+
 ## Measure the homepage
 
 After [local setup](../README.md#run-it-on-your-computer), install Chromium with `npx --no-install playwright install chromium`. Start `npm run dev`. In another terminal run the [measurement script](../scripts/measure-homepages.mjs) against the local server.
