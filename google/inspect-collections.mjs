@@ -9,7 +9,7 @@ import { editorial } from "./workspace.mjs";
 import { currentRecords, packContent, unpackContent } from "./content-pages.mjs";
 import { id } from "./release.mjs";
 
-function operatorStore() {
+export function operatorStore() {
   const token = execFileSync("gcloud", ["auth", "print-access-token", "--quiet", "--project=pcbc-production"],
     { encoding: "utf8", timeout: 30000, stdio: ["ignore", "pipe", "ignore"] }).trim();
   assert(token);
