@@ -151,6 +151,15 @@ test("the selected image executes its real job and rejects changed packaged code
   t.diagnostic(JSON.stringify(result));
 });
 
+test("packaged canonical-rendered starts cold, follows approval, serves mixed v1 and rejects unsafe startup", async () => {
+  const { runImage } = await import("./shadow-image.mjs");
+  const data = candidate(fixture(), (await changes(fixture(), build)).lesson, at, baseBuild);
+  const dir = join(directory, "canonical");
+  const { manifest: next } = render(data, dir, at, "test-key");
+  const production = { nextDocs: memory(data, next.releaseId, next.rendererDigest).docs, nextDir: join(dir, "output") };
+  await runImage({ env, docs, at, releaseDir: join(directory, "output"), production });
+});
+
 function switchable() {
   const documents = new Map(docs);
   const files = new Map([[manifest.releaseId, objects]]);

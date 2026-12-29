@@ -22,7 +22,7 @@ RUN node --input-type=module -e "import { packageStatic } from './google/workspa
 
 # Isolated, explicitly selected reader. No publisher, preview server,
 # approval handlers, job credentials, content files or retention entrypoint.
-FROM dependencies AS shadow-reader
+FROM dependencies AS approved-reader-base
 COPY .pages.yml eleventy.config.js ./
 COPY lib/ lib/
 COPY schemas/ schemas/
@@ -32,17 +32,28 @@ COPY google/fields.mjs google/legacy-settings.mjs google/legacy-settings.json go
 COPY google/workspace.mjs google/direct-content.mjs google/release.mjs google/source-inventory.mjs google/
 COPY google/canonical.mjs google/canonical-reader.mjs google/review-headers.mjs google/reader.mjs google/
 COPY google/credentials.mjs google/storage.mjs google/server.mjs google/
-COPY google/shadow-cold.mjs google/canonical-active.mjs google/
-COPY google/shadow.mjs google/shadow-source.mjs google/shadow-source.json google/
-COPY google/shadow-reader.mjs google/shadow-google.mjs google/shadow-compare.mjs google/
+COPY google/canonical-active.mjs google/shadow-source.mjs google/shadow-source.json google/
+COPY google/shadow-reader.mjs google/shadow-google.mjs google/
 COPY pilot/reader.mjs pilot/pages.mjs pilot/media.mjs pilot/window.mjs pilot/snapshot.mjs pilot/
 COPY pilot/image-transform.mjs pilot/image-worker.mjs pilot/
+
+FROM approved-reader-base AS shadow-reader
+COPY google/shadow.mjs google/shadow-cold.mjs google/shadow-compare.mjs google/
 RUN chmod -R a+rX /app
 USER node
 ARG SHADOW_BUILD
 RUN node google/shadow-source.mjs --verify
 ENTRYPOINT ["node", "google/shadow.mjs"]
 CMD ["compare"]
+
+# Opt-in only. The release workflow still selects canonical-active.
+FROM approved-reader-base AS canonical-rendered
+COPY google/canonical-rendered.mjs google/
+ARG WEBSITE_BUILD
+RUN printf '%s\n' "$WEBSITE_BUILD" > website-build.sha256 && chmod -R a+rX /app
+USER node
+RUN node --input-type=module -e "import { verifyProduction } from './google/canonical-rendered.mjs'; verifyProduction()"
+ENTRYPOINT ["node", "google/canonical-rendered.mjs"]
 
 FROM renderer-base AS renderer
 COPY --from=static-inputs /selected/src/ src/

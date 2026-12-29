@@ -6,10 +6,16 @@ import { googleSource,releaseReader } from "./storage.mjs";
 import { websiteFromRelease } from "./reader.mjs";
 import { serve } from "./server.mjs";
 
-export function activeReader(env,request=fetch,clock=Date.now) {
+export const activeDatabase = "pcbc-website";
+export const activeBucket = "pcbc-production-published-562809889891";
+export function activeConfiguration(env) {
   productionConfig(env);
-  assert.equal(env.WEBSITE_DATABASE,"pcbc-website");
-  assert.equal(env.WEBSITE_BUCKET,"pcbc-production-published-562809889891");
+  assert.equal(env.WEBSITE_DATABASE,activeDatabase);
+  assert.equal(env.WEBSITE_BUCKET,activeBucket);
+}
+
+export function activeReader(env,request=fetch,clock=Date.now) {
+  activeConfiguration(env);
   return activeFromSource(googleSource(env,request),env,clock);
 }
 

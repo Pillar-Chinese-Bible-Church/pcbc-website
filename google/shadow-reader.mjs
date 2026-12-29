@@ -163,7 +163,7 @@ export async function followingReader(settings, request = fetch, clock = Date.no
   return privateService(await follow(observed, settings, clock, onRender, false, sample?.stages));
 }
 
-// Offline rehearsal only. No Docker command selects this public policy.
+// Only the separately selected canonical-rendered entry uses this policy.
 // A mixed-build revision may serve its own verified static bytes only.
 export async function productionReader(settings, request = fetch, clock = Date.now, onRender) {
   return follow(activeSelections(settings, request), settings, clock, onRender, true);

@@ -10,8 +10,9 @@ const selected = [
   "package.json", "package-lock.json", ".pages.yml", "eleventy.config.js",
   "Dockerfile.google", "Dockerfile.google.dockerignore",
 ];
-const stages = ["shadow-reader", "renderer-base"];
-export async function bundle() {
+export async function bundle(target = "shadow-reader") {
+  assert(["shadow-reader", "canonical-rendered"].includes(target));
+  const stages = [target, "approved-reader-base", "renderer-base"];
   const { committedSource } = await import("./check-source.mjs");
   const { staticFiles } = await import("./workspace.mjs");
   const source = committedSource();
@@ -57,7 +58,8 @@ export function verifyImage(build) {
 }
 
 if (import.meta.main) {
-  if (process.argv[2] === "--bundle") console.log(JSON.stringify(await bundle()));
+  if (process.argv[2] === "--production-bundle") console.log(JSON.stringify(await bundle("canonical-rendered")));
+  else if (process.argv[2] === "--bundle") console.log(JSON.stringify(await bundle()));
   else {
     assert.equal(process.argv[2], "--verify");
     verifyImage(process.env.SHADOW_BUILD);

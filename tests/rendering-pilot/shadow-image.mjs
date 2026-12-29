@@ -9,8 +9,9 @@ import { spawnSync } from "node:child_process";
 import { packageStatic } from "../../google/workspace.mjs";
 import { bundle } from "../../google/shadow-source.mjs";
 
-export async function runImage({ env, docs, releaseDir, at }) {
-  const { build, inventory, files } = await bundle();
+export async function runImage({ env, docs, releaseDir, at, production }) {
+  const targetName = production ? "canonical-rendered" : "shadow-reader";
+  const { build, inventory, files } = await bundle(targetName);
   const parent = mkdtempSync(join(tmpdir(), "pcbc-shadow-image-"));
   try {
     const context = join(parent, "context"), app = join(parent, "app");
@@ -30,7 +31,7 @@ export async function runImage({ env, docs, releaseDir, at }) {
       } else if (line.startsWith("COPY ")) current.push(line);
     }
     symlinkSync(resolve("node_modules"), join(app, "node_modules"), "dir");
-    for (const target of ["static-inputs", "shadow-reader"]) {
+    for (const target of ["static-inputs", targetName]) {
       const destination = target === "static-inputs" ? join(parent, "inputs") : app;
       for (const line of stages.get(target)) {
         if (line === "COPY --from=static-inputs /selected/src/ src/") {
@@ -50,6 +51,11 @@ export async function runImage({ env, docs, releaseDir, at }) {
     for (const path of ["tests", "content", "retention", "google/release-store.mjs", "google/direct.mjs",
       "google/direct-activation.mjs", "pilot/preview.mjs", "pilot/api.mjs", "pilot/publication.mjs"])
       assert(!existsSync(join(app, path)));
+    if (production) {
+      const { runCanonical } = await import("./canonical-image.mjs");
+      return runCanonical({ app, parent, build, env, docs, releaseDir, at, ...production });
+    }
+    assert(!existsSync(join(app,"google/canonical-rendered.mjs")));
     const stub = join(parent, "stub.mjs");
     writeFileSync(stub, `
       import { readFileSync } from "node:fs";

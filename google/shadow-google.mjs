@@ -126,7 +126,7 @@ export function shadowSource(settings, request = fetch) {
 }
 
 
-// Used only by the offline production-shaped rehearsal. The caller must
+// Used by the separately selected canonical reader. The caller must
 // route every nonmatching code build through the verified static handler.
 export function activeSelections(settings, request) {
   return transport(settings, request, true).select;
