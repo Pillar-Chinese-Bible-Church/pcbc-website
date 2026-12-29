@@ -16,7 +16,7 @@ COPY google/render-process.mjs google/credentials.mjs google/release-store.mjs g
 COPY google/canonical.mjs google/form-ingress.mjs google/review-headers.mjs google/contact-render.mjs google/
 COPY google/packaged.mjs google/
 COPY google/content-pages.mjs google/collection-writes.mjs google/collection-plan.mjs google/
-COPY google/read-index.mjs google/
+COPY google/read-index.mjs google/record-history.mjs google/
 
 FROM renderer-base AS static-inputs
 COPY src/ src/

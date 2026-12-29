@@ -32,6 +32,15 @@ function releaseSnapshot(previous, fields, content, collections, writes, transit
     assert.match(collections.readRoot, id);
     fields.readRoot = { stringValue: collections.readRoot };
   }
+  if (collections.history) {
+    assert.equal(collections.history.sourceSha, fields.sourceSha.stringValue);
+    assert.equal(collections.history.previousSha, previous.fields.sourceSha.stringValue);
+    for (const [key, payload] of collections.history.bodies) {
+      assert.match(key, id);
+      writes.push({ update: { name: database + "/websiteContentHistory/" + key,
+        fields: { payload: { stringValue: payload } } }, currentDocument: { exists: false } });
+    }
+  }
   for (const [path, change] of collections.current) {
     const [collection, key, ...extra] = path.split("/");
     assert(currentCollections.has(collection) && key && /^[a-z0-9_-]+$/.test(key) && !extra.length);
@@ -46,6 +55,13 @@ function recordFields(path, record, collections) {
   if (collections && path.startsWith("websiteRevisions/")) {
     const { media, ...summary } = record;
     record = { ...summary, storageFormat: 3, mediaRoot: collections.roots.media };
+    if (collections.history) {
+      assert.equal(path, "websiteRevisions/" + collections.history.sourceSha);
+      assert.equal(record.previousSha, collections.history.previousSha);
+      // Keep audit evidence separate from the long-standing private API payload.
+      return { record: { stringValue: canonical(record) },
+        history: { stringValue: collections.history.audit } };
+    }
   }
   return { record: { stringValue: canonical(record) } };
 }
