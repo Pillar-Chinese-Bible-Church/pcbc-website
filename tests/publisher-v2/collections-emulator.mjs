@@ -2,7 +2,8 @@
 // metadata are fixture transports. No SDK credentials or external endpoints.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { googleStore } from "../../google/release-store.mjs";
+import { applyRetirement, prepareRetirement, retirementStore, verifyRetirement } from "../../google/page-retirement.mjs";
+import { cleanHistory } from "../../google/history-cleanup.mjs";
 import { publisherV2 } from "../../google/publisher-v2.mjs";
 import { inspectRecordHistory } from "../../google/inspect-record-history.mjs";
 import { indexedView } from "../../google/read-index.mjs";
@@ -21,6 +22,10 @@ try {
     update: { name: local + "/documents/" + path, fields: doc.fields },
     currentDocument: { exists: false },
   }));
+  initial.push({ update: { name: local + "/documents/website/retention", fields: {
+    armed: { booleanValue: true }, pending: { stringValue: "" },
+    paused: { booleanValue: false }, pins: { stringValue: "[]" },
+  } }, currentDocument: { exists: false } });
   // Start from the frozen full layout written by a previous recovery.
   const fields = initial.find(w => w.update.name.endsWith("/website/active")).update.fields;
   delete fields.dataPublisher;
@@ -29,7 +34,7 @@ try {
     headers: { "Content-Type": "application/json" }, body: JSON.stringify({ writes: initial }) });
   assert.equal(seed.status, 200, await seed.text());
   let recordsOnly = false;
-  const store = googleStore(async (url, options) => {
+  const store = retirementStore(async (url, options) => {
     if (!url.startsWith("https://firestore.googleapis.com/")) return f.request(url, options);
     if (recordsOnly) {
       assert(!url.includes("/websiteContentPages/"));
@@ -143,5 +148,35 @@ try {
   }
   recordsOnly = false;
   assert.deepEqual((await call(history, "revision/" + second.sourceSha)).content, approved);
+  const { report: retirement } = await prepareRetirement(store);
+  assert(retirement.pages > 0);
+  await assert.rejects(applyRetirement(store, "0".repeat(64), latest.sourceSha, f.build));
+  assert.equal((await prepareRetirement(store)).report.planSha, retirement.planSha);
+  await applyRetirement(store, retirement.planSha, latest.sourceSha, f.build);
+  assert.equal((await verifyRetirement(store)).retired, retirement.pages);
+  recordsOnly = true;
+  assert.deepEqual((await call(history, "revision/" + second.sourceSha)).content, approved);
+  assert.deepEqual((await call(history, "revision/" + reverted.sourceSha)).content, corrected);
+  await inspectCollections(store, "records-verify");
+  const { releaseId } = await app("recover", { RECOVERY_RELEASE_ID: verified.releaseId }).rebuild();
+  await call(portal, "history-clearance", { releaseId, sourceSha: latest.sourceSha }, 409);
+  const back = await app("rebuild").rebuild();
+  assert.equal(back.sourceSha, latest.sourceSha);
+  assert.equal(back.contentRevision, latest.contentRevision);
+  const ack = { releaseId: back.releaseId, sourceSha: back.sourceSha };
+  await call(history, "history-clearance", ack, 404);
+  await call(portal, "history-clearance", { ...ack, sourceSha: reverted.sourceSha }, 409);
+  const more = { ...lesson, baseReleaseId: back.releaseId };
+  const newProof = await call(portal, "preview", more);
+  const newResult = await call(portal, "publish", { ...more, approvalId: randomUUID(), previewDigest: newProof.previewDigest });
+  assert.deepEqual(await call(portal, "history-clearance", { sourceSha: newResult.sourceSha, releaseId: newResult.releaseId }),
+    { accepted: true });
+  await store.exclusive("cleanup", async lease => {
+    const result = await cleanHistory(store, lease, Date.now, "[]");
+    assert.equal(result.sets, 0);
+    assert.equal(result.state, "checked");
+  });
+  assert.deepEqual((await call(history, "revision/" + second.sourceSha)).content, approved);
+  console.log("Page retirement, history, post-removal recovery, publication and guarded cleanup passed");
   console.log("Emulated native reads, history, holds, approval, replay, correction and recovery passed", audit.counts);
 } finally { f.close(); }
