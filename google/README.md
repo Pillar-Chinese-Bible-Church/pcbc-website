@@ -39,3 +39,7 @@ The [private API](../DIRECT-PUBLISHING.md#json-api) exposes approved events, ser
 ## Historical migration material
 
 [Dual publishing](DUAL-PUBLISH.md) ended after the Google cutover. Import and comparison tooling exists for isolated fixtures and historical evidence. Never route a rehearsal to production, use a former comparison hostname for recovery or initialize a live database from a repository snapshot.
+
+### Concurrent identity refreshes
+
+Each [authorized request client](credentials.mjs) shares a pending metadata refresh. A caller nearing its lease deadline can stop waiting independently. Check the remaining time before starting a refresh and again before sending a request. An expired deadline blocks both operations. Failed refreshes leave the next request free to try again. See the [concurrency tests](../tests/credentials.test.js).
