@@ -57,7 +57,7 @@ def tag(name, image, suffix):
             "Artifact Registry tag verification failed")
 
 
-def build_all(fingerprint, target):
+def build_all(fingerprint, target, old):
     source, files = RETENTION, FILES
     if PROFILE == "data":
         source, files = data_retention(Path("google/website_release/retention-data.json"), FILES)
@@ -78,17 +78,17 @@ def build_all(fingerprint, target):
     tag(JOB, source, "retention-source-v2" if PROFILE == "data" else "retention-source")
     with open("google/deployed-source.sha256", "x") as out:
         print(fingerprint, file=out)
-    return build_packages(fingerprint, target)
+    return build_packages(fingerprint, target, old)
 
 
-def build_packages(fingerprint, target):
+def build_packages(fingerprint, target, old):
     # Only independent image preparation overlaps. Keep one writer for
     # incoming tags and all changes to the live environment serialized.
     first = {}
     for name, (package, *_) in TARGETS.items():
         first.setdefault(package, name)
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        tasks = {package: pool.submit(build_image, name, fingerprint, target)
+    with ThreadPoolExecutor(max_workers=len(first)) as pool:
+        tasks = {package: pool.submit(build_image, name, fingerprint, target, old[name]["image"])
                  for package, name in first.items()}
         built = {package: task.result() for package, task in tasks.items()}
     for package, name in first.items():
@@ -96,12 +96,13 @@ def build_packages(fingerprint, target):
     return {name: built[spec[0]] for name, spec in TARGETS.items()}
 
 
-def build_image(name, fingerprint, target):
+def build_image(name, fingerprint, target, cache):
     package, stage, _, module = TARGETS[name]
     print("Building", name, flush=True)
     repo = REGISTRY + package
-    image = repo + ":main-" + target + "-" + os.environ["GITHUB_RUN_ID"] + "-" + os.environ["GITHUB_RUN_ATTEMPT"]
-    subprocess.run(docker_build(stage, image, fingerprint), check=True)
+    image = repo + ":main-" + target + "-" + os.environ["RELEASE_ID"]
+    # Import only the digest already verified on the serving workload.
+    subprocess.run(docker_build(stage, image, fingerprint, cache), check=True)
     check = "await import('./google/" + module + "');"
     if stage in ("canonical-rendered", "direct-v2"):
         check += "if ((await import('./google/" + module + "')).storageCapability !== 3)process.exit(1);"

@@ -148,7 +148,7 @@ export async function verifyRetirement(store) {
 if (import.meta.main) {
   try {
     const [mode, pin, checkpoint] = process.argv.slice(2);
-    assert(["plan","apply","verify"].includes(mode) && !process.env.GITHUB_ACTIONS);
+    assert(["plan","apply","verify"].includes(mode) && !process.env.GITHUB_ACTIONS && !process.env.RELEASE_ID);
     assert.equal(process.argv.length, mode === "apply" ? 5 : 3);
     const store = workstation(mode === "apply");
     if (mode === "apply") {

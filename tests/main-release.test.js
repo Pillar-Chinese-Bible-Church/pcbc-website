@@ -28,21 +28,18 @@ test("only code builds, pure editorial work keeps its approval flow, and mixed c
   assert.equal(action("README.md","tests/check.test.js"),"reuse");
 });
 
-test("the shared queue only deploys main pushes and the deploy identity cannot be used by PRs",()=>{
-  const data=parse(readFileSync(".github/workflows/main-release.yml","utf8"));
-  assert.deepEqual(data.on,{push:{branches:["main"]}});
-  assert.deepEqual(data.concurrency,{group:"publish",queue:"max"});
+test("GitHub only checks pull requests or manual runs without deployment permissions",()=>{
+  const data=parse(readFileSync(".github/workflows/check.yml","utf8"));
+  assert.deepEqual(data.on,{pull_request:null,workflow_dispatch:null});
   assert.deepEqual(data.permissions,{contents:"read"});
-  assert.equal(data.jobs.release.needs,"validate");
-  assert.equal(data.jobs.release.environment,"production-release");
-  assert.match(data.jobs.validate.if,/!github.event.forced/);
-  const auth=data.jobs.release.steps.find(s=>s.id==="auth").with;
-  assert.match(auth.workload_identity_provider,/website-main\/providers\/github$/);
-  assert.equal(auth.service_account,"website-releaser@pcbc-production.iam.gserviceaccount.com");
+  for(const job of Object.values(data.jobs)){
+    assert.deepEqual(job.permissions??{}, {});
+    assert.equal(job.environment,undefined);
+  }
+  assert.doesNotMatch(JSON.stringify(data),/id-token|google-github-actions|secrets\.|deploy\.py release/);
   const deploy=readFileSync("google/deploy.py","utf8")+readdirSync("google/website_release")
     .filter(file=>file.endsWith(".py")).map(file=>readFileSync("google/website_release/"+file,"utf8")).join("\n");
   assert.doesNotMatch(deploy+JSON.stringify(data),/subscriber-worker|subscriber-wake|resend\.com|--force|--allow-unauthenticated/);
-  assert.deepEqual(data.jobs.release.steps.filter(s=>s.run?.includes("deploy.py")).map(s=>s.run.split("deploy.py ")[1].split("\n")[0]),["stage","restore","verify"]);
 });
 
 test("only an uncached Google marker can attest the active build",async()=>{
@@ -76,24 +73,8 @@ test("the public release marker uses build-provided revision and branch, never p
   }
 });
 
-test("failures remain visible in GitHub without a credential or checkout",()=>{
-  const workflow=parse(readFileSync(".github/workflows/main-release.yml","utf8"));
-  const failure=workflow.jobs["release-failure"];
-  assert.deepEqual(failure.needs,["validate","release"]);
-  assert.deepEqual(failure.permissions,{});
-  assert.equal(failure.if,"always() && (needs.validate.result == 'failure' || needs.release.result == 'failure')");
-  assert.equal(failure.steps.length,1);
-  assert.equal(failure.steps[0].uses,undefined);
-  const {run}=failure.steps[0];
-  assert.match(run,/::error title=Website release failed::/);
-  assert.match(run,/GITHUB_STEP_SUMMARY/);
-  assert.match(run,/AUTOMATIC-RELEASE.md#recovery/);
-  assert.match(run,/exit 1\s*$/);
-});
-
 test("the required check covers both jobs and runs each release check once",()=>{
   const {jobs}=parse(readFileSync(".github/workflows/check.yml","utf8"));
-  const release=parse(readFileSync(".github/workflows/main-release.yml","utf8"));
   assert.deepEqual(jobs.check.needs,["site","publisher"]);
   assert.equal(jobs.check.if,"always()");
   const [gate]=jobs.check.steps;
@@ -104,11 +85,9 @@ test("the required check covers both jobs and runs each release check once",()=>
   }
 
   const commands=steps=>steps.flatMap(step=>step.run?.trim().split("\n")??[]);
-  const validation=release.jobs.validate.steps.filter(step=>step.if==="steps.plan.outputs.action == 'build'");
-  const expected=commands(validation).filter(command=>command!=="npm ci");
+  const expected=["npm run check:contract","npm run check","npx --no-install playwright install --with-deps chromium",
+    "npm run test:browser","python3 -I -B tests/test_website_deploy.py","python3 -I -B tests/publisher-v2/deployment.py",
+    "node --test tests/publisher-v2/*.test.mjs"];
   const actual=jobs.check.needs.flatMap(job=>commands(jobs[job].steps)).filter(command=>command!=="npm ci");
-  assert.ok(expected.includes("python3 -I -B tests/test_website_deploy.py"));
-  assert.ok(expected.includes("npm run check"));
-  assert.ok(!expected.some(command=>command.includes("test:rehearsal")));
   assert.deepEqual(actual.sort(),expected.sort());
 });

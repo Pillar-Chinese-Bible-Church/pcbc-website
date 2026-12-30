@@ -6,6 +6,7 @@ See [published collections, storage migration and recovery](COLLECTIONS.md) for 
 
 | Resource | Role |
 | --- | --- |
+| `production-website` | Cloud Build trigger for reviewed code merged to main. Build, verify and deploy the six Cloud Run workloads, then check activation. |
 | Firebase Hosting | Serve the church domain through the public reader and redirect www to the apex. |
 | `pcbc-website-live` | Render approved Firestore content with matching Git templates and verified media. Use a compatible full release during recovery. Select the current sermon week and bulletin for each request. |
 | `pcbc-website-form` | Accept verified requests from the canonical website. Keep rate-limit data separate from published content. |
