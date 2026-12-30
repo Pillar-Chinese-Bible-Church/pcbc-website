@@ -59,3 +59,23 @@ test("failed refresh rejects all waiters and releases the next attempt", async (
   assert.equal(await get("read"), "OK");
   assert.equal(refreshes, 2);
 });
+
+test("a zero budget prevents refresh and downstream reads, including after refresh", async () => {
+  let budget = 0, refreshes = 0, reads = 0;
+  const get = authorizedRequest(async url => {
+    if (url === "read") return ++reads;
+    refreshes++;
+    budget = 0;
+    return identity();
+  });
+  const read = () => get("read", {}, { remaining: () => budget });
+  await assert.rejects(read(), { name: "TimeoutError" });
+  assert.equal(refreshes, 0);
+  budget = 5;
+  await assert.rejects(read(), { name: "TimeoutError" }, "expired during refresh");
+  await assert.rejects(read(), { name: "TimeoutError" }, "already cached");
+  assert.equal(reads, 0);
+  budget = Infinity;
+  assert.equal(await read(), 1);
+  assert.equal(refreshes, 1);
+});

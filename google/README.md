@@ -42,4 +42,4 @@ The [private API](../DIRECT-PUBLISHING.md#json-api) exposes approved events, ser
 
 ### Concurrent identity refreshes
 
-Each [authorized request client](credentials.mjs) shares a pending metadata refresh. A caller nearing its lease deadline can stop waiting independently. Failed refreshes leave the next request free to try again. See the [concurrency tests](../tests/credentials.test.js).
+Each [authorized request client](credentials.mjs) shares a pending metadata refresh. A caller nearing its lease deadline can stop waiting independently. Check the remaining time before starting a refresh and again before sending a request. An expired deadline blocks both operations. Failed refreshes leave the next request free to try again. See the [concurrency tests](../tests/credentials.test.js).
