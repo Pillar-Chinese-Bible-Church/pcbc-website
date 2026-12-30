@@ -225,6 +225,14 @@ export function googleStore(request=fetch,legacy,clock=Date.now) {
   }
   return {
     doc, read, create,
+    async acknowledge(...args) {
+      const { historyWriter } = await import("./history-transaction.mjs");
+      return historyWriter(call).acknowledge(...args);
+    },
+    async pruneHistory(plan) {
+      const { historyWriter } = await import("./history-transaction.mjs");
+      return historyWriter(call).pruneHistory(plan);
+    },
     async listCurrent(collection, remaining) {
       assert(currentCollections.has(collection));
       const docs = [], tokens = new Set(), prefix = database + "/" + collection + "/";
@@ -248,7 +256,7 @@ export function googleStore(request=fetch,legacy,clock=Date.now) {
     },
     stageContentPage: (hash, fields, lease) => stagePage("websiteContentPages/", hash, fields, lease),
     stageReadIndex: (hash, fields, lease) => stagePage("websiteReadIndexes/", hash, fields, lease),
-    // The only delete operation in this client is confined to eight private
+    // Preview deletion is confined to eight private
     // cache documents. A replacement always survives an older cleanup.
     previewSlot(index) {
       assert.ok(Number.isInteger(index)&&index>=0&&index<8);
