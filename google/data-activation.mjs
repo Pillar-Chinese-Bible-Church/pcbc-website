@@ -10,7 +10,7 @@ import { canonical, digest, id, overlapMs } from "./release.mjs";
 import { editorial } from "./workspace.mjs";
 import { fresh, sameWindow, slot } from "./preview-cache.mjs";
 import { batch } from "./release-store.mjs";
-import { stageCollections, usesCollections } from "./collection-writes.mjs";
+import { stageCollections, usesCollections, usesRecords } from "./collection-writes.mjs";
 
 // Reserve the final lease verification, token refresh and conditional commit.
 const commitMargin = 20000;
@@ -194,6 +194,12 @@ export async function processData(context, recover, expected) {
   if (context.conversion !== undefined) {
     assert(action === "rebuild" && !recover && !usesCollections(pointer) &&
       pointer.fields.publicationFrozen?.booleanValue === true, "Conversion requires a frozen legacy release");
+  }
+  if (context.recordConversion !== undefined) {
+    assert(context.recordConversion && !context.conversion && action === "rebuild" && !recover &&
+      usesCollections(pointer) && !usesRecords(pointer) && pointer.fields.directVersion.integerValue === "1" &&
+      pointer.fields.publicationFrozen?.booleanValue === true && !pointer.fields.dataPublisher,
+      "Record conversion requires a frozen paged release");
   }
   if (action === "rebuild") return rebuild(context, recover, expected);
   requireInput(enabled(pointer.fields) || pointer.fields.directVersion.integerValue === "2", 409, "buildChanged");

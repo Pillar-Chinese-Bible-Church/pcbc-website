@@ -5,7 +5,10 @@ import { join } from "node:path";
 import { writeFileSync } from "node:fs";
 import { canonical, digest, id, verifyManifest } from "./release.mjs";
 import { currentRecords, packContent, unpackContent } from "./content-pages.mjs";
-import { currentFieldsMatch } from "./collection-writes.mjs";
+import { currentFieldsMatch, usesCollections, usesRecords } from "./collection-writes.mjs";
+import { checkIndex } from "./direct-read.mjs";
+import { packReadIndex } from "./read-index.mjs";
+import { batch } from "./release-store.mjs";
 import { editorial } from "./workspace.mjs";
 
 const names = ["events", "sermons", "sundaySchoolLessons"];
@@ -68,11 +71,52 @@ export async function verifyConversion(store, pointer, view, build, conversion, 
     assert.equal(plan[field], conversion[field], "Stale or mismatched storage migration");
 }
 
+// Switch authority only after the frozen snapshot, its public routing index
+// and every native record agree. No editorial revision is created here.
+export async function recordConversionPlan(store, pointer, view, build, remaining) {
+  const { fields, updateTime } = pointer;
+  assert.match(build, id);
+  assert.equal(fields.websiteBuild.stringValue, build);
+  assert.equal(fields.directVersion.integerValue, "1");
+  assert(usesCollections(pointer) && !usesRecords(pointer) && fields.publicationFrozen?.booleanValue === true &&
+    !fields.dataPublisher && view.storageFormat === 3 && view.content.version === 2, "Expected frozen paged release");
+  const { sourceSha, releaseId, contentRevision } = view.summary;
+  for (const [key, value] of Object.entries({ sourceSha, releaseId, contentRevision }))
+    assert.equal(fields[key].stringValue, value);
+  assert.equal(view.content.sourceSha, sourceSha);
+  const content = editorial(view.content);
+  checkIndex(content, contentRevision, view.media);
+  const { root: readRoot, pages } = packReadIndex(content, view.media);
+  assert.equal(fields.readRoot.stringValue, readRoot, "Frozen read index mismatch");
+  const prior = await store.doc("websiteReleases/" + releaseId, remaining);
+  assert(prior.fields.contentRoots && !prior.fields.recordVersion);
+  if (prior.fields.readRoot !== undefined) assert.deepEqual(prior.fields.readRoot, fields.readRoot);
+  assert(!await store.doc("website/recordMigration", remaining), "Record migration already committed");
+  await batch([...pages], async ([hash, expected]) => {
+    const doc = await store.doc("websiteReadIndexes/" + hash, remaining);
+    assert(doc && canonical(doc.fields) === canonical(expected), "Frozen read index is incomplete");
+  });
+  await checkCurrent(store, content, true, remaining);
+  assert.deepEqual(await store.active(), pointer, "Release changed during inspection");
+  const records = currentRecords(content);
+  const summary = { recordVersion: 1, build, releaseId, updateTime, sourceSha, contentRevision, readRoot,
+    documents: records.size, pages: pages.size, recordsDigest: digest(canonical([...records])),
+    maxDocumentBytes: packContent(content, view.media).maxDocumentBytes };
+  return { ...summary, planSha: digest(canonical(summary)) };
+}
+
+export async function verifyRecordConversion(store, pointer, view, build, recordConversion, remaining) {
+  const plan = await recordConversionPlan(store, pointer, view, build, remaining);
+  for (const field of ["build", "releaseId", "updateTime", "planSha"])
+    assert.equal(plan[field], recordConversion[field], "Stale or mismatched record migration");
+  return plan;
+}
+
 // A frozen rebuild can otherwise produce the very same manifest ID. Retain
-// the exact historic document and give format 3 its own deterministic ID.
-export function markCollectionManifest(dir, manifest) {
+// the exact historic document and give each storage mode its own deterministic ID.
+export function markCollectionManifest(dir, manifest, records = false) {
   const path = "assets/collection-format.txt";
-  const bytes = Buffer.from("3\n");
+  const bytes = Buffer.from(records ? "3\nrecordVersion=1\n" : "3\n");
   const { releaseId, ...body } = manifest;
   verifyManifest(manifest, releaseId);
   assert(!Object.hasOwn(body.files, path));

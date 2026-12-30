@@ -9,14 +9,19 @@ import { editorial } from "./workspace.mjs";
 import { candidate,expire,hydrate,mediaIndex,requireInput } from "./direct-content.mjs";
 import { render,retain,reviewPaths } from "./direct-render.mjs";
 import { previewProof,savePreview,reusePreview,sameWindow } from "./preview-cache.mjs";
-import { stageCollections, usesCollections } from "./collection-writes.mjs";
+import { stageCollections, usesCollections, usesRecords } from "./collection-writes.mjs";
 import { verifyConversion, markCollectionManifest } from "./collection-plan.mjs";
 
-export async function processCandidate({action,request,requestHash,pointer,view,store,clock,build,key,renderer=render,retention=retain,deadline,transition,conversion}){
+export async function processCandidate({action,request,requestHash,pointer,view,store,clock,build,key,renderer=render,retention=retain,deadline,transition,conversion,recordConversion}){
   const publish=action==="publish",expireOnly=action==="expire",rebuild=action==="rebuild";
   if (conversion !== undefined) {
     assert(conversion && rebuild && transition === "enable" && !usesCollections(pointer) &&
       pointer.fields.publicationFrozen?.booleanValue === true, "Unexpected collection conversion");
+  }
+  if (recordConversion !== undefined) {
+    assert(recordConversion && !conversion && rebuild && transition === "enable" && usesCollections(pointer) &&
+      !usesRecords(pointer) && recordConversion.build === build && pointer.fields.publicationFrozen?.booleanValue === true,
+      "Unexpected record conversion");
   }
   const preview=action==="preview"||action==="render";
   const {releaseId:baseReleaseId,sourceSha:current}=view.summary;
@@ -28,7 +33,7 @@ export async function processCandidate({action,request,requestHash,pointer,view,
   if(action==="render")requireInput(paths.includes(request.path),404,"path");
   const dir=await mkdtemp(join(tmpdir(),"pcbc-direct-"));
   try{
-    const context={store,request,pointer,build,data,dir,key,now,transition,conversion};
+    const context={store,request,pointer,build,data,dir,key,now,transition,conversion,recordConversion};
     const cached=publish ? await reusePreview(context) : undefined;
     if(publish)console.log(JSON.stringify({previewCache:{hits:cached?1:0,misses:cached?0:1}}));
     const {manifest,html,pages}=cached??await renderer(data,dir,now,key,request.path,
@@ -51,14 +56,15 @@ export async function processCandidate({action,request,requestHash,pointer,view,
   }finally{await rm(dir,{recursive:true,force:true});}
 }
 
-async function activate({store,request,pointer,build,data,dir,key,now,transition,conversion},{action,requestHash,view,clock,manifest,retention,deadline}){
+async function activate({store,request,pointer,build,data,dir,key,now,transition,conversion,recordConversion},{action,requestHash,view,clock,manifest,retention,deadline}){
   const publish=action==="publish",expireOnly=action==="expire",rebuild=action==="rebuild";
   assert(publish||expireOnly||rebuild);
   const {releaseId:baseReleaseId,sourceSha:current}=view.summary;
   const {sourceSha}=data.content;
   const {approvalId}=request;
   let next=await retention(store,baseReleaseId,dir,manifest,key,clock());
-  if (usesCollections(pointer) || conversion) next = markCollectionManifest(dir, next);
+  if (usesCollections(pointer) || conversion)
+    next = markCollectionManifest(dir, next, usesRecords(pointer) || Boolean(recordConversion));
   assert.equal(next.sourceSha,sourceSha);
   assert.equal(next.contentRevision,data.contentRevision);
   const media=rebuild ? view.media : mediaIndex(data);
@@ -82,7 +88,7 @@ async function activate({store,request,pointer,build,data,dir,key,now,transition
     requireInput(latest?.updateTime===pointer.updateTime &&
       canonical(latest.fields)===canonical(pointer.fields),409,"stale");
     if (conversion) await verifyConversion(store, pointer, view, build, conversion, lease.check);
-    const collections = await stageCollections({ store, pointer, view, content: data.content, media, lease, conversion });
+    const collections = await stageCollections({ store, pointer, view, content: data.content, media, lease, conversion, recordConversion });
     if(!rebuild){
       for(const [name,hash] of Object.entries(media)){
         if(view.media[name]!==hash){
@@ -96,7 +102,7 @@ async function activate({store,request,pointer,build,data,dir,key,now,transition
     await store.stage(next,join(dir,"output"),lease);
     try{
       const serialized = collections ? undefined : canonical(editorial(data.content));
-      await store.activate(pointer,next,serialized,{build,create,lease,transition,collections,conversion});
+      await store.activate(pointer,next,serialized,{build,create,lease,transition,collections,conversion,recordConversion});
     }catch(error){
       requireInput((await store.active())?.updateTime===pointer.updateTime,409,"stale");
       throw error;

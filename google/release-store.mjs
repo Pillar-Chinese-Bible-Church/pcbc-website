@@ -13,9 +13,45 @@ const bucket="pcbc-production-published-562809889891";
 const storage="/storage/v1/b/"+bucket+"/o";
 const currentCollections = new Set(["sermons", "sundaySchoolLessons", "events"]);
 
-// Called by both full recovery and data publication. A collection release
-// cannot silently fall back to contentJson when rebuilding an older page.
-function releaseSnapshot(previous, fields, content, collections, writes, transition) {
+// Permit the new authority only at the frozen handoff. Once enabled, both
+// full recovery and data publication must preserve it and its history.
+function bindRecordVersion(previous, fields, { collections, create, transition, recordConversion }) {
+  const priorVersion = previous?.fields.recordVersion;
+  const recordVersion = collections?.recordVersion;
+  if (priorVersion === undefined && recordVersion === undefined && recordConversion === undefined) return;
+  assert.equal(recordVersion, 1, "Record storage downgrade or unsupported version");
+  assert.deepEqual(previous.fields.storageFormat, { integerValue: "3" });
+  assert.equal(collections.roots, undefined, "Record releases cannot carry content pages");
+  assert.match(collections.readRoot, id);
+  assert.match(previous.fields.readRoot.stringValue, id);
+  const change = fields.sourceSha.stringValue !== previous.fields.sourceSha.stringValue;
+  assert.equal(Boolean(collections.history), change, "Record changes require history");
+  if (change) {
+    assert(collections.current.size && collections.current.size === collections.history.bodies.size);
+    const revision = create.find(([path]) => path === "websiteRevisions/" + fields.sourceSha.stringValue)?.[1];
+    assert(revision, "Missing record revision");
+    for (const key of ["sourceSha", "contentRevision", "releaseId"]) assert.equal(revision[key], fields[key].stringValue);
+  } else {
+    assert(!create.length && !collections.current.size);
+    assert.deepEqual(fields.contentRevision, previous.fields.contentRevision);
+  }
+  if (priorVersion !== undefined) {
+    assert.deepEqual(priorVersion, { integerValue: "1" });
+    assert.equal(recordConversion, undefined, "Record migration already active");
+  } else {
+    assert(recordConversion && !change && transition === "enable" &&
+      previous.fields.directVersion.integerValue === "1" && previous.fields.publicationFrozen?.booleanValue === true &&
+      !previous.fields.dataPublisher, "Record migration requires a frozen paged release");
+    assert.equal(collections.recordPlanSha, recordConversion.planSha, "Unverified record migration");
+    assert.equal(collections.readRoot, previous.fields.readRoot.stringValue);
+  }
+  fields.recordVersion = { integerValue: "1" };
+}
+
+function releaseSnapshot(previous, fields, content, writes, options = {}) {
+  const { collections, transition } = options;
+  assert(!fields.recordVersion && !fields.contentRoots && !fields.contentJson);
+  bindRecordVersion(previous, fields, options);
   if (previous?.fields.storageFormat !== undefined) {
     assert.deepEqual(previous.fields.storageFormat, { integerValue: "3" });
     assert(collections, "Storage downgrade refused");
@@ -47,14 +83,17 @@ function releaseSnapshot(previous, fields, content, collections, writes, transit
     writes.push({ update: { name: database + "/" + path, fields: change.fields },
       currentDocument: change.currentDocument });
   }
-  return { ...fields, contentRoots: { stringValue: canonical(collections.roots) } };
+  return fields.recordVersion ? { ...fields } : { ...fields, contentRoots: { stringValue: canonical(collections.roots) } };
 }
 
 function recordFields(path, record, collections) {
   assert.match(path, /^website(?:Revisions\/[0-9a-f]{40}|Approvals\/[0-9a-f-]{36})$/);
   if (collections && path.startsWith("websiteRevisions/")) {
     const { media, ...summary } = record;
-    record = { ...summary, storageFormat: 3, mediaRoot: collections.roots.media };
+    if (collections.recordVersion === 1) {
+      assert(collections.history && summary.contentVersion === 2 && !Object.hasOwn(summary, "mediaRoot"));
+      record = { ...summary, storageFormat: 3, recordVersion: 1 };
+    } else record = { ...summary, storageFormat: 3, mediaRoot: collections.roots.media };
     if (collections.history) {
       assert.equal(path, "websiteRevisions/" + collections.history.sourceSha);
       assert.equal(record.previousSha, collections.history.previousSha);
@@ -288,7 +327,7 @@ export function googleStore(request=fetch,legacy,clock=Date.now) {
       const writes = [lease.release];
       const add = (path, value, currentDocument = { exists: false }) =>
         writes.push({ update: { name: database + "/" + path, fields: value }, currentDocument });
-      add("websiteReleases/" + pin, releaseSnapshot(previous, fields, content, collections, writes));
+      add("websiteReleases/" + pin, releaseSnapshot(previous, fields, content, writes, { collections, create }));
       for (const [path, record] of create) add(path, recordFields(path, record, collections));
       add("website/active", { ...fields, rollbackId: previous.fields.releaseId }, { updateTime: previous.updateTime });
       // The data publisher just verified ownership after uploads and before
@@ -306,11 +345,11 @@ export function googleStore(request=fetch,legacy,clock=Date.now) {
       const history="websiteReleases/"+manifest.releaseId;
       const past=await doc(history,direct?.lease.check);
       const writes=[];
-      const snapshot=releaseSnapshot(previous,fields,content,direct?.collections,writes,direct?.transition);
+      const snapshot=releaseSnapshot(previous,fields,content,writes,direct);
       if(past) {
         // Recovery of a pre-index deterministic full release preserves the
         // original manifest. Only the new pointer gains the verified root.
-        if (!past.fields.readRoot) delete snapshot.readRoot;
+        if (!past.fields.readRoot && !snapshot.recordVersion) delete snapshot.readRoot;
         assert.ok(!past.fields.retiredInventory, "Release was retired");
         assert.deepEqual(past.fields,snapshot);
         writes.push({update:{name:database+"/"+history,fields:snapshot},currentDocument:{updateTime:past.updateTime}});
@@ -322,9 +361,10 @@ export function googleStore(request=fetch,legacy,clock=Date.now) {
         // Only the first frozen handoff records a migration receipt. A lost
         // job response can be resolved without inventing a Portal approval.
         const converting = direct.collections && !previous.fields.storageFormat;
-        if (converting || direct.conversion) {
-          assert(converting && direct.conversion && direct.create.length === 0);
-          const { planSha, build, releaseId, updateTime } = direct.conversion;
+        if (converting || direct.conversion || direct.recordConversion) {
+          const records = direct.recordConversion;
+          assert((records ? !converting && !direct.conversion : converting && direct.conversion) && direct.create.length === 0);
+          const { planSha, build, releaseId, updateTime } = records ?? direct.conversion;
           assert.match(planSha, id);
           assert.equal(build, direct.build);
           assert.equal(build, previous.fields.websiteBuild.stringValue);
@@ -333,7 +373,12 @@ export function googleStore(request=fetch,legacy,clock=Date.now) {
           assert.equal(manifest.sourceSha, previous.fields.sourceSha.stringValue);
           assert.equal(manifest.contentRevision, previous.fields.contentRevision.stringValue);
           const receipt = { planSha, build, releaseId, updateTime, activatedRelease: manifest.releaseId };
-          writes.push({ update: { name: database + "/website/collectionMigration",
+          if (records) {
+            assert(!past && releaseId !== manifest.releaseId, "Record migration must create a distinct release");
+            Object.assign(receipt, { baseline: manifest.sourceSha, contentRevision: manifest.contentRevision,
+              readRoot: fields.readRoot.stringValue });
+          }
+          writes.push({ update: { name: database + (records ? "/website/recordMigration" : "/website/collectionMigration"),
             fields: Object.fromEntries(Object.entries(receipt).map(([k, v]) => [k, { stringValue: v }])) },
             currentDocument: { exists: false } });
         }

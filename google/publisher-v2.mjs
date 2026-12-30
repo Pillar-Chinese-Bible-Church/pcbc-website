@@ -5,7 +5,7 @@ import { publisher } from "./direct.mjs";
 import { readPublished } from "./direct-read.mjs";
 import { dataIdentity } from "./approved-assets.mjs";
 import { serve } from "./server.mjs";
-import { jobConversion, verifyConversion, checkCurrent } from "./collection-plan.mjs";
+import { jobConversion, verifyConversion, verifyRecordConversion, checkCurrent } from "./collection-plan.mjs";
 export const storageCapability = 3;
 
 async function activeView(store, pointer) {
@@ -28,7 +28,9 @@ async function activeView(store, pointer) {
 }
 
 export function publisherV2({ env = process.env, ...options } = {}) {
-  const conversion = jobConversion(env);
+  const { COLLECTION_RECORDS: records, ...pins } = env;
+  const conversion = jobConversion(pins);
+  if (records !== undefined) assert(records === "1" && conversion, "Invalid record conversion settings");
   const recover = env.PUBLISHER_MODE === "recover";
   const expected = env.RECOVERY_RELEASE_ID;
   if (expected !== undefined) {
@@ -43,9 +45,15 @@ export function publisherV2({ env = process.env, ...options } = {}) {
         const { store, pointer, view, build } = context;
         assert.equal(context.action, "rebuild");
         assert.equal(conversion.build, build);
-        const receipt = await store.doc("website/collectionMigration");
+        const receipt = await store.doc(records ? "website/recordMigration" : "website/collectionMigration");
         if (receipt) {
           assert.equal(view.storageFormat, 3);
+          if (records) {
+            assert.equal(pointer.fields.recordVersion.integerValue, "1");
+            assert.equal(receipt.fields.baseline.stringValue, view.summary.sourceSha);
+            assert.equal(receipt.fields.contentRevision.stringValue, view.summary.contentRevision);
+            assert.deepEqual(receipt.fields.readRoot, pointer.fields.readRoot);
+          } else assert(!pointer.fields.recordVersion);
           for (const [key, value] of Object.entries(conversion))
             assert.equal(receipt.fields[key].stringValue, value);
           assert.equal(receipt.fields.activatedRelease.stringValue, view.summary.releaseId);
@@ -53,8 +61,13 @@ export function publisherV2({ env = process.env, ...options } = {}) {
           assert.deepEqual(await store.active(), pointer);
           return { ...view.summary, unchanged: true };
         }
-        await verifyConversion(store, pointer, view, build, conversion);
-        context = { ...context, conversion };
+        if (records) {
+          await verifyRecordConversion(store, pointer, view, build, conversion);
+          context = { ...context, recordConversion: conversion };
+        } else {
+          await verifyConversion(store, pointer, view, build, conversion);
+          context = { ...context, conversion };
+        }
       }
       const { processData } = await import("./data-activation.mjs");
       return processData(context, recover, expected);
