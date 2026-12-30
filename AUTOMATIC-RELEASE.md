@@ -2,6 +2,12 @@
 
 The [release profile](google/website_release/__init__.py) is `data`. Ordinary Portal publications save approved changes in Firestore. Only a website code release needs to build a full base. See [data-only publishing and rollback](DATA-PUBLISHING.md).
 
+The [record storage switch](google/COLLECTIONS.md#switch-from-paged-storage)
+is a separate operator action. After activation, verify
+`X-PCBC-Record-Version: 1` on both origins and keep it through every
+recovery or rebuild. Never deploy or restore a pre-switch image that
+requires content pages.
+
 A checked pull request merged to main starts **Release website code**. GitHub builds and deploys code. The [Portal](PORTAL-PUBLISHING.md) is the publishing authority for public records. The protected historical branch is outside the publishing workflow. The public reader keeps the marker field `branch: "live"` to identify production for existing clients. Its revision identifies the active editorial version. A code deployment can change the build and release ID while preserving this revision.
 
 | Change | Result |

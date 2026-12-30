@@ -47,27 +47,59 @@ section provides an ordinary link. Search projections load on demand. The weekly
 the approved date list and the dated page reads one sermon. Old pointers
 without the new index continue to use the approved snapshot reader.
 
-Keep the [90-day history checks](RECORD-HISTORY.md) in report-only mode
-during the comparison window. Publishing, preview, recovery and private
-subscriber reads still validate complete approved snapshots. Preserve the
-index, change bodies, content pages and original media. A missing or corrupt
-indexed record must never trigger an automatic downgrade to earlier content.
+## Record-only publishing
+
+With `X-PCBC-Record-Version: 1` and storage format 3, the active release
+has a read index and no `contentRoots` or `contentJson`. A publish stages
+the new index and atomically switches the pointer with the changed rows,
+history and approval evidence. The private publisher and recovery tools
+read all approved rows six at a time, verify their ordered digest and
+check that the pointer stayed fixed. A missing or corrupt row stops the
+operation. Never fall back to older content.
+
+### Switch from paged storage
+
+Use a clean checkout of the deployed commit. Confirm a compatible reader,
+form and private image group, both origins, subscriber checkpoint, healthy
+backup and no active or pending work. Keep approvals, deployments and
+expiry quiet through receipt verification. Run the following commands
+one at a time. Use the current release for the freeze and the exact pins
+from the subsequent plan for activation. Stop if the approved revision,
+content digest, read root, record counts or runtime group change unexpectedly.
+
+```sh
+node google/inspect-collections.mjs verify
+node google/inspect-record-history.mjs report
+python3 -I -B google/deploy.py records-freeze BUILD RELEASE
+node google/inspect-collections.mjs records-plan
+python3 -I -B google/deploy.py records-activate BUILD FROZEN_RELEASE UPDATE_TIME PLAN_SHA
+node google/inspect-collections.mjs records-verify
+node google/inspect-record-history.mjs report
+```
+
+The job writes `website/recordMigration` once, without creating an approval
+or changing the editorial revision. Compare the receipt, markers, routes,
+native rows, approval records, subscriber checkpoint and job settings.
+If still frozen with a verified hold and no outstanding execution, use
+`python3 -I -B google/deploy.py records-abort BUILD FROZEN_RELEASE`.
+If the switch committed and the pins remain, first verify the successful
+execution. Use `python3 -I -B google/deploy.py records-reconcile BUILD FROZEN_RELEASE UPDATE_TIME PLAN_SHA EXACT_EXECUTION`.
+Investigate ambiguous outcomes before retrying. Preserve the latest
+approved head and restore only a record-compatible image group.
 
 ## Exact versions and capacity
 
-Resolve `website/active` to `websiteReleases/{releaseId}`. For storage format 3,
-`contentRoots` contains four hashes for ordered events, sermons, lessons and
-media. Follow these immutable trees in `websiteContentPages`. Payloads are
-canonical JSON pages, usually up to 128 KiB. The reader validates their hashes,
-order, inventory and editorial revision. History resolves the original release
-through `websiteRevisions/{sourceSha}`. Code rebuilds can reuse that revision.
-Original media remains in protected storage. Existing inline releases and
-receipts stay readable. Protect all pages from deletion, including during
-cleanup and recovery. Never rebuild history by querying today's collections
-alone. The [record history comparison](RECORD-HISTORY.md) stores the prior
-version of each changed record in the same commit as the approved change.
-These before-images can independently reconstruct recent states from a
-verified head while format 3 remains available for recovery.
+New editorial revisions use [record history](RECORD-HISTORY.md). Reverse
+verified changes from the current head for an exact version. Preserve
+original media, removal markers, read indexes, revisions and receipts.
+Correct an editorial mistake through a reviewed Portal publication.
+
+For older format 3 releases without the record marker, `contentRoots`
+identifies the ordered event, sermon, lesson and media trees stored in
+`websiteContentPages`. Pre-conversion revisions still use their original
+snapshots, including any earlier inline content. Protect these during
+cleanup and recovery. New record-only releases neither link nor write
+content pages. Size checks still pack temporary pages in memory.
 
 Each native record and immutable page must fit below 900,000 bytes. Capacity
 warnings at 70% and 85% use the largest document on format 3. The aggregate
