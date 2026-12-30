@@ -39,8 +39,11 @@ process.stdout.write(JSON.stringify(sourceInventory(committedSource())));
         out.write(raw)
 
 
-def docker_build(stage, image, fingerprint):
+def docker_build(stage, image, fingerprint, cache=None):
     args = ["docker", "build", "-f", "Dockerfile.google", "--target", stage]
+    if cache:
+        args += ["--cache-from", cache, "--build-arg", "BUILDKIT_INLINE_CACHE=1",
+                 "--build-arg", "NODE_IMAGE=mirror.gcr.io/library/node:22-bookworm-slim"]
     if stage == "canonical-rendered":
         args += ["--build-arg", "WEBSITE_BUILD=" + fingerprint]
     return args + ["-t", image, "."]

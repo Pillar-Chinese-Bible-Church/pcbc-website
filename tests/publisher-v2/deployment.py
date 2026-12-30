@@ -46,20 +46,39 @@ class Targets(unittest.TestCase):
             for name in d.PRIVATE:
                 self.assertEqual(targets[name][1], private)
                 self.assertEqual(targets[name][2], cfg.TARGETS[name][2])
-            cmd = inputs.docker_build(reader, "offline", BASE["build"])
+            cmd = inputs.docker_build(reader, "offline", BASE["build"], "verified-digest")
+            self.assertEqual(cmd[cmd.index("--cache-from")+1], "verified-digest")
+            self.assertIn("BUILDKIT_INLINE_CACHE=1", cmd)
+            self.assertIn("NODE_IMAGE=mirror.gcr.io/library/node:22-bookworm-slim", cmd)
             self.assertEqual("WEBSITE_BUILD="+BASE["build"] in cmd, profile != "full")
         with self.assertRaises(RuntimeError):
             cfg.release_targets("shadow-reader")
 
+    @patch.dict(d.os.environ, {"RELEASE_ID":"12345678-1111-2222-3333-123456789012"})
+    @patch("website_release.registry.subprocess.run")
+    @patch("website_release.registry.run")
+    def test_image_tag_includes_trigger_build_and_returns_only_a_digest(self, run, build):
+        repo = cfg.REGISTRY + "phase7-site"
+        expected = repo + ":main-" + BASE["revision"] + "-" + d.os.environ["RELEASE_ID"]
+        digest = "sha256:" + "a"*64
+        run.side_effect = ["", "digest: " + digest]
+        image = registry.build_image(cfg.READER, BASE["build"], BASE["revision"], "prior-digest")
+        self.assertIn(expected, build.call_args.args[0])
+        self.assertIn("--network=none", run.call_args_list[0].args)
+        self.assertIn(expected, run.call_args_list[0].args)
+        run.assert_called_with("docker", "push", expected)
+        self.assertEqual(image, repo + "@" + digest)
+
     def test_only_independent_packages_overlap(self):
-        barrier = threading.Barrier(2, timeout=5)
-        def build(name, fingerprint, target):
-            if name in (cfg.READER, cfg.DELIVERY):
-                barrier.wait()
+        old = {n: {"image": "previous-" + n} for n in cfg.TARGETS}
+        barrier = threading.Barrier(3, timeout=5)
+        def build(name, fingerprint, target, cache):
+            barrier.wait()
+            self.assertEqual(cache, "previous-" + name)
             self.assertEqual((fingerprint, target), ("fingerprint", "target"))
             return "image-" + name
         with patch.object(registry, "build_image", side_effect=build) as worker, patch.object(registry, "tag") as tag:
-            images = registry.build_packages("fingerprint", "target")
+            images = registry.build_packages("fingerprint", "target", old)
         self.assertEqual(worker.call_count, 3)
         self.assertEqual(tag.call_count, 3)
         self.assertEqual(list(images), list(cfg.TARGETS))
@@ -71,13 +90,14 @@ class Targets(unittest.TestCase):
                 tag.assert_any_call(name, image, "incoming")
 
     def test_failed_package_prevents_incoming_promotion(self):
+        old = {n: {"image": "previous-" + n} for n in cfg.TARGETS}
         def build(name, *args):
             if name == cfg.DELIVERY:
                 raise RuntimeError("smoke failed")
             return name
         with patch.object(registry, "build_image", side_effect=build), patch.object(registry, "tag") as tag:
             with self.assertRaisesRegex(RuntimeError, "smoke failed"):
-                registry.build_packages("fingerprint", "target")
+                registry.build_packages("fingerprint", "target", old)
             tag.assert_not_called()
 
     def test_only_exact_retention_package(self):
@@ -457,6 +477,12 @@ class CollectionHandoff(unittest.TestCase):
         cloud.assert_not_called()
         connect.assert_not_called()
         del d.os.environ["GITHUB_ACTIONS"]
+        with patch.dict(d.os.environ, {"RELEASE_ID":"cloud-build"}):
+            with self.assertRaisesRegex(RuntimeError, "operator only"):
+                d.main()
+            with self.assertRaisesRegex(RuntimeError, "credentials"):
+                d.launch()
+            cloud.assert_not_called()
         response = connect.return_value.getresponse.return_value
         response.status = 200
         response.read.return_value = b'{"metadata":{"name":"website-mirror-operator"}}'

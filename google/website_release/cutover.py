@@ -175,7 +175,8 @@ def finish(driver, target, group, frozen, held, pins):
 
 def operate(driver, args):
     action, build, release, pins = arguments(args)
-    require(PROFILE == "data" and "GITHUB_ACTIONS" not in os.environ, "Local data-publisher operator only")
+    require(PROFILE == "data" and "GITHUB_ACTIONS" not in os.environ and "RELEASE_ID" not in os.environ,
+            "Local data-publisher operator only")
     require(not run("git", "status", "--porcelain"), "Use a clean release checkout")
     target = run("git", "rev-parse", "HEAD")
     require(run("node", "google/check-source.mjs", "--print") == build, "Checkout differs from target build")

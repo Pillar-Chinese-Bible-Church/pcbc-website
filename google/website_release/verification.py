@@ -1,4 +1,5 @@
 """Read-only runtime, origin and public release checks."""
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 from http.client import HTTPException, HTTPSConnection
 import json
@@ -168,10 +169,15 @@ def verify(target, fingerprint=None):
     form, headers = get(FORM, APEX)
     require(form["code"] == "ready" and form["mode"] == "production" and
             headers["Access-Control-Allow-Origin"] == APEX, "Form readiness failed")
-    for lang in ("", "en/", "zh-hant/"):
+
+    def contact(lang):
         url = GOOGLE + "/" + lang + "contact/"
         with urlopen(url, timeout=20) as page:
             require(page.status == 200 and page.geturl() == url and "noindex" in page.headers["X-Robots-Tag"] and
                     page.headers["X-PCBC-Release"] == active["release"] and
                     ('data-recaptcha-site-key="'+form["siteKey"]+'"').encode() in page.read(), "Contact mismatch")
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        # Consume all results so a failure in any language blocks activation.
+        list(pool.map(contact, ("", "en/", "zh-hant/")))
     print("Verified Google release", active["release"], target, flush=True)

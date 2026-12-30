@@ -1,4 +1,5 @@
 """Production website release on a serialized main push. Never invokes mail."""
+from concurrent.futures import ThreadPoolExecutor
 import importlib.util
 from http.client import HTTPSConnection
 import json
@@ -40,6 +41,13 @@ def current(name):
     return state(name, describe(name))
 
 
+def current_group():
+    # Only independent reads overlap. Every update still checks its own
+    # generation immediately before writing and reads it back afterwards.
+    with ThreadPoolExecutor(max_workers=len(TARGETS)) as pool:
+        return dict(zip(TARGETS, pool.map(current, TARGETS)))
+
+
 def update(name, image, previous):
     kind = "jobs" if name == JOB else "services"
     args = ["run", kind, "update", name, "--region="+REGION, "--image="+image]
@@ -61,7 +69,7 @@ def check_hold(record):
 
 
 def checkpoint(path, record):
-    # Only a complete snapshot can authorize rollback in the next Actions step.
+    # Only a complete snapshot can authorize rollback after staging fails.
     if path is not None:
         temporary = path.with_suffix(".tmp")
         temporary.write_text(json.dumps(record))
@@ -136,7 +144,8 @@ def launch():
     # Regional v1 jobs.run returns the exact Execution. The release identity
     # can inspect the parent job, but has no execution list/get permissions.
     token = os.environ.get("CLOUDSDK_AUTH_ACCESS_TOKEN")
-    if not token and "GITHUB_ACTIONS" not in os.environ and len(sys.argv) > 1 and sys.argv[1].startswith(("collections-", "records-")):
+    if (not token and "GITHUB_ACTIONS" not in os.environ and "RELEASE_ID" not in os.environ and
+            len(sys.argv) > 1 and sys.argv[1].startswith(("collections-", "records-"))):
         token = cloud("auth", "print-access-token")
     require(token, "Missing launch credentials")
     conn = HTTPSConnection(REGION + "-run.googleapis.com", timeout=45)
@@ -168,8 +177,7 @@ def latest():
 
 
 def check_staged(record):
-    for name in TARGETS:
-        require(current(name) == record["staged"][name], "Runtime changed, hold rollback")
+    require(current_group() == record["staged"], "Runtime changed, hold rollback")
 
 
 def recover(record, prior, fingerprint):
@@ -225,8 +233,7 @@ def prepare_release(target, old, baseline, expected=None):
         require(version == "1", "Full base required")
         return baseline
     guard(target)
-    for name in TARGETS:
-        require(current(name) == old[name], "Changed runtime before recovery")
+    require(current_group() == old, "Changed runtime before recovery")
     prior = latest()
     require(not prior or prior.get("completionTimestamp"), "Prior recovery still running")
     require(publication_state() == (active, version, True, False), "Approval changed before recovery")
@@ -311,44 +318,34 @@ def rerender(record, target, fingerprint):
     wait_for(lambda: verify_activation(record, fingerprint))
 
 
+def stage(target, fingerprint, record):
+    old = current_group()
+    require(len({old[n]["image"] for n in PRIVATE}) == 1, "Private services need coordinated recovery")
+    baseline = proof()
+    verify(baseline["revision"])
+    previous = client_hash()
+    images = build_all(fingerprint, target, old)
+    require(proof() == baseline, "Publication during build, rerun safely")
+    initial = publication_state()
+    require(initial[0] == baseline, "Release changed before handoff")
+    baseline = prepare_release(target, old, baseline, initial)
+    saved = dict(images=images, old=old, proof=baseline)
+    if PROFILE == "data":
+        saved["frozen"] = initial[2] or initial[3]
+        check_hold(saved)
+    install(old, images, target, previous, saved, record)
+    check_hold(saved)
+    verify(baseline["revision"])
+
+
 def main():
-    if sys.argv[1].startswith(("collections-", "records-")):
-        # This path uses a local operator identity, never Actions credentials.
+    if sys.argv[1:] == ["release"]:
+        from website_release.cloud_build import release
+        return release(sys.modules[__name__])
+    if len(sys.argv) > 1 and sys.argv[1].startswith(("collections-", "records-")):
         from website_release.cutover import operate
         return operate(sys.modules[__name__], sys.argv[1:])
-    target, fingerprint = os.environ["GITHUB_SHA"], os.environ["FINGERPRINT"]
-    require(os.environ["GITHUB_REPOSITORY"] == "Pillar-Chinese-Bible-Church/pcbc-website" and
-            os.environ["GITHUB_REF"] == "refs/heads/main" and os.environ["GITHUB_EVENT_NAME"] == "push", "Wrong origin")
-    require(re.fullmatch("[0-9a-f]{40}", target) and re.fullmatch("[0-9a-f]{64}", fingerprint), "Bad release input")
-    record = Path(os.environ["RUNNER_TEMP"]) / "website-release.json"
-    command = sys.argv[1]
-    if command == "stage":
-        guard(target)
-        old = {name: current(name) for name in TARGETS}
-        require(len({old[n]["image"] for n in PRIVATE}) == 1, "Private services need coordinated recovery")
-        baseline = proof()
-        verify(baseline["revision"])
-        previous = client_hash()
-        images = build_all(fingerprint, target)
-        require(proof() == baseline, "Publication during build, rerun safely")
-        initial = publication_state()
-        require(initial[0] == baseline, "Release changed before handoff")
-        baseline = prepare_release(target, old, baseline, initial)
-        saved = dict(images=images, old=old, proof=baseline)
-        if PROFILE == "data":
-            saved["frozen"] = initial[2] or initial[3]
-            check_hold(saved)
-        install(old, images, target, previous, saved, record)
-        check_hold(saved)
-        verify(baseline["revision"])
-    elif command == "restore":
-        if record.exists():
-            restore(json.loads(record.read_text()))
-    elif command == "verify":
-        rerender(json.loads(record.read_text()), target, fingerprint)
-        preload_homepages(fingerprint)
-    else:
-        raise ValueError(command)
+    raise ValueError("Expected release or a local operator command")
 
 
 if __name__ == "__main__":

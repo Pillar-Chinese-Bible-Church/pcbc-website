@@ -1,17 +1,13 @@
 import assert from "node:assert/strict";
 import { readFileSync,readdirSync } from "node:fs";
 import test from "node:test";
-import { parse } from "yaml";
 
 test("GitHub has no editorial, expiry, notification or promotion path",()=>{
   const files=readdirSync(".github/workflows").filter(p=>/\.ya?ml$/.test(p));
-  assert.deepEqual(files.sort(),["check.yml","main-release.yml"]);
+  assert.deepEqual(files.sort(),["check.yml"]);
   const scripts=readdirSync("scripts");
   for(const retired of ["publish.sh","portal-publish.mjs","publish-content-expiry.mjs"]) assert.ok(!scripts.includes(retired));
   const source=files.map(p=>readFileSync(".github/workflows/"+p,"utf8")).join("\n");
-  const workflow=parse(readFileSync(".github/workflows/main-release.yml","utf8"));
-  assert.deepEqual(workflow.jobs.release.permissions,{contents:"read","id-token":"write"});
-  assert.match(workflow.jobs.release.if,/WEBSITE_DIRECT_RELEASE == 'enabled'/);
   for(const entry of [source,...["deploy.py","release-plan.mjs","source-inventory.mjs","check-source.mjs",
     ...readdirSync("google/website_release").filter(n=>n.endsWith(".py")).map(n=>"website_release/"+n)]
     .map(n=>readFileSync("google/"+n,"utf8"))])

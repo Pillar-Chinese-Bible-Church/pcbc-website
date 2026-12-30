@@ -4,7 +4,7 @@ import { checkSite } from "./check-site.mjs";
 
 validateContent();
 const tests = (await import("node:fs")).readdirSync("tests").filter(name => name.endsWith(".test.js")).map(name => `tests/${name}`);
-// Both the PR and release workflows use this command. Keep the local
+// Run locally and in the pull request workflow. Keep the local
 // datastore rehearsals opt-in. Packaged readers use the committed tree.
 const readers = ["reader", "posters", "overlap", "shadow", "optimized"]
   .map(name => "tests/rendering-pilot/" + name + ".test.mjs");

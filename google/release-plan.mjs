@@ -1,7 +1,7 @@
 // Classify the main push. Editorial records are never deployed from Git.
 import assert from "node:assert/strict";
 import {execFileSync} from "node:child_process";
-import {appendFileSync,realpathSync} from "node:fs";
+import {realpathSync} from "node:fs";
 import {buildFingerprint,mutable} from "./source-inventory.mjs";
 import {committedSource,activeBuild} from "./check-source.mjs";
 import {sha} from "./release.mjs";
@@ -20,7 +20,7 @@ export function plan(before,after,changed) {
 
 if(process.argv[1] && realpathSync(process.argv[1])===import.meta.filename) {
   const git=(...args)=>execFileSync("git",args,{encoding:"utf8"}).trim();
-  const {GITHUB_SHA:target,GITHUB_OUTPUT:output,PRIOR_PUSH:prior}=process.env;
+  const {SOURCE_SHA:target,PRIOR_PUSH:prior}=process.env;
   assert.match(target,sha);
   assert.equal(git("rev-parse","HEAD"),target);
   const main=git("rev-parse","refs/remotes/origin/main");
@@ -36,6 +36,5 @@ if(process.argv[1] && realpathSync(process.argv[1])===import.meta.filename) {
     // merge must pick up previously unshipped code if the build is behind.
     if(action==="reuse")action=await activeBuild()===fingerprint?"skip":"build";
   }
-  console.log({action,target,fingerprint});
-  appendFileSync(output,"action="+action+"\nfingerprint="+fingerprint+"\n");
+  console.log(JSON.stringify({action,target,fingerprint}));
 }

@@ -9,7 +9,7 @@ The church website is available in Simplified Chinese, Traditional Chinese and E
 | Task | Where to edit | How it reaches visitors |
 | --- | --- | --- |
 | Publish an event, sermon, bulletin or Sunday School lesson | [Portal](PORTAL-PUBLISHING.md) | Save privately, review the exact preview, then approve. Google activates the verified release and records the approval in Firestore. |
-| Change a fellowship time, photo, translation, template or style | Git, using a reviewed pull request | A qualifying merge to `main` starts [Release website code](AUTOMATIC-RELEASE.md). It rebuilds with the current approved editorial content. |
+| Change a fellowship time, photo, translation, template or style | Git, using a reviewed pull request | A qualifying merge to `main` starts [production-website in Cloud Build](AUTOMATIC-RELEASE.md). It rebuilds with the current approved editorial content. |
 | Change a shared schema | Both website and Dashboard maintainers | [Coordinate compatible readers, tests and rollout](EVENT-CONTRACT.md) before switching. |
 | Check form delivery | [Contact form guide](CONTACT-SETUP.md) | Google reCAPTCHA, a separate Firestore rate limiter and Resend protect delivery to the church inbox. |
 

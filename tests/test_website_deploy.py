@@ -4,13 +4,13 @@ import subprocess
 import tempfile
 import unittest
 from urllib.error import HTTPError
-from unittest.mock import patch, call
+from unittest.mock import patch, call, Mock
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/"google"))
 import deploy as d
 import website_release as config
-from website_release import verification
+from website_release import cloud_build, verification
 import direct_retention as retirement
 from io import BytesIO
 from email.message import Message
@@ -46,27 +46,108 @@ class Homepages(unittest.TestCase):
         self.assertEqual(conn.close.call_count, 3)
         self.assertEqual(sum(item.args[0].startswith("::warning::") for item in log.call_args_list), 3)
 
-    def test_only_a_verified_release_preloads(self):
-        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {
-            "RUNNER_TEMP": tmp, "GITHUB_SHA": "a"*40, "FINGERPRINT": "b"*64, "GITHUB_EVENT_NAME": "push",
-            "GITHUB_REF": "refs/heads/main", "GITHUB_REPOSITORY": "Pillar-Chinese-Bible-Church/pcbc-website",
-        }), patch.object(d, "rerender") as release, patch.object(d, "preload_homepages") as preload, \
-                patch.object(sys, "argv", ["deploy.py", "verify"]):
-            (Path(tmp)/"website-release.json").write_text("{}")
-            release.side_effect = [RuntimeError("not active"), None]
-            with self.assertRaisesRegex(RuntimeError, "not active"):
-                d.main()
-            preload.assert_not_called()
-            d.main()
-            preload.assert_called_once_with("b"*64)
+    @patch("website_release.verification.verify_private")
+    @patch("website_release.verification.proof", return_value={"revision":"version","release":"active"})
+    @patch("website_release.verification.get", return_value=(
+        {"code":"ready","mode":"production","siteKey":"public"},{"Access-Control-Allow-Origin":config.APEX}))
+    def test_contact_mismatch_in_any_language_blocks_release(self, get, proof, private):
+        def page(url, timeout):
+            data = BytesIO(b'<div data-recaptcha-site-key="public">')
+            data.status = 200
+            data.geturl = lambda:url
+            data.headers = {"X-Robots-Tag":"noindex", "X-PCBC-Release":"old" if url==stale else "active"}
+            return data
+        with patch.object(verification, "urlopen", side_effect=page):
+            for lang in ("", "en/", "zh-hant/"):
+                stale = config.GOOGLE + "/" + lang + "contact/"
+                with self.assertRaisesRegex(RuntimeError,"Contact mismatch"):
+                    verification.verify("version")
+            stale = None
+            verification.verify("version")
+
+
+class CloudBuild(unittest.TestCase):
+    target = "a"*40
+    fingerprint = "b"*64
+    build = dict(target=target, fingerprint=fingerprint, action="build")
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        env = patch.dict(os.environ, dict(cloud_build.EXPECTED, SOURCE_SHA=self.target, PUSH_SHA=self.target,
+            PRIOR_PUSH="c"*40, RELEASE_ID="12345678-1111-2222-3333-123456789012", DOCKER_CONFIG=directory.name),
+            clear=True)
+        env.start()
+        self.addCleanup(env.stop)
+        self.driver = Mock()
+        self.driver.cloud.return_value = "temporary"
+        self.driver.stage.side_effect = lambda target, fingerprint, path: path.write_text('{"staged":{}}')
+
+    @patch("website_release.cloud_build.run")
+    def test_only_an_isolated_exact_main_push_can_deploy(self, run):
+        for key in [*cloud_build.EXPECTED, "PRIOR_PUSH", "PUSH_SHA", "SOURCE_SHA", "RELEASE_ID",
+                    "GITHUB_ACTIONS", "RUNNER_TEMP", "CLOUDSDK_AUTH_ACCESS_TOKEN", "DOCKER_CONFIG"]:
+            with self.subTest(key=key), patch.dict(os.environ, {key:"wrong"}), self.assertRaises(RuntimeError):
+                cloud_build.plan()
+        run.assert_not_called()
+        for origin, head, status in [("fork", self.target, ""), (cloud_build.ORIGIN, "d"*40, ""),
+                                     (cloud_build.ORIGIN, self.target, "!! retention/")]:
+            run.side_effect = [origin, head, status]
+            with self.assertRaisesRegex(RuntimeError, "checkout"):
+                cloud_build.plan()
+        with patch.object(Path, "exists", return_value=True), self.assertRaisesRegex(RuntimeError, "checkout"):
+            cloud_build.plan()
+        run.side_effect = [cloud_build.ORIGIN, self.target, "", json.dumps(self.build)]
+        self.assertEqual(cloud_build.plan(), self.build)
+        run.assert_called_with("node", "google/release-plan.mjs")
+
+    @patch("website_release.cloud_build.plan")
+    def test_skip_content_or_superseded_main_never_request_credentials(self, plan):
+        for action in ("skip", "content"):
+            plan.return_value = dict(self.build, action=action)
+            cloud_build.release(self.driver)
+        self.driver.guard.assert_not_called()
+        plan.return_value = self.build
+        self.driver.guard.side_effect = RuntimeError("newer main")
+        with self.assertRaisesRegex(RuntimeError, "newer main"):
+            cloud_build.release(self.driver)
+        self.driver.cloud.assert_not_called()
+        self.driver.stage.assert_not_called()
+
+    @patch("website_release.cloud_build.plan", return_value=build)
+    def test_stage_failure_restores_only_a_saved_checkpoint_and_still_fails(self, plan):
+        def fail(target, fingerprint, path):
+            self.assertEqual(os.environ["CLOUDSDK_AUTH_ACCESS_TOKEN"], "temporary")
+            path.write_text('{"staged":{}}')
+            raise RuntimeError("readback")
+        for error in [RuntimeError("build"), fail]:
+            self.driver.stage.side_effect = error
+            with self.assertRaisesRegex(RuntimeError, "build|readback"):
+                cloud_build.release(self.driver)
+            self.assertNotIn("CLOUDSDK_AUTH_ACCESS_TOKEN", os.environ)
+        self.driver.restore.assert_called_once_with({"staged":{}})
+        self.driver.rerender.assert_not_called()
+        self.driver.preload_homepages.assert_not_called()
+
+    @patch("website_release.cloud_build.plan", return_value=build)
+    def test_uncertain_activation_never_retries_or_restores_and_only_success_preloads(self, plan):
+        self.driver.rerender.side_effect = [RuntimeError("not active"), None]
+        with self.assertRaisesRegex(RuntimeError, "not active"):
+            cloud_build.release(self.driver)
+        self.driver.rerender.assert_called_once_with({"staged":{}}, self.target, self.fingerprint)
+        self.driver.restore.assert_not_called()
+        self.driver.preload_homepages.assert_not_called()
+        cloud_build.release(self.driver)
+        self.driver.preload_homepages.assert_called_once_with(self.fingerprint)
+        self.assertNotIn("CLOUDSDK_AUTH_ACCESS_TOKEN", os.environ)
 
 
 class Isolation(unittest.TestCase):
     def test_deploy_ignores_imports_from_working_directory(self):
         with tempfile.TemporaryDirectory() as tmp:
             (Path(tmp)/"website_release.py").write_text("raise AssertionError('wrong package')")
-            result = subprocess.run([sys.executable, "-I", "-B", d.__file__, "stage"], cwd=tmp,
-                                    env=dict(PYTHONPATH=tmp, GITHUB_SHA="", FINGERPRINT="", GITHUB_REPOSITORY="wrong"),
+            result = subprocess.run([sys.executable, "-I", "-B", d.__file__, "release"], cwd=tmp,
+                                    env=dict(PYTHONPATH=tmp),
                                     capture_output=True, text=True, timeout=15)
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("RuntimeError: Wrong origin", result.stderr)
@@ -204,20 +285,19 @@ class Deployment(unittest.TestCase):
     def test_failed_stage_verification_preserves_every_readback_for_the_restore_step(self):
         proof = self.record["proof"]
         self.verify.side_effect = [None, RuntimeError("contact verification failed")]
-        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {
-            "RUNNER_TEMP":tmp, "GITHUB_SHA":"a"*40, "FINGERPRINT":"b"*64, "GITHUB_EVENT_NAME":"push",
-            "GITHUB_REF":"refs/heads/main", "GITHUB_REPOSITORY":"Pillar-Chinese-Bible-Church/pcbc-website",
-        }), patch.object(d, "build_all", return_value=self.images), patch.object(d, "client_hash", return_value="client"), \
-                patch.object(d, "PROFILE", "data"), patch.object(d, "publication_state", return_value=(proof,"1",False,True)):
-            with patch.object(sys, "argv", ["deploy.py","stage"]), self.assertRaisesRegex(RuntimeError,"contact"):
-                d.main()
-            record = json.loads((Path(tmp)/"website-release.json").read_text())
+        with tempfile.TemporaryDirectory() as tmp, patch.object(d, "build_all", return_value=self.images), \
+                patch.object(d, "client_hash", return_value="client"), patch.object(d, "PROFILE", "data"), \
+                patch.object(d, "publication_state", return_value=(proof,"1",False,True)):
+            path = Path(tmp)/"website-release.json"
+            with self.assertRaisesRegex(RuntimeError,"contact"):
+                d.stage("a"*40, "b"*64, path)
+            record = json.loads(path.read_text())
             self.assertEqual(record["staged"], {**self.staged,d.READER:dict(self.staged[d.READER],previous="client")})
             self.update.reset_mock()
             self.tag.reset_mock()
             self.current.side_effect = {**record["staged"],d.READER:dict(record["staged"][d.READER],generation=5)}.get
-            with patch.object(sys, "argv", ["deploy.py","restore"]), self.assertRaisesRegex(RuntimeError,"generation"):
-                d.main()
+            with self.assertRaisesRegex(RuntimeError,"generation"):
+                d.restore(record)
             self.update.assert_not_called()
             self.tag.assert_not_called()
             self.launch.assert_not_called()
@@ -289,7 +369,8 @@ class Deployment(unittest.TestCase):
     def test_generation_drift_blocks_recovery_before_any_changes(self):
         self.setup_rebuild("EXECUTION_CANCELLED")
         changed=dict(self.staged[d.JOB],generation=4)
-        self.current.side_effect=list(self.staged.values())+list(self.staged.values())[:-1]+[changed]
+        job = iter([self.staged[d.JOB], changed])
+        self.current.side_effect=lambda name:next(job) if name==d.JOB else self.staged[name]
         with self.assertRaisesRegex(RuntimeError,"Runtime changed"):
             d.rerender(self.record,"main","build")
         self.update.assert_not_called()
