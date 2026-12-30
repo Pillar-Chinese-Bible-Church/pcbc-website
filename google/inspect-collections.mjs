@@ -37,7 +37,11 @@ export async function inspectCollections(store, mode) {
       assert.match(key, id);
       return store.doc("websiteReleases/" + key);
     }));
-    assert(!prior.fields.recordVersion && prior.fields.contentRoots && !active.fields.contentRoots);
+    assert(!prior.fields.recordVersion && !active.fields.contentRoots);
+    if (prior.fields.retiredPages) {
+      assert.match(prior.fields.retiredPages.stringValue, id);
+      assert.equal(prior.fields.contentRoots, undefined);
+    } else assert(prior.fields.contentRoots);
     assert.equal(active.fields.recordVersion.integerValue, "1");
     for (const doc of [prior, active]) {
       assert.equal(doc.fields.sourceSha.stringValue, baseline);
