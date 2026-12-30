@@ -39,7 +39,8 @@ export async function start({ data, at = initial, build = "b".repeat(64) } = {})
   let tick = 0;
   function set(path, fields) {
     const updateTime = new Date(clock()).toISOString().replace("Z", String(++tick).padStart(6,"0") + "Z");
-    docs.set(path, { name: root + path, fields: structuredClone(fields), updateTime });
+    const createTime = docs.get(path)?.createTime ?? updateTime;
+    docs.set(path, { name: root + path, fields: structuredClone(fields), createTime, updateTime });
   }
   let manifest;
   try {
