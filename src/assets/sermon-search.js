@@ -1,37 +1,51 @@
-const pendingArchive = document.querySelector("main [data-archive-pending]");
-if (pendingArchive) loadArchive(pendingArchive);
+// On an archive shell this script runs asynchronously in the head.
+// Start the component independently of render-blocking stylesheets.
+// A cached shell from the previous build still loads this script deferred.
+if (document.currentScript?.hasAttribute("data-archive-loader") || document.querySelector("main [data-archive-pending]")) loadArchive();
 else {
   const search = document.querySelector("[data-sermon-search]");
   if (search) initializeSearch(search);
 }
 
-// Keep the page frame, title and navigation live. Both archive types use
-// the same approved server-rendered markup as their full-page fallback.
-function loadArchive(placeholder) {
-  const main = placeholder.closest("main");
-  const heading = main.querySelector(".page-heading");
-  const retry = main.querySelector("[data-archive-retry]");
-  const error = main.querySelector("[data-archive-error]");
+function loadArchive() {
+  const ready = document.readyState === "loading"
+    ? new Promise(resolve => document.addEventListener("DOMContentLoaded", resolve, { once: true }))
+    : Promise.resolve();
   let active;
   async function populate() {
-    if (active || !placeholder.isConnected) return;
+    if (active) return;
     const request = new AbortController();
     active = request;
     const timeout = setTimeout(() => request.abort(), 12000);
-    error.hidden = true;
-    retry.hidden = true;
     try {
-      const url = new URL(location.pathname, location.origin);
-      url.searchParams.set("view", "full");
-      const response = await fetch(url, { signal: request.signal, redirect: "error", cache: "no-store" });
+      const url = new URL("?view=full", location.href);
+      const response = await fetch(url, { signal: request.signal, redirect: "error", priority: "high" });
       if (!response.ok) throw new Error("Archive unavailable");
       const template = document.createElement("template");
       template.innerHTML = await response.text();
       if (active !== request) return;
       const populated = template.content.querySelector("main#main");
       const title = populated?.querySelector(".page-heading");
-      if (!title || populated.className !== main.className || populated.querySelector("[data-archive-pending]") ||
-          title.textContent.trim() !== heading.textContent.trim()) throw new Error("Unexpected archive");
+      if (!title || populated.querySelector("[data-archive-pending]")) throw new Error("Unexpected archive");
+      const first = populated.querySelector('img[src^="https://i.ytimg.com/"]');
+      if (first) {
+        first.loading = "eager";
+        first.fetchPriority = "high";
+        if (document.readyState === "loading") {
+          const preload = document.createElement("link");
+          preload.rel = "preload";
+          preload.as = "image";
+          preload.href = first.src;
+          preload.fetchPriority = "high";
+          document.head.append(preload);
+        }
+      }
+      await ready;
+      if (active !== request) return;
+      const main = document.querySelector("main#main");
+      const heading = main.querySelector(".page-heading");
+      if (populated.className !== main.className || title.textContent.trim() !== heading.textContent.trim())
+        throw new Error("Archive heading mismatch");
       const restoreFocus = main.contains(document.activeElement) && !heading.contains(document.activeElement);
       title.remove();
       main.replaceChildren(heading, ...populated.children);
@@ -45,19 +59,27 @@ function loadArchive(placeholder) {
       if (anchor && main.contains(anchor) && !window.scrollY) anchor.scrollIntoView();
     } catch {
       if (active !== request) return;
-      error.hidden = false;
-      retry.hidden = false;
+      await ready;
+      if (active !== request) return;
+      document.querySelector("[data-archive-error]").hidden = false;
+      document.querySelector("[data-archive-retry]").hidden = false;
     } finally {
       clearTimeout(timeout);
       if (active === request) active = null;
     }
   }
-  retry.addEventListener("click", populate);
+  ready.then(() => {
+    document.querySelector("[data-archive-retry]")?.addEventListener("click", event => {
+      event.currentTarget.hidden = true;
+      document.querySelector("[data-archive-error]").hidden = true;
+      populate();
+    });
+  });
   window.addEventListener("pagehide", () => {
     active?.abort();
     active = null;
   });
-  window.addEventListener("pageshow", event => { if (event.persisted) populate(); });
+  window.addEventListener("pageshow", event => { if (event.persisted && document.querySelector("[data-archive-pending]")) populate(); });
   populate();
 }
 
