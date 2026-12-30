@@ -23,7 +23,7 @@ Start with the path after the language prefix. [Eleventy](eleventy.config.js) bu
 | --- | --- |
 | Homepage and weekly schedule | [Home](src/index.njk) → [sections](src/_includes/home-content.njk) and [shared footer](src/_includes/base.njk) use [weeklySchedule](lib/gatherings.js) |
 | Navigation, language and layout | [Base](src/_includes/base.njk), [languages](lib/locales.js), [language selection](src/lang.njk), [styles](src/styles.njk) and [site interactions](src/assets/site.js) |
-| About, beliefs and giving | [About](src/about.njk), [Teach](src/teach.njk) and [Giving](src/giving.njk) |
+| About, beliefs and giving | [About](src/about.njk), [Teach](src/teach.njk) and [Giving](src/giving.njk). The [copy button](src/assets/giving.js) reports only the latest attempt. Keep the email selectable if clipboard access fails. |
 | Events and calendar downloads | [Home cards](src/_includes/events.njk), [event details](src/event.njk), [calendar](src/event-calendar.njk) and [event rules](lib/events.js) |
 | Sermons and bulletins | [Archive](src/sermons.njk), [dated entry](src/sermon-entry.njk), [bulletin shortcut](src/bulletin.njk) and [weekly selection](lib/weekly-bulletin.js) |
 | Sunday School | [Archive and lesson](src/sunday-school.njk), [partials](src/_includes/sunday-school) and [lesson rules](lib/sunday-school.js) |
