@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { canonical, collections, digest, id, records, sha } from "./release.mjs";
 import { validateShape } from "./workspace.mjs";
-import { readRevision } from "./direct-read.mjs";
+import { readRevision, revisionSummary } from "./direct-read.mjs";
 
 const tables = { sermons: "sermons", lessons: "sundaySchoolLessons", events: "events" };
 const keyFor = (kind, row) => row[collections[kind]];
@@ -110,7 +110,26 @@ export async function indexedView(source, pointer) {
   ]);
   assert.equal(root.version, 1);
   assert(!fields.retiredInventory && !fields.contentJson);
-  if (fields.readRoot) assert.deepEqual(fields.readRoot, f.readRoot);
+  assert.deepEqual(fields.recordVersion, f.recordVersion);
+  if (fields.readRoot || f.recordVersion) assert.deepEqual(fields.readRoot, f.readRoot);
+  if (f.recordVersion !== undefined) {
+    assert.deepEqual(f.recordVersion, { integerValue: "1" });
+    assert.deepEqual(f.storageFormat, { integerValue: "3" });
+    assert.equal(fields.contentRoots, undefined);
+    assert.equal(f.contentRoots, undefined);
+    assert.equal(f.contentJson, undefined);
+    assert.equal(revision.contentVersion, 2);
+    // Cutover can reuse the final dual-written revision. Its original
+    // release stays a snapshot and cannot be relabeled as record-only.
+    if (revision.recordVersion === undefined) {
+      assert.notEqual(revision.releaseId, releaseId);
+      if (revision.storageFormat === 3) assert.match(revision.mediaRoot, id);
+      else {
+        assert.equal(revision.storageFormat, undefined);
+        assert.ok(revision.media);
+      }
+    }
+  } else assert.equal(revision.recordVersion, undefined);
   const data = f.directVersion.integerValue === "2";
   assert(data || f.directVersion.integerValue === "1");
   for (const name of ["sourceSha","contentRevision","rendererDigest","releaseId","storageFormat",
@@ -166,6 +185,23 @@ export async function indexedView(source, pointer) {
       return { ...item, published: true };
     });
   }
-  const { media: ignored, mediaRoot, storageFormat, contentVersion, ...summary } = revision;
-  return { content, media, summary: { ...summary, releaseId }, storageFormat: 3, records: { row, search } };
+  return { content, media, summary: { ...revisionSummary(revision), releaseId }, storageFormat: 3, records: { row, search } };
+}
+
+// Full private views preserve editorial order without listing unrelated
+// documents, tombstones, or unpublished rows. Cap the total fan-out across
+// all three collections, even for large archives.
+export async function fullIndexedView(store, pointer) {
+  const { content, media, summary, storageFormat, records } = await indexedView({
+    doc: path => store.doc(path),
+    record: path => store.record ? store.record(path) : store.doc(path),
+  }, pointer);
+  for (const kind of names) {
+    const refs = content[kind].items;
+    const items = [];
+    for (let i = 0; i < refs.length; i += 6)
+      items.push(...await Promise.all(refs.slice(i, i + 6).map(ref => records.row(kind, ref))));
+    content[kind].items = items;
+  }
+  return { content, media, summary, storageFormat };
 }

@@ -27,9 +27,17 @@ export function keys(value,allowed) {
 }
 
 // Storage metadata never enters the approved API response or preview hash.
+export function revisionSummary(record) {
+  const { media, mediaRoot, storageFormat, recordVersion, contentVersion, ...summary } = record;
+  return summary;
+}
+
 async function readContent(store, entry, record) {
   const { storageFormat, contentRoots, contentJson } = entry.fields;
-  const { media, mediaRoot, storageFormat: revisionFormat, contentVersion = 1, ...summary } = record;
+  assert.equal(entry.fields.recordVersion, undefined);
+  assert.equal(record.recordVersion, undefined);
+  const { media, mediaRoot, storageFormat: revisionFormat, contentVersion = 1 } = record;
+  const summary = revisionSummary(record);
   if (storageFormat === undefined) {
     assert(!contentRoots && revisionFormat === undefined && mediaRoot === undefined);
     const content = expandLegacy(JSON.parse(contentJson.stringValue));
@@ -83,10 +91,22 @@ export function indexRevision(content,media) {
 export async function readRevision(store,sourceSha){
   assert.match(sourceSha,sha);
   const doc=await store.doc("websiteRevisions/"+sourceSha);
-  if(!doc)return null;
+  return doc ? parseRevision(doc, sourceSha) : null;
+}
+
+export function parseRevision(doc, sourceSha) {
   const record=JSON.parse(doc.fields.record.stringValue);
   assert.equal(record.sourceSha,sourceSha);
   assert.ok(record.contentVersion===undefined || record.contentVersion===2);
+  if (record.recordVersion !== undefined) {
+    assert.equal(record.recordVersion, 1);
+    assert.equal(record.storageFormat, 3);
+    assert.equal(record.contentVersion, 2);
+    assert.equal(record.media, undefined);
+    assert.equal(record.mediaRoot, undefined);
+    assert.match(record.previousSha, sha);
+    assert.ok(doc.fields.history?.stringValue, "Missing record history metadata");
+  }
   assert.match(record.releaseId,id);
   assert.match(record.contentRevision,id);
   if(record.previousSha!==null)assert.match(record.previousSha,sha);
@@ -95,7 +115,28 @@ export async function readRevision(store,sourceSha){
   return record;
 }
 
+const activePointer = store => store.active ? store.active() : store.doc("website/active");
+
+// Private APIs need every approved row. Resolve the same immutable routing
+// inventory as the public reader, then bind all mutable reads to one pointer.
+async function readRecords(store, pointer, expectedVersion) {
+  const f = pointer.fields;
+  assert.equal(f.directVersion.integerValue, expectedVersion);
+  assert.match(f.rendererDigest.stringValue, id);
+  if (expectedVersion === "2") {
+    assert.match(f.assetDigest.stringValue, id);
+    assert.match(f.staticReleaseId.stringValue, id);
+    assert(Number.isFinite(Date.parse(f.calendarAt.stringValue)));
+  }
+  const { fullIndexedView } = await import("./read-index.mjs");
+  const view = await fullIndexedView(store, pointer);
+  checkIndex(view.content, view.summary.contentRevision, view.media);
+  assert.deepEqual(await activePointer(store), pointer, "Publication changed during record read");
+  return view;
+}
+
 export async function readPublished(store,pointer,expectedVersion="1"){
+  if (pointer.fields.recordVersion !== undefined) return readRecords(store, pointer, expectedVersion);
   const releaseId=pointer.fields.releaseId.stringValue;
   assert.match(releaseId,id);
   const entry=await store.doc("websiteReleases/"+releaseId);
@@ -134,6 +175,20 @@ export async function readPublished(store,pointer,expectedVersion="1"){
 export async function historical(store,sourceSha){
   const record=await readRevision(store,sourceSha);
   requireInput(record,404,"revision");
+  if (record.recordVersion === 1) {
+    // An original release may have been retired. The immutable revision
+    // supplies its identity even after a rebuild reuses the editorial SHA.
+    const pointer = await activePointer(store);
+    assert.deepEqual(pointer.fields.recordVersion, { integerValue: "1" });
+    const current = await readPublished(store, pointer, pointer.fields.directVersion.integerValue);
+    const { reconstructHistory } = await import("./record-history.mjs");
+    const { content, media } = await reconstructHistory(store, current, sourceSha);
+    assert.equal(content.sourceSha, sourceSha);
+    assert.equal(content.version, record.contentVersion);
+    checkIndex(content, record.contentRevision, media);
+    assert.deepEqual(await activePointer(store), pointer, "Publication changed during history read");
+    return { summary: revisionSummary(record), content, media };
+  }
   const entry=await store.doc("websiteReleases/"+record.releaseId);
   for(const field of ["releaseId","sourceSha","contentRevision"])assert.equal(entry.fields[field].stringValue,record[field]);
   const {content,media,contentVersion,summary}=await readContent(store,entry,record);

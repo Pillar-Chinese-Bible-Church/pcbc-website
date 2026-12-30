@@ -63,11 +63,12 @@ async function timed(stages, key, action) {
 }
 
 async function snapshot(source, pointer, build) {
-  if (source.record && pointer.fields.readRoot && pointer.fields.websiteBuild.stringValue === build) {
+  if (source.record && pointer.fields.readRoot && (pointer.fields.recordVersion || pointer.fields.websiteBuild.stringValue === build)) {
     const { indexedView } = await import("./read-index.mjs");
     const view = await indexedView(source, pointer);
     if (view) return view;
   }
+  assert(!pointer.fields.recordVersion, "Record index required");
   const names = ["websiteReleases/" + pointer.fields.releaseId.stringValue,
     "websiteRevisions/" + pointer.fields.sourceSha.stringValue];
   const [docs, { approved }] = await Promise.all([
@@ -292,6 +293,7 @@ async function follow(select, settings, clock, onRender, publicPolicy, timings) 
           if (publicPolicy && result.ok && new URL(req.url).pathname === marker) {
             result.headers.set("X-PCBC-Direct-Version", selected.pointer.fields.directVersion.integerValue);
             result.headers.set("X-PCBC-Storage-Capability", "3");
+            if (selected.pointer.fields.recordVersion) result.headers.set("X-PCBC-Record-Version", "1");
             if (page.indexed) result.headers.set("X-PCBC-Read-Mode", "collections");
             if (selected.pointer.fields.storageFormat?.integerValue === "3")
               result.headers.set("X-PCBC-Storage-Format", "3");

@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { operatorStore } from "./inspect-collections.mjs";
-import { historical, readPublished } from "./direct-read.mjs";
+import { historical, readPublished, readRevision } from "./direct-read.mjs";
 import { checkCurrent } from "./collection-plan.mjs";
 import { retentionReport, reconstructHistory } from "./record-history.mjs";
 import { sha } from "./release.mjs";
@@ -33,6 +33,10 @@ export async function inspectRecordHistory(store, now, holds) {
   }
   const report = await retentionReport(store, view, { now, protectedRevisions });
   for (const source of new Set([report.baseline, report.oldestRetained])) {
+    // The report verified every ordered digest against its immutable
+    // revision. Only legacy targets have an independent snapshot to check.
+    const record = await readRevision(store, source);
+    if (record.recordVersion === 1) continue;
     const { content, media } = await historical(store, source);
     assert.deepEqual(await reconstructHistory(store, view, source), { content, media });
   }
