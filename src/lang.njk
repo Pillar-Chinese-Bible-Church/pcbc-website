@@ -17,23 +17,14 @@ eleventyExcludeFromCollections: true
   var saved;
   try { saved = localStorage.getItem("pcbc-lang"); } catch (e) {}
   var want = locales.find(function (locale) { return locale.code === saved; });
-  if (!want) {
-    var languages = navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language || ""];
-    var code = "en";
-    for (var i = 0; i < languages.length; i++) {
-      var language = String(languages[i]).toLowerCase();
-      if (language.indexOf("zh") === 0) { code = /hant|-tw|-hk|-mo/.test(language) ? "zh-Hant" : "zh-Hans"; break; }
-      if (language.indexOf("en") === 0) break;
-    }
-    want = locales.find(function (locale) { return locale.code === code; });
-  }
-  if (!want) return;
+  // The unprefixed page is Simplified Chinese. Only a saved choice changes it.
+  var prefix = want ? want.prefix : "";
   if (dated) {
     // Drop the entry marker but retain the exact service date.
-    var target = want.prefix + dated[1];
+    var target = prefix + dated[1];
     if (target !== path) location.replace(target + location.hash);
     else history.replaceState(history.state, "", path + location.hash);
-  } else if (want.prefix) {
-    location.replace(want.prefix + path + location.search + location.hash);
+  } else if (prefix) {
+    location.replace(prefix + path + location.search + location.hash);
   }
 })();
