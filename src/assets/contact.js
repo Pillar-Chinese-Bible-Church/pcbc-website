@@ -119,12 +119,35 @@
     show("ready",ui.verification);
     document.getElementById("contact-name").focus();
   });
+  // One error at a time. Keep the message-length hint attached during recovery.
+  let invalidField;
+  function clearInvalid() {
+    if (!invalidField) return;
+    invalidField.removeAttribute("aria-invalid");
+    if (invalidField===message) message.setAttribute("aria-describedby","message-hint");
+    else invalidField.removeAttribute("aria-describedby");
+    invalidField=null;
+    show("ready",ui.verification);
+  }
+  function invalid(name) {
+    const field=["name","email","topic","message"].includes(name) && document.getElementById("contact-"+name);
+    show("ready",field?.dataset?.invalid || ui.invalid || ui.error,true);
+    if (!field) return status.focus();
+    invalidField=field;
+    field.setAttribute("aria-invalid","true");
+    field.setAttribute("aria-describedby",field===message ? "message-hint contact-status" : "contact-status");
+    field.focus();
+  }
+  form.addEventListener("input",event=>{ if(event.target===invalidField) clearInvalid(); });
   // Starting a new message by typing should also restore the ordinary button.
   form.addEventListener("input",()=>{if(state==="sent")show("ready",ui.verification);});
   form.addEventListener("submit",async event=>{
     event.preventDefault();
     if (state!=="ready" || !form.reportValidity()) return;
+    clearInvalid();
     const values=new FormData(form);
+    if (!values.get("name")?.trim()) return invalid("name");
+    if (values.get("message")?.trim().length<10) return invalid("message");
     show("sending",ui.sending);
     let token;
     try {
@@ -148,7 +171,8 @@
         count.textContent="0 / 4,000";
         // A previously served form may fetch this script during activation.
         show(another ? "sent" : "ready",ui.success);
-      } else if (result.code==="verification_failed") show("retry",ui.verificationRetry,true);
+      } else if (response.status===400 && result.code==="invalid") return invalid(result.field);
+      else if (result.code==="verification_failed") show("retry",ui.verificationRetry,true);
       else if (result.code==="rate_limited") show("ready",ui.rateLimited,true);
       else show("ready",ui.error,true);
     } catch { show("ready",ui.error,true); }

@@ -38,3 +38,7 @@ Stage the reader with `PREVIOUS_CONTACT_SHA` equal to the SHA-256 of the previou
 5. Recover with a mutually compatible Google reader, rendered client and form service. Preserve the counter database and mail DNS. Verify readiness again before resuming use.
 
 The former hosting provider’s form, widget and counter database have been retired. Historical rehearsal code cannot be used as a delivery fallback.
+
+### Input errors
+
+Blank names and messages shorter than ten characters after trimming stop before verification. On HTTP 400 the service can return `invalid` with the field `name`, `email`, `topic` or `message`. Use only the page’s localized instructions and focus the relevant control. A lost delivery response stays uncertain. Never resend automatically.

@@ -82,3 +82,16 @@ test("limiter failure or exhausted quota never reaches verification or delivery"
   assert.equal(denied.headers.get("Retry-After"),"60");
   assert.equal(calls.length,0);
 });
+
+test("correctable inputs return only an allowlisted field before limiting, verification or delivery", async t => {
+  const calls = mockNetwork(t);
+  let reservations = 0;
+  const env = setup({ reserve: async () => { reservations++; return true; } });
+  for (const [field, value] of [["name", "   "], ["message", "  12345678"], ["email", "a@localhost"], ["topic", "unknown"]]) {
+    const response = await handleContact(request({ ...payload, [field]: value }), env);
+    assert.equal(response.status, 400);
+    assert.deepEqual(await response.json(), { code: "invalid", field });
+  }
+  assert.equal(reservations, 0);
+  assert.equal(calls.length, 0);
+});
