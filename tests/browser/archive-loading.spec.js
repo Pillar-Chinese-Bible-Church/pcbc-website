@@ -80,7 +80,7 @@ test("start the single archive request while the font stylesheet is still pendin
 test("an older deferred script tag can still populate a cached archive", async ({ page }) => {
   const path = "/en/sermons/";
   const html = await (await site.read(path)).text();
-  const old = html.replace(" data-archive-loader async", " defer");
+  const old = html.replace(/ data-archive-loader(?:="")? async(?:="")?/, " defer");
   expect(old).not.toBe(html);
   await page.route(origin + path, route => route.fulfill({ contentType: "text/html", body: old }));
   await page.goto(origin + path);
