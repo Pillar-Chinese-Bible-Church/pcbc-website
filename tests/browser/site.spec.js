@@ -71,8 +71,15 @@ test("mobile navigation, photo dialog, focus, and language switching", async ({ 
   await expect(page).toHaveURL(origin + "/zh-hant/");
 });
 
-test("a shared link follows the phone language and remembers a manual switch", async ({ page }) => {
-  await page.goto(origin + "/about/?from=qr#main", { waitUntil: "commit" });
+test("a shared link defaults to Simplified Chinese and remembers a manual switch", async ({ page }) => {
+  const shared = origin + "/about/?from=qr#main";
+  await page.goto(shared);
+  await expect(page).toHaveURL(shared);
+  await expect(page.locator("html")).toHaveAttribute("lang", "zh-Hans");
+  await page.locator("#menuBtn").click();
+  await page.locator('#nav [data-lang="en"]').click();
+  await expect(page).toHaveURL(origin + "/en/about/");
+  await page.goto(shared, { waitUntil: "commit" });
   await expect(page).toHaveURL(origin + "/en/about/?from=qr#main");
   await page.locator("#menuBtn").click();
   await page.locator('#nav [data-lang="zh-Hans"]').click();

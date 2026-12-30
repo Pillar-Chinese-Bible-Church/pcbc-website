@@ -79,13 +79,13 @@ test("exact-week bulletin redirects in each language and for slash/index aliases
   }
 });
 
-test("the printed link negotiates language without overriding explicit editions or changing the week", async () => {
+test("the printed link defaults to Simplified Chinese without overriding explicit editions or changing the week", async () => {
   for (const [path, languages, target, agent = "Phone"] of [
-    ["/bulletin", "en-US", "/en"],
+    ["/bulletin", "en-US", ""],
     ["/bulletin/", "zh-CN,en;q=0.7", ""],
-    ["/bulletin/index.html", "en;q=0.5, zh-HK;q=0.9", "/zh-hant"],
-    ["/bulletin", "zh-TW;q=0,fr", "/en"],
-    ["/bulletin", "zh-Hant", "/zh-hant"],
+    ["/bulletin/index.html", "en;q=0.5, zh-HK;q=0.9", ""],
+    ["/bulletin", "zh-TW;q=0,fr", ""],
+    ["/bulletin", "zh-Hant", ""],
     ["/en/bulletin/", "zh-TW", "/en"],
     ["/zh-hant/bulletin", "en-US", "/zh-hant"],
     ["/bulletin", "en-US", "", "Googlebot"],

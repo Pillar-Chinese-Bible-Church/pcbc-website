@@ -52,7 +52,7 @@ Store approved static photos under [src/images](src/images/). Include accessible
 
 ## Public links and retention
 
-- For mixed audiences share an unprefixed path. The language selector honors the saved preference and then the browser language. Use `/en/` or `/zh-hant/` for a specific translation, or `?lang=zh-Hans` for Simplified Chinese.
+- Unprefixed links, including `/bulletin/`, open in Simplified Chinese unless the visitor has saved a different language on the site. Browser language settings have no effect. Use `/en/` or `/zh-hant/` for a specific translation, or `?lang=zh-Hans` for Simplified Chinese.
 - An event uses `/events/<slug>/`. Keep its slug stable. The daily Google expiry service removes public events seven complete days after their end. Previously issued poster URLs need to keep working for existing email.
 - Each Sunday uses one stable date for the [sermon archive](https://pillarcbc.org/sermons/), `/sermons/YYYY-MM-DD/` and its `bulletin/` page. Share [the weekly bulletin](https://pillarcbc.org/bulletin/) for reusable signs and dated links for a specific service. The shortcut chooses the latest eligible bulletin through the current Sunday in Pacific time. The week starts Monday. Both the shortcut and archive can roll over without a rebuild.
 - In **Sunday Worship Material**, publish the service and bulletin together, then add the recording to that service when ready. Past sermons remain available. Review [email covers](PORTAL-PUBLISHING.md#email-covers) separately from the on-page bulletin.
