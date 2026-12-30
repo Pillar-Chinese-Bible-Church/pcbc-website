@@ -67,7 +67,15 @@ export async function prepareRetirement(store) {
   assert(!await store.doc("website/historyPolicy") && !await store.doc("website/historyClearance") &&
     !await store.doc("website/historyBoundary"), "Inspect prior retirement");
   const { pointer, view } = await current(store);
+  const control = await store.doc("website/retention");
+  assert.equal(control.fields.armed.booleanValue, true);
+  assert.equal(control.fields.paused.booleanValue, false);
+  assert.equal(control.fields.pending.stringValue, "");
+  assert.deepEqual(JSON.parse(control.fields.pins.stringValue), []);
   const plan = await planRetirement(store, pointer, view);
+  const { planSha: inventoryPlan, ...summary } = plan.report;
+  const pinned = { ...summary, inventoryPlan, controlTime: control.updateTime };
+  plan.report = { ...pinned, planSha: digest(canonical(pinned)) };
   const replacements = new Map(plan.releases.map(({ doc, fields }) => [doc.name, { ...doc, fields }]));
   const simulated = { ...store, doc(path) {
     assert(!path.startsWith("websiteContentPages/"));
@@ -82,7 +90,7 @@ export async function prepareRetirement(store) {
   }
   assert.equal(count, plan.report.revisions);
   assert.deepEqual(await store.active(), pointer);
-  return { ...plan, pointer };
+  return { ...plan, pointer, control };
 }
 
 export async function applyRetirement(store, planSha, checkpoint, build) {
@@ -90,7 +98,7 @@ export async function applyRetirement(store, planSha, checkpoint, build) {
   assert.match(checkpoint, sha);
   assert.match(build, id);
   return store.exclusive("cleanup", async lease => {
-    const { report, releases, pages, pointer } = await prepareRetirement(store);
+    const { report, releases, pages, pointer, control } = await prepareRetirement(store);
     assert.equal(report.build, build);
     assert.equal(report.planSha, planSha);
     assert.equal(report.sourceSha, checkpoint);
@@ -112,7 +120,7 @@ export async function applyRetirement(store, planSha, checkpoint, build) {
       planSha: str(planSha), report: str(canonical(report)),
     }), lease.release);
     await lease.verify();
-    await guardedCommit(store.call, [pointer], writes, lease.check);
+    await guardedCommit(store.call, [pointer, control], writes, lease.check);
     lease.done();
     return report;
   });
