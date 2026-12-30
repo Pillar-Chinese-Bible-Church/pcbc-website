@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { expandLegacy, handoffSettings, legacySettings, seed } from "./legacy-settings.mjs";
 import { canonical, digest, id, records, sha } from "./release.mjs";
 import { editorial, snapshot, validateShape, settingImages, collectionImages } from "./workspace.mjs";
-import { unpackContent } from "./content-pages.mjs";
+import { packContent, unpackContent } from "./content-pages.mjs";
 
 export { seed };
 // Measure the canonical editorial JSON, excluding media blobs and Git settings.
@@ -175,7 +175,9 @@ export async function readPublished(store,pointer,expectedVersion="1"){
 export async function historical(store,sourceSha){
   const record=await readRevision(store,sourceSha);
   requireInput(record,404,"revision");
-  if (record.recordVersion === 1) {
+  const original = record.recordVersion === 1 ? null : await store.doc("websiteReleases/" + record.releaseId);
+  const retired = original?.fields.retiredPages;
+  if (record.recordVersion === 1 || retired) {
     // An original release may have been retired. The immutable revision
     // supplies its identity even after a rebuild reuses the editorial SHA.
     const pointer = await activePointer(store);
@@ -183,13 +185,26 @@ export async function historical(store,sourceSha){
     const current = await readPublished(store, pointer, pointer.fields.directVersion.integerValue);
     const { reconstructHistory } = await import("./record-history.mjs");
     const { content, media } = await reconstructHistory(store, current, sourceSha);
+    if (retired) {
+      // The last paged editorial revision is also the record migration
+      // baseline. Preserve the original receipt and verify the exact
+      // retired tree in memory without fetching any content pages.
+      assert.equal(record.storageFormat, 3);
+      assert.equal(original.fields.contentRoots, undefined);
+      assert.equal(original.fields.contentJson, undefined);
+      for (const key of ["releaseId", "contentRevision", "sourceSha"])
+        assert.equal(original.fields[key].stringValue, record[key]);
+      const { roots } = packContent(content, media);
+      assert.equal(digest(canonical(roots)), retired.stringValue);
+      assert.equal(record.mediaRoot, roots.media);
+    }
     assert.equal(content.sourceSha, sourceSha);
     assert.equal(content.version, record.contentVersion);
     checkIndex(content, record.contentRevision, media);
     assert.deepEqual(await activePointer(store), pointer, "Publication changed during history read");
     return { summary: revisionSummary(record), content, media };
   }
-  const entry=await store.doc("websiteReleases/"+record.releaseId);
+  const entry=original;
   for(const field of ["releaseId","sourceSha","contentRevision"])assert.equal(entry.fields[field].stringValue,record[field]);
   const {content,media,contentVersion,summary}=await readContent(store,entry,record);
   assert.equal(content.sourceSha,sourceSha);

@@ -96,9 +96,10 @@ Correct an editorial mistake through a reviewed Portal publication.
 
 For older format 3 releases without the record marker, `contentRoots`
 identifies the ordered event, sermon, lesson and media trees stored in
-`websiteContentPages`. Pre-conversion revisions still use their original
-snapshots, including any earlier inline content. Protect these during
-cleanup and recovery. New record-only releases neither link nor write
+`websiteContentPages`. The [retirement operator](RECORD-HISTORY.md#one-time-page-retirement)
+verifies every replacement before removing those trees. A retired release
+keeps the tree digest in `retiredPages`. Preserve original inline content
+and all remaining dependencies during recovery. New record-only releases neither link nor write
 content pages. Size checks still pack temporary pages in memory.
 
 Each native record and immutable page must fit below 900,000 bytes. Capacity

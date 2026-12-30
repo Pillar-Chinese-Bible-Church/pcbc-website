@@ -2,7 +2,7 @@
 // against earlier snapshots. Never depend on pages during reconstruction.
 import assert from "node:assert/strict";
 import { canonical, collections, digest, id, sha } from "./release.mjs";
-import { checkIndex, filename, parseRevision } from "./direct-read.mjs";
+import { checkIndex, filename, parseRevision, Rejection } from "./direct-read.mjs";
 import { pageLimit } from "./content-pages.mjs";
 
 const days90 = 90 * 86400000;
@@ -71,7 +71,7 @@ function metadata({ doc, record }) {
   return audit;
 }
 
-async function reverse(store, state, audit) {
+async function reverse(store, state, audit, bodies) {
   const changed = new Map();
   for (const row of audit.rows) {
     assert(!changed.has(row.path) && row.before !== row.after);
@@ -83,6 +83,7 @@ async function reverse(store, state, audit) {
     assert.equal(canonical(prior), payload);
     assert.equal(rowHash(prior), row.before);
     assert.equal(prior === null, row.index === null);
+    if (bodies) bodies.push({ keyHash: row.keyHash, updateTime: doc.updateTime });
     changed.set(row.path, { ...row, prior });
   }
   for (const [kind, field] of Object.entries(collections)) {
@@ -121,52 +122,97 @@ async function reverse(store, state, audit) {
   state.content.sourceSha = audit.previousSha;
 }
 
-// The caller supplies a verified, stable head. A legacy revision without a
-// change set is the last reachable baseline. Older snapshots keep their own
-// reader. Never interpret a missing history body as a successful rollback.
-async function walk(store, view, target, visit) {
+// The marker advances in the same conditional commit as all the bodies
+// for one superseding revision. That revision itself remains recoverable.
+const checkpoint = "website/historyBoundary";
+
+function boundaryFields(entry, removedAt) {
+  const { doc, record } = entry;
+  const committed = Date.parse(doc.createTime);
+  assert(doc.createTime === doc.updateTime && Number.isSafeInteger(removedAt) &&
+    committed < removedAt - days90, "Invalid record history boundary");
+  return {
+    sourceSha: { stringValue: record.sourceSha },
+    previousSha: { stringValue: record.previousSha },
+    revisionTime: { stringValue: doc.createTime },
+    historyHash: { stringValue: digest(doc.fields.history.stringValue) },
+    removedAt: { integerValue: String(removedAt) },
+  };
+}
+
+// An expired response is a statement about a known member of this chain.
+// Check ancestry using immutable revision metadata only. Missing evidence,
+// a detached target or a cycle must remain an integrity failure.
+async function expired(store, target, previous, seen) {
+  while (previous) {
+    assert(!seen.has(previous), "Cyclic revision history");
+    seen.add(previous);
+    const { record } = await revision(store, previous);
+    if (previous === target) throw new Rejection(410, "historyExpired");
+    previous = record.previousSha;
+  }
+  assert.fail("Revision outside approved history");
+}
+
+async function walk(store, view, target, boundary, visit) {
   const state = structuredClone({ content: view.content, media: view.media });
   const seen = new Set();
+  const floor = boundary?.fields.sourceSha.stringValue;
+  if (boundary) assert.match(floor, sha);
   for (;;) {
     const source = state.content.sourceSha;
     assert(!seen.has(source), "Cyclic revision history");
     seen.add(source);
     const entry = await revision(store, source);
     checkIndex(state.content, entry.record.contentRevision, state.media);
+    if (source === floor) {
+      metadata(entry);
+      assert.deepEqual(boundary.fields, boundaryFields(entry, Number(boundary.fields.removedAt.integerValue)));
+      if (target === null) return source;
+      if (source !== target) return expired(store, target, entry.record.previousSha, seen);
+    }
     if (source === target) {
       if (entry.record.recordVersion) metadata(entry);
       return state;
     }
     if (!entry.doc.fields.history) {
+      assert(!boundary, "Unreachable history boundary");
       assert.equal(target, null, "Revision precedes record history");
       return source;
     }
     const audit = metadata(entry);
-    await reverse(store, state, audit);
-    visit?.(entry.doc, audit);
+    const bodies = visit ? [] : undefined;
+    await reverse(store, state, audit, bodies);
+    visit?.(entry, audit, bodies);
   }
 }
 
-export function reconstructHistory(store, currentView, targetSha) {
+export async function reconstructHistory(store, currentView, targetSha) {
   assert.match(targetSha, sha);
-  return walk(store, currentView, targetSha);
+  const boundary = await store.doc(checkpoint);
+  return walk(store, currentView, targetSha, boundary);
 }
 
-// Report only. The latest eligible state can be much older than 90 days
-// when the archive is quiet. Keep every inverse change needed to reach the
-// earliest protected state, even when the changes themselves are older.
-export async function retentionReport(store, currentView, { now, protectedRevisions }) {
+// Keep every inverse change needed to reach the earliest protected state.
+// The report and the writer must evaluate exactly the same chain and cutoff.
+async function scan(store, currentView, { now, protectedRevisions }, boundary) {
   assert(Number.isSafeInteger(now) && now > 0);
   const sets = [];
-  let newest = now;
-  const baseline = await walk(store, currentView, null, (doc, audit) => {
+  let newest = now, oldest;
+  const baseline = await walk(store, currentView, null, boundary, (entry, audit, bodies) => {
+    const { doc } = entry;
     const committed = Date.parse(doc.createTime);
     assert(doc.createTime === doc.updateTime && Number.isFinite(committed) && committed <= newest,
       "Unverified revision timestamp");
     newest = committed;
     sets.push({ source: audit.sourceSha, previous: audit.previousSha, committed,
       bodies: audit.rows.length, hash: digest(doc.fields.history.stringValue) });
+    oldest = { entry, bodies };
   });
+  if (boundary) {
+    assert(Date.parse(boundary.fields.revisionTime.stringValue) <= newest &&
+      Number(boundary.fields.removedAt.integerValue) <= now, "Unverified boundary timestamp");
+  }
   const head = currentView.content.sourceSha;
   const unresolved = new Set(protectedRevisions);
   for (const source of unresolved) assert.match(source, sha);
@@ -182,10 +228,57 @@ export async function retentionReport(store, currentView, { now, protectedRevisi
   unresolved.delete(baseline);
   assert.equal(unresolved.size, 0, "Hold outside verified history");
   candidates.reverse();
-  return {
+  const report = {
     mode: "report-only", head, baseline, oldestRetained, changeSets: sets.length,
     retentionDays: 90, holdsProvided: Boolean(protectedRevisions), heldPastWindow: held,
     candidates: candidates.length, candidateBodies: candidates.reduce((sum, set) => sum + set.bodies, 0),
     candidateDigest: digest(canonical(candidates)),
   };
+  return { report, oldest };
+}
+
+export async function retentionReport(store, currentView, options) {
+  const boundary = await store.doc(checkpoint);
+  const { report } = await scan(store, currentView, options, boundary);
+  assert.deepEqual(await store.doc(checkpoint), boundary, "History boundary changed");
+  if (boundary) {
+    report.prunedThrough = {
+      sourceSha: report.baseline,
+      committedAt: boundary.fields.revisionTime.stringValue,
+      historyHash: boundary.fields.historyHash.stringValue,
+      updateTime: boundary.updateTime,
+    };
+  }
+  return report;
+}
+
+// One whole oldest change set per conditional commit. A retry after an
+// ambiguous response always starts from the persisted boundary. The active
+// pointer, evidence, revision, lease and body generations fence the commit.
+export async function pruneRecordHistory(store, view, options) {
+  const { protectedRevisions, lease, pointer, evidence } = options;
+  assert.equal(lease.candidate, "cleanup");
+  await lease.verify();
+  // Never use an operator clock ahead of Firestore's lease acquisition time.
+  const now = Math.min(options.now, Date.parse(lease.release.currentDocument.updateTime));
+  assert.equal(pointer.fields.recordVersion.integerValue, "1");
+  assert(!pointer.fields.publicationFrozen && pointer.updateTime);
+  assert.equal(pointer.fields.sourceSha.stringValue, view.content.sourceSha);
+  assert.equal(pointer.fields.releaseId.stringValue, view.summary.releaseId);
+  assert(evidence?.updateTime && Array.isArray(protectedRevisions) &&
+    protectedRevisions.includes(evidence.fields.sourceSha.stringValue), "Missing history clearance");
+  const reader = { doc: path => store.doc(path, lease.check) };
+  const boundary = await reader.doc(checkpoint);
+  const { report, oldest } = await scan(reader, view, { now, protectedRevisions }, boundary);
+  if (!report.candidates) return { pruned: 0, bodies: 0, oldestRetained: report.baseline };
+  const { entry, bodies } = oldest;
+  assert.equal(entry.record.previousSha, report.baseline);
+  assert(bodies.every(body => body.updateTime && Date.parse(body.updateTime) < now - days90),
+    "Unverified history body timestamp");
+  const fields = boundaryFields(entry, now);
+  assert.deepEqual(await store.active(), pointer, "Active publication changed");
+  await lease.verify();
+  assert(await store.pruneHistory({ pointer, lease, evidence, boundary, fields, bodies, revision: entry.doc }),
+    "History cleanup conflict");
+  return { pruned: 1, bodies: bodies.length, oldestRetained: entry.record.sourceSha };
 }

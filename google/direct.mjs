@@ -141,12 +141,17 @@ export function publisher({env=process.env,store=googleStore(),clock=Date.now,bu
     return processRequest({action,request,requestHash,pointer,view,store,clock,build,key,renderer,retention,deadline});
   }
 
-  async function retire(){
+  async function retire(deadline){
     if(env.RELEASE_CLEANUP)await store.exclusive("cleanup",async lease=>{
       await lease.verify();
       if(!publication)requireInput(legacyAllowed(await store.active()),409,"buildChanged");
       cleanup(env,lease);
-    });
+      if (mode === "expire" && publication && env.RELEASE_CLEANUP === "active") {
+        const { cleanHistory } = await import("./history-cleanup.mjs");
+        const result = await cleanHistory(store, lease, clock, env.RELEASE_PINS);
+        console.log(JSON.stringify({ historyCleanup: result }));
+      }
+    },deadline);
   }
   async function dispatch(request){
     const deadline=clock()+writeBudgetMs;
@@ -181,12 +186,17 @@ export function publisher({env=process.env,store=googleStore(),clock=Date.now,bu
       }
     }
     if(request.method==="POST"&&!url.search){
+      if (mode === "portal" && publication && path === "/v1/history-clearance") {
+        const { acknowledgeHistory } = await import("./history-cleanup.mjs");
+        return acknowledgeHistory(store, await body(request));
+      }
       const route=path.match(/^\/v1\/(preview|render|publish|expire)$/)?.[1];
       if(route&&(route==="expire"?mode==="expire":mode==="portal")){
         const value=await body(request);
         requireInput(value&&typeof value==="object"&&!Array.isArray(value));
         const result=await execute(route,value,deadline);
-        if(mode==="expire")await retire();
+        // Leave a minute inside the 900-second expiry request to drain.
+        if(mode==="expire")await retire(deadline - writeBudgetMs + 840000);
         return result;
       }
     }
