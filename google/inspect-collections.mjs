@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { googleStore } from "./release-store.mjs";
 import { readPublished } from "./direct-read.mjs";
-import { checkCurrent, conversionPlan } from "./collection-plan.mjs";
+import { checkCurrent, conversionPlan, recordConversionPlan } from "./collection-plan.mjs";
 import { editorial } from "./workspace.mjs";
 import { currentRecords, packContent, unpackContent } from "./content-pages.mjs";
 import { id } from "./release.mjs";
@@ -23,10 +23,36 @@ export function operatorStore() {
 }
 
 export async function inspectCollections(store, mode) {
-  assert(["preflight", "plan", "verify"].includes(mode));
+  assert(["preflight", "plan", "verify", "records-plan", "records-verify"].includes(mode));
   const pointer = await store.active();
   const view = await readPublished(store, pointer, pointer.fields.directVersion.integerValue);
   const build = pointer.fields.websiteBuild.stringValue;
+  if (mode === "records-plan") return recordConversionPlan(store, pointer, view, build);
+  if (mode === "records-verify") {
+    assert.equal(pointer.fields.recordVersion.integerValue, "1");
+    const { fields } = await store.doc("website/recordMigration");
+    const migration = Object.fromEntries(Object.entries(fields).map(([k,v]) => [k,v.stringValue]));
+    const { baseline, readRoot, contentRevision, activatedRelease, releaseId } = migration;
+    const [prior, active] = await Promise.all([releaseId, activatedRelease].map(key => {
+      assert.match(key, id);
+      return store.doc("websiteReleases/" + key);
+    }));
+    assert(!prior.fields.recordVersion && prior.fields.contentRoots && !active.fields.contentRoots);
+    assert.equal(active.fields.recordVersion.integerValue, "1");
+    for (const doc of [prior, active]) {
+      assert.equal(doc.fields.sourceSha.stringValue, baseline);
+      // A deterministic rebuild can reuse an immutable release from before
+      // indexing. Only the old release may have its root solely on the pointer.
+      if (doc === active || doc.fields.readRoot !== undefined)
+        assert.equal(doc.fields.readRoot.stringValue, readRoot);
+      assert.equal(doc.fields.contentRevision.stringValue, contentRevision);
+    }
+    await checkCurrent(store, view.content, true);
+    assert.deepEqual(await store.active(), pointer);
+    return { build, migration, releaseId: view.summary.releaseId, sourceSha: view.summary.sourceSha,
+      contentRevision: view.summary.contentRevision, readRoot: pointer.fields.readRoot.stringValue,
+      storage: view.storageFormat, recordVersion: 1 };
+  }
   let migration;
   if (mode !== "verify") {
     assert(!view.storageFormat && !(await store.doc("website/collectionMigration")));

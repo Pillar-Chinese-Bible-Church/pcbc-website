@@ -398,6 +398,34 @@ class CollectionHandoff(unittest.TestCase):
     def finish(self):
         cutover.finish(self.driver, "target", self.group, FULL, self.lock, self.pins)
 
+    def test_record_handoff_requires_both_the_new_marker_and_the_matching_receipt(self):
+        frozen = dict(FULL, storageFormat="3")
+        active = dict(BASE, storageFormat="3", recordVersion="1")
+        pins = cutover.arguments(["records-activate", *self.args[1:]])[3]
+        self.assertEqual(pins, dict(self.pins, COLLECTION_RECORDS="1"))
+        self.driver.publication_state.side_effect = [(frozen, "1", False, True), (active, "1", True, False)]
+        inspection = dict(INSPECTION, recordVersion=1, contentRevision="e"*64, readRoot="f"*64,
+                          migration=dict(INSPECTION["migration"], baseline=BASE["revision"],
+                                         contentRevision="e"*64, readRoot="f"*64))
+        self.inspection.return_value = json.dumps(inspection)
+        cutover.finish(self.driver, "target", self.group, frozen, self.lock, pins)
+        self.inspection.assert_called_with("node", "google/inspect-collections.mjs", "records-verify")
+        self.configure.assert_called_with(self.driver, self.group, pins, {})
+        self.driver.launch.assert_called_once_with()
+        with self.assertRaises(RuntimeError):
+            cutover.verify_receipt(self.success[0], pins)
+        inspection["migration"]["readRoot"] = "e"*64
+        self.inspection.return_value = json.dumps(inspection)
+        with self.assertRaises(RuntimeError):
+            cutover.verify_receipt(active, pins)
+
+    def test_record_abort_preserves_previous_storage_and_unfreezes_only(self):
+        frozen = dict(FULL, storageFormat="3")
+        self.driver.publication_state.side_effect = [(frozen, "1", False, True), self.success]
+        cutover.finish(self.driver, "target", self.group, frozen, self.lock, {})
+        self.inspection.assert_not_called()
+        self.configure.assert_called_once_with(self.driver, self.group, self.lock, {})
+
     def test_hold_binds_frozen_generation_group_and_checkout(self):
         self.group[d.JOB]["generation"] += 1
         self.assertEqual(cutover.hold("target", FULL, self.group), self.lock)
