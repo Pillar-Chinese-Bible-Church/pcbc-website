@@ -40,11 +40,11 @@ export async function handleContact(request, { host, apiKey, address, reserve, s
   if (!data || typeof data !== "object" || Array.isArray(data)) return reply(400, "invalid");
   const { name, email, topic, message, regarding = "", token, website = "", language = "en" } = data;
   if (typeof website !== "string" || website !== "") return reply(400, "invalid");
-  if (typeof name !== "string" || !name.trim() || name.length > 120 || /[\r\n\x00-\x1f\x7f]/.test(name) ||
-      typeof email !== "string" || email.length > 254 || !/^[^\s@<>\x00-\x1f\x7f]+@[^\s@<>\x00-\x1f\x7f]+\.[^\s@<>\x00-\x1f\x7f]+$/.test(email) ||
-      typeof topic !== "string" || !Object.hasOwn(TOPICS, topic) ||
-      typeof message !== "string" || message.trim().length < 10 || message.length > 4000 || message.includes("\0") ||
-      typeof regarding !== "string" || regarding.length > 160 || /[\r\n\x00-\x1f\x7f]/.test(regarding) ||
+  if (typeof name !== "string" || !name.trim() || name.length > 120 || /[\r\n\x00-\x1f\x7f]/.test(name)) return reply(400, "invalid", { field: "name" });
+  if (typeof email !== "string" || email.length > 254 || !/^[^\s@<>\x00-\x1f\x7f]+@[^\s@<>\x00-\x1f\x7f]+\.[^\s@<>\x00-\x1f\x7f]+$/.test(email)) return reply(400, "invalid", { field: "email" });
+  if (typeof topic !== "string" || !Object.hasOwn(TOPICS, topic)) return reply(400, "invalid", { field: "topic" });
+  if (typeof message !== "string" || message.trim().length < 10 || message.length > 4000 || message.includes("\0")) return reply(400, "invalid", { field: "message" });
+  if (typeof regarding !== "string" || regarding.length > 160 || /[\r\n\x00-\x1f\x7f]/.test(regarding) ||
       typeof token !== "string" || !token.trim() || token.length > 3500 ||
       !["en", "zh-Hans", "zh-Hant"].includes(language)) return reply(400, "invalid");
 
