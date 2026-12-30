@@ -1,6 +1,7 @@
 // On an archive shell this script runs asynchronously in the head.
 // Start the component independently of render-blocking stylesheets.
-if (document.currentScript.hasAttribute("data-archive-loader")) loadArchive();
+// A cached shell from the previous build still loads this script deferred.
+if (document.currentScript?.hasAttribute("data-archive-loader") || document.querySelector("main [data-archive-pending]")) loadArchive();
 else {
   const search = document.querySelector("[data-sermon-search]");
   if (search) initializeSearch(search);

@@ -30,7 +30,7 @@
 {% if pagePath == "/contact/" %}<link rel="preconnect" href="https://www.google.com">
 <link rel="preconnect" href="https://www.gstatic.com" crossorigin>{% endif %}
 {% if archivePending %}
-<link rel="preload" href="?view=full" as="fetch" crossorigin="anonymous" fetchpriority="high">
+<link rel="preload" href="?view=full" as="fetch" media="(scripting: enabled)" crossorigin="anonymous" fetchpriority="high">
 <script src="/assets/sermon-search.js?v={{ assets.version }}" data-archive-loader async></script>
 {% endif %}
 <link rel="preconnect" href="https://fonts.googleapis.com">

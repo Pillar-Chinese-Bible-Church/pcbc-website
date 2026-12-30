@@ -77,6 +77,17 @@ test("start the single archive request while the font stylesheet is still pendin
   await expect(thumbnail).toHaveAttribute("fetchpriority", "high");
 });
 
+test("an older deferred script tag can still populate a cached archive", async ({ page }) => {
+  const path = "/en/sermons/";
+  const html = await (await site.read(path)).text();
+  const old = html.replace(" data-archive-loader async", " defer");
+  expect(old).not.toBe(html);
+  await page.route(origin + path, route => route.fulfill({ contentType: "text/html", body: old }));
+  await page.goto(origin + path);
+  await expect(page.locator("[data-sermon-search]")).toBeVisible();
+  await expect(page.locator("[data-archive-pending]")).toHaveCount(0);
+});
+
 test("archive failure keeps navigation available and retries just the archive", async ({ page }) => {
   await page.route(origin + "/en/sunday-school/?view=full", route => route.fulfill({ status: 503 }), { times: 1 });
   await page.goto(origin + "/en/sunday-school/");
@@ -90,8 +101,13 @@ test("archive failure keeps navigation available and retries just the archive", 
 test.describe("without JavaScript", () => {
   test.use({ javaScriptEnabled: false });
   test("the numbered archive opens with real record links", async ({ page }) => {
+    const requests = [];
+    page.on("request", req => {
+      if (req.url().endsWith("?view=full")) requests.push(req.resourceType());
+    });
     await page.goto(origin + "/en/sunday-school/page/2/");
     await expect(page.locator("article.sermon-row h3 a").first()).toBeVisible();
+    expect(requests).toEqual(["document"]);
     await expect(page.locator("[data-archive-pending]")).toHaveCount(0);
   });
 });
