@@ -197,6 +197,31 @@ async function googleForm(page) {
 }
 
 for (const [lang,prefix] of [["zh-Hans",""],["zh-Hant","/zh-hant"],["en","/en"]]) {
+  test(lang+" giving keeps the latest clipboard result and a selectable address", async ({page})=>{
+    await page.addInitScript(()=>{
+      window.copies=[];
+      Object.defineProperty(navigator,"clipboard",{value:{
+        writeText:()=>new Promise((resolve,reject)=>window.copies.push({resolve,reject})),
+      }});
+    });
+    await page.goto(origin+prefix+"/giving/");
+    const button=page.locator("[data-copy-email]"), status=page.locator(".giving-copy-status");
+    const label=await button.textContent(), fallback=await button.getAttribute("data-copy-fallback");
+    await button.press("Enter");
+    await page.evaluate(()=>window.copies[0].resolve());
+    await expect(button).toHaveText(await button.getAttribute("data-copied"));
+    await button.press("Enter");
+    await page.evaluate(()=>window.copies[1].reject());
+    await expect(button).toHaveText(label);
+    await expect(status).toHaveText(fallback);
+    await button.click();
+    await button.click();
+    await page.evaluate(()=>{ window.copies[3].reject(); window.copies[2].resolve(); });
+    await expect(button).toHaveText(label);
+    await expect(status).toHaveText(fallback);
+    await expect(page.locator("#giving-email")).toBeVisible();
+  });
+
   test(lang+" contact form loads verification under enforced CSP, switches language and clears a successful submission",async({page})=>{
     await googleForm(page);
     let posts=0;
