@@ -40,7 +40,7 @@ test("one short lease expires without cancelling a shared refresh or starting a 
     return new Promise(resolve => { complete = resolve; });
   });
   const short = get("short", {}, { remaining: () => 12 });
-  const normal = get("normal");
+  const normal = get("normal", {}, { remaining: () => Infinity });
   deadline.abort(new DOMException("deadline","TimeoutError"));
   await assert.rejects(short, { name: "TimeoutError" });
   complete(identity());

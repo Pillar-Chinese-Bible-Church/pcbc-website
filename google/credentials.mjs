@@ -11,7 +11,7 @@ export function authorizedRequest(request) {
   return async function get(url, options = {}, { timeoutMs = 5000, remaining } = {}) {
     if (!auth || auth.expires <= Date.now()) {
       // The refresh has its own timeout. A short lease only stops that caller waiting.
-      const deadline = remaining && AbortSignal.timeout(remaining());
+      const deadline = remaining && AbortSignal.timeout(Math.min(2000, remaining()));
       pending ??= refresh().finally(() => { pending = undefined; });
       if (!deadline) await pending;
       else {
