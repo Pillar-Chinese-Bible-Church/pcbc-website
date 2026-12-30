@@ -34,12 +34,14 @@ export async function inspectRecordHistory(store, now, holds) {
   const report = await retentionReport(store, view, { now, protectedRevisions });
   for (const source of new Set([report.baseline, report.oldestRetained])) {
     // The report verified every ordered digest against its immutable
-    // revision. Only legacy targets have an independent snapshot to check.
+    // revision. For legacy entries also check their snapshot or retired tree digest.
     const record = await readRevision(store, source);
     if (record.recordVersion === 1) continue;
     const { content, media } = await historical(store, source);
     assert.deepEqual(await reconstructHistory(store, view, source), { content, media });
   }
+  const boundary = await store.doc("website/historyBoundary");
+  assert.equal(boundary?.updateTime, report.prunedThrough?.updateTime, "History changed during inspection");
   assert.deepEqual(await store.active(), pointer, "Publication changed during inspection");
   return { releaseId: view.summary.releaseId, updateTime: pointer.updateTime, ...report };
 }
