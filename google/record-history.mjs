@@ -1,8 +1,8 @@
-// Immutable changes accompany format 3 during the comparison period. Keep
-// reconstruction independent of pages so it can prove the same archive.
+// Inverse changes recover record-only revisions and verify the transition
+// against earlier snapshots. Never depend on pages during reconstruction.
 import assert from "node:assert/strict";
 import { canonical, collections, digest, id, sha } from "./release.mjs";
-import { checkIndex, filename } from "./direct-read.mjs";
+import { checkIndex, filename, parseRevision } from "./direct-read.mjs";
 import { pageLimit } from "./content-pages.mjs";
 
 const days90 = 90 * 86400000;
@@ -56,11 +56,7 @@ async function revision(store, source) {
   assert.match(source, sha);
   const doc = await store.doc("websiteRevisions/" + source);
   assert(doc, "Missing history revision");
-  const record = JSON.parse(doc.fields.record.stringValue);
-  assert.equal(record.sourceSha, source);
-  assert.match(record.contentRevision, id);
-  if (record.previousSha !== null) assert.match(record.previousSha, sha);
-  return { doc, record };
+  return { doc, record: parseRevision(doc, source) };
 }
 
 function metadata({ doc, record }) {
@@ -137,7 +133,10 @@ async function walk(store, view, target, visit) {
     seen.add(source);
     const entry = await revision(store, source);
     checkIndex(state.content, entry.record.contentRevision, state.media);
-    if (source === target) return state;
+    if (source === target) {
+      if (entry.record.recordVersion) metadata(entry);
+      return state;
+    }
     if (!entry.doc.fields.history) {
       assert.equal(target, null, "Revision precedes record history");
       return source;

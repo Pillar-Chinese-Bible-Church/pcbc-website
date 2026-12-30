@@ -16,17 +16,21 @@ current records, approval receipt if any, active pointer and lease release.
 An existing body blocks publication instead of overwriting a prior change.
 A rebuild with the same editorial revision creates no change set. The
 [ordinary recovery procedure](../DATA-PUBLISHING.md#failure-handling) still
-uses the complete approved release.
+rebuilds the latest approved release from verified records after the
+[record-only switch](COLLECTIONS.md#record-only-publishing). New revisions
+carry `recordVersion: 1`. Historical reads reverse changes from the current
+head and check the reconstructed digest. Existing revisions keep their
+original snapshot references across the switch.
 
 ## Inspect a deployment
 
 Use Node 22, locked dependencies and an authenticated Google Cloud CLI.
 The inspector issues GET requests only in the production website database.
 It cannot publish, send mail or delete history. It checks current records
-against the approved snapshot and reverses every recorded change back to
+against the approved digest and reverses every recorded change back to
 the last revision before dual writes. It verifies each ordered editorial
 digest, including the media inventory, then compares the baseline and
-retention boundary against their original snapshots. A missing body,
+retention boundary to original snapshots where available. A missing body,
 unverified timestamp, unknown hold or changed pointer stops the report.
 
 ```sh

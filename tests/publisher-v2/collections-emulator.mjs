@@ -28,8 +28,13 @@ try {
   const seed = await fetch(base + ":commit", { method: "POST", redirect: "error",
     headers: { "Content-Type": "application/json" }, body: JSON.stringify({ writes: initial }) });
   assert.equal(seed.status, 200, await seed.text());
+  let recordsOnly = false;
   const store = googleStore(async (url, options) => {
     if (!url.startsWith("https://firestore.googleapis.com/")) return f.request(url, options);
+    if (recordsOnly) {
+      assert(!url.includes("/websiteContentPages/"));
+      assert(!options.body?.includes("/websiteContentPages/"));
+    }
     const prefix = "https://firestore.googleapis.com/v1/" + website + "/documents";
     assert(url.startsWith(prefix));
     const response = await fetch(base + url.slice(prefix.length), { ...options,
@@ -96,5 +101,47 @@ try {
   assert.equal(future.heldPastWindow, 1);
   const audit = await inspectCollections(store, "verify");
   assert.equal(audit.contentRevision, second.contentRevision);
-  console.log("Emulated native reads, history, hold checks, approval, replay and recovery passed", audit.counts);
+
+  // The same database now contains real paged approvals, including media.
+  // Freeze that release and explicitly switch authority without changing an approval.
+  const held = await app("recover", { RECOVERY_RELEASE_ID: restored.releaseId }).rebuild();
+  const recordsPlan = await inspectCollections(store, "records-plan");
+  assert.equal(recordsPlan.releaseId, held.releaseId);
+  const enableRecords = app("rebuild", { COLLECTION_RECORDS: "1", COLLECTION_RELEASE: recordsPlan.releaseId,
+    COLLECTION_PLAN_SHA: recordsPlan.planSha, COLLECTION_BUILD: recordsPlan.build,
+    COLLECTION_UPDATE_TIME: recordsPlan.updateTime });
+  const switched = await enableRecords.rebuild();
+  assert.equal(switched.contentRevision, second.contentRevision);
+  assert.equal(switched.sourceSha, second.sourceSha);
+  recordsOnly = true;
+  assert.equal((await enableRecords.rebuild()).unchanged, true);
+  await verifyNative(approved);
+  const correction = { ...bulletin, baseReleaseId: switched.releaseId, row: first.sermons.items[1], media: {} };
+  const reviewed = await call(portal, "preview", correction);
+  const undo = { ...correction, approvalId: randomUUID(), previewDigest: reviewed.previewDigest };
+  const reverted = await call(portal, "publish", undo);
+  assert.deepEqual(await call(portal, "publish", undo), reverted);
+  assert.equal(reverted.previousSha, second.sourceSha);
+  assert.equal(reverted.contentRevision, saved.contentRevision);
+  const corrected = (await call(history, "revision/" + reverted.sourceSha)).content;
+  assert.deepEqual(corrected, { ...first, sourceSha: reverted.sourceSha });
+  const lessonEdit = { ...lesson, baseReleaseId: reverted.releaseId, row: f.data.content.lessons.items[1] };
+  const review = await call(portal, "preview", lessonEdit);
+  const latest = await call(portal, "publish", { ...lessonEdit, approvalId: randomUUID(), previewDigest: review.previewDigest });
+  assert.equal(latest.previousSha, reverted.sourceSha);
+  assert.deepEqual((await call(history, "revision/" + reverted.sourceSha)).content, corrected);
+  const final = await app("recover", { RECOVERY_RELEASE_ID: latest.releaseId }).rebuild();
+  assert.equal(final.sourceSha, latest.sourceSha);
+  await app("rebuild").rebuild();
+  await verifyNative({ ...f.data.content, sourceSha: latest.sourceSha });
+  const verified = await inspectCollections(store, "records-verify");
+  assert.equal(verified.contentRevision, latest.contentRevision);
+  for (const result of [switched, reverted, latest, final, verified]) {
+    const release = await store.doc("websiteReleases/" + result.releaseId);
+    assert.equal(release.fields.recordVersion.integerValue, "1");
+    assert(!release.fields.contentRoots && !release.fields.contentJson);
+  }
+  recordsOnly = false;
+  assert.deepEqual((await call(history, "revision/" + second.sourceSha)).content, approved);
+  console.log("Emulated native reads, history, holds, approval, replay, correction and recovery passed", audit.counts);
 } finally { f.close(); }

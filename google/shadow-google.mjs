@@ -71,6 +71,11 @@ function transport(settings, request, allowMixed = false) {
   async function select() {
     const pointer = await doc("website/active");
     const { fields } = pointer;
+    if (fields.recordVersion) {
+      assert.deepEqual(fields.recordVersion, { integerValue: "1" });
+      assert.equal(fields.storageFormat.integerValue, "3");
+      assert.match(fields.readRoot.stringValue, id);
+    }
     const data = allowMixed && fields.directVersion.integerValue === "2";
     if (fields.publicationFrozen) assert(fields.publicationFrozen.booleanValue === true && !fields.dataPublisher);
     if (fields.dataPublisher) assert(fields.dataPublisher.booleanValue === true);
@@ -92,7 +97,7 @@ function transport(settings, request, allowMixed = false) {
       reads,
       async doc(path) {
         assert(path === "websiteReleases/" + pin || path === "websiteRevisions/" + revision ||
-          (fields.storageFormat?.integerValue === "3" && /^websiteContentPages\/[0-9a-f]{64}$/.test(path)) ||
+          (!fields.recordVersion && fields.storageFormat?.integerValue === "3" && /^websiteContentPages\/[0-9a-f]{64}$/.test(path)) ||
           (fields.readRoot && /^websiteReadIndexes\/[0-9a-f]{64}$/.test(path)));
         return doc(path);
       },

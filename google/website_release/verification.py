@@ -89,6 +89,10 @@ def marker(host, *, details=False, compatible=False):
         require(capability == "3", "Reader does not support collection storage")
     if storage:
         result["storageFormat"] = storage
+    records = headers.get("X-PCBC-Record-Version")
+    if records is not None:
+        require(records == "1" and storage == "3", "Unknown website record format")
+        result["recordVersion"] = records
     if details:
         version = headers.get("X-PCBC-Direct-Version")
         writer = headers.get("X-PCBC-Writer-Version")

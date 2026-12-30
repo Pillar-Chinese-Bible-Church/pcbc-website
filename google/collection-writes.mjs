@@ -3,15 +3,27 @@
 import assert from "node:assert/strict";
 import { isDeepStrictEqual } from "node:util";
 import { currentRecords, packContent } from "./content-pages.mjs";
-import { sha } from "./release.mjs";
+import { id, sha } from "./release.mjs";
 import { batch } from "./release-store.mjs";
 import { editorial } from "./workspace.mjs";
 import { prepareHistory } from "./record-history.mjs";
 
 export function usesCollections(pointer) {
   const format = pointer.fields.storageFormat;
-  if (format === undefined) return false;
+  if (format === undefined) {
+    assert.equal(pointer.fields.recordVersion, undefined, "Record version requires collection storage");
+    return false;
+  }
   assert.deepEqual(format, { integerValue: "3" }, "Unsupported storage format");
+  return true;
+}
+
+export function usesRecords(pointer) {
+  const { recordVersion, readRoot } = pointer.fields;
+  if (recordVersion === undefined) return false;
+  assert(usesCollections(pointer), "Record storage requires collection storage");
+  assert.match(readRoot?.stringValue, id, "Record storage requires a read index");
+  assert.deepEqual(recordVersion, { integerValue: "1" }, "Unsupported record version");
   return true;
 }
 
@@ -49,11 +61,25 @@ export function currentFieldsMatch(fields, expected) {
   return isDeepStrictEqual(normalized({ mapValue: { fields } }), normalized({ mapValue: { fields: target } }));
 }
 
-export async function stageCollections({ store, pointer, view, content, media, lease, conversion }) {
+export async function stageCollections({ store, pointer, view, content, media, lease, conversion, recordConversion }) {
   const active = usesCollections(pointer);
+  const records = usesRecords(pointer);
+  if (recordConversion !== undefined) {
+    assert(active && !records && !conversion && recordConversion && pointer.fields.publicationFrozen?.booleanValue === true,
+      "Unexpected record migration");
+    assert(isDeepStrictEqual(editorial(content), editorial(view.content)) && isDeepStrictEqual(view.media, media),
+      "Record migration cannot change approved content");
+    const { verifyRecordConversion } = await import("./collection-plan.mjs");
+    const plan = await verifyRecordConversion(store, pointer, view, pointer.fields.websiteBuild.stringValue,
+      recordConversion, lease.check);
+    return { recordVersion: 1, recordPlanSha: plan.planSha, current: new Map(), readRoot: plan.readRoot,
+      maxDocumentBytes: plan.maxDocumentBytes };
+  }
   if (!active && !conversion) return;
   assert(!conversion || (!active && pointer.fields.publicationFrozen?.booleanValue === true));
   const next = editorial(content);
+  // Retain the existing per-record size checks in every mode. Only legacy
+  // releases stage or reference the generated content pages.
   const { roots, pages, maxDocumentBytes } = packContent(next, media);
   const before = active ? currentRecords(editorial(view.content)) : new Map();
   const after = currentRecords(next);
@@ -78,11 +104,12 @@ export async function stageCollections({ store, pointer, view, content, media, l
     current.set(path, { fields, currentDocument: doc ? { updateTime: doc.updateTime } : { exists: false } });
   }, lease);
   const history = editorialChange ? prepareHistory(view, next, media, priorStamps) : undefined;
-  await batch([...pages], ([hash, fields]) => store.stageContentPage(hash, fields, lease), lease);
+  if (!records) await batch([...pages], ([hash, fields]) => store.stageContentPage(hash, fields, lease), lease);
   let readRoot;
-  if (store.stageReadIndex) {
+  if (records || store.stageReadIndex) {
     const { stageReadIndex } = await import("./read-index.mjs");
     readRoot = await stageReadIndex(store, next, media, lease);
   }
-  return { roots, current, history, readRoot, maxDocumentBytes: Math.max(maxDocumentBytes, history?.maxBytes ?? 0) };
+  return { ...(records ? { recordVersion: 1 } : { roots }), current, history, readRoot,
+    maxDocumentBytes: Math.max(maxDocumentBytes, history?.maxBytes ?? 0) };
 }

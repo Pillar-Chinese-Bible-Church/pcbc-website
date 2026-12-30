@@ -15,6 +15,11 @@ from .verification import state
 
 def arguments(args):
     action = args[0]
+    if action in ("records-freeze", "records-activate", "records-abort", "records-reconcile"):
+        _, build, release, pins = arguments(["collections-" + action.split("-")[1], *args[1:]])
+        if pins:
+            pins["COLLECTION_RECORDS"] = "1"
+        return action, build, release, pins
     if action == "collections-reconcile":
         require(len(args) == 6 and re.fullmatch(JOB + r"-[a-z0-9-]+", args[-1]),
                 "Expected collections-reconcile BUILD RELEASE UPDATE_TIME PLAN_SHA EXACT_EXECUTION")
@@ -82,10 +87,17 @@ def runtime(driver, held, armed=None):
 def verify_receipt(active, pins):
     # The independent read-only inspector also compares every current row
     # with the approved snapshot, under a stable Firestore pointer.
-    report = json.loads(run("node", "google/inspect-collections.mjs", "verify"))
+    records = pins.get("COLLECTION_RECORDS") == "1"
+    command = "records-verify" if records else "verify"
+    report = json.loads(run("node", "google/inspect-collections.mjs", command))
     expected = dict(build=pins["COLLECTION_BUILD"], releaseId=pins["COLLECTION_RELEASE"],
                     updateTime=pins["COLLECTION_UPDATE_TIME"], planSha=pins["COLLECTION_PLAN_SHA"],
                     activatedRelease=active["release"])
+    if records:
+        require(active.get("recordVersion") == "1" and report.get("recordVersion") == 1,
+                "Record reader not active")
+        expected.update(baseline=active["revision"], contentRevision=report["contentRevision"],
+                        readRoot=report["readRoot"])
     require(report["build"] == active["build"] and report["releaseId"] == active["release"] and
             report["sourceSha"] == active["revision"] and report["storage"] == 3 and
             report["migration"] == expected, "Migration receipt or public revision mismatch")
@@ -145,7 +157,8 @@ def finish(driver, target, group, frozen, held, pins):
         active, version, enabled, frozen_now = driver.publication_state(compatible=True)
         require(version == "1" and enabled and not frozen_now and
                 active["build"] == frozen["build"] and active["revision"] == frozen["revision"] and
-                active.get("storageFormat") == ("3" if pins else None),
+                active.get("storageFormat") == ("3" if pins else frozen.get("storageFormat")) and
+                active.get("recordVersion") == pins.get("COLLECTION_RECORDS"),
                 "Collection result did not preserve the approved revision and expected storage")
         driver.verify(active["revision"], active["build"])
         return active
@@ -168,19 +181,26 @@ def operate(driver, args):
     require(run("node", "google/check-source.mjs", "--print") == build, "Checkout differs from target build")
     # An operator must still be able to abandon a frozen release after a
     # newer push. The original clean checkout and exact held group must match.
-    if action not in ("collections-abort", "collections-reconcile"):
+    records = action.startswith("records-")
+    reconcile_only = action.endswith("-reconcile")
+    if not action.endswith("-abort") and not reconcile_only:
         driver.guard(target)
     initial = driver.publication_state(compatible=True)
     active = initial[0]
-    if active.get("storageFormat") == "3" and pins:
+    if records:
+        require(active.get("storageFormat") == "3", "Expected collection storage")
+    else:
+        require("recordVersion" not in active, "Record storage already active")
+    converted = active.get("recordVersion") == "1" if records else active.get("storageFormat") == "3"
+    if converted and pins:
         require(active["build"] == build, "Unexpected active collection build")
         driver.verify(active["revision"], build)
-        return reconcile(driver, initial, pins, args[-1] if action == "collections-reconcile" else None)
-    require(action != "collections-reconcile", "Migration is not active, inspect before proceeding")
-    require(active["build"] == build and active["release"] == release and "storageFormat" not in active,
+        return reconcile(driver, initial, pins, args[-1] if reconcile_only else None)
+    require(not reconcile_only, "Migration is not active, inspect before proceeding")
+    require(active["build"] == build and active["release"] == release and not converted,
             "Expected the exact pre-conversion release")
     driver.verify(active["revision"], build)
-    freeze = action == "collections-freeze"
+    freeze = action.endswith("-freeze")
     group, settings = runtime(driver, held=not freeze)
     if freeze:
         require(initial[2] or initial[3], "Expected an enabled writer or complete recovery")
