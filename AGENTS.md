@@ -1,5 +1,115 @@
 # Working on the PCBC website
 
+<!-- BEGIN PCBC SHARED ENGINEERING STANDARDS -->
+
+## Engineering standards
+
+### Understand before changing
+
+- Read the relevant documentation, existing implementation and tests
+  before proposing changes.
+- Check dependencies, shared contracts and downstream consumers,
+  including other PCBC repositories.
+- Distinguish verified facts from assumptions. Ask when a material
+  product decision or requirement is unclear.
+- Preserve existing user changes and unrelated work.
+
+### Design and planning
+
+- For substantial features, present an engineering design before
+  implementation. Include scope, user experience, architecture,
+  alternatives, risks, testing, rollout and rollback.
+- Obtain explicit approval of the engineering design before preparing
+  the detailed execution plan.
+- For visible UI changes, present visual mockups for desktop and mobile
+  where applicable. Include important loading, empty, error and
+  recovery states. Obtain design approval before implementation.
+- Break substantial work into independently verifiable phases.
+  Identify dependencies, parallel work and acceptance criteria.
+- Obtain execution approval before beginning implementation.
+- Small, isolated fixes may use a simplified workflow when they have
+  no material product, security, contract or deployment impact.
+
+### Implementation
+
+- Prefer simple, maintainable solutions consistent with the existing
+  architecture and conventions.
+- Reuse existing components, utilities and patterns before introducing
+  new abstractions or dependencies.
+- Keep changes focused. Avoid unrelated refactoring and formatting.
+- Preserve backward compatibility unless a change has been explicitly
+  agreed upon.
+- Use isolated branches and worktrees for independent concurrent work.
+- Update relevant documentation when behavior or architecture changes.
+
+### Privacy and security
+
+- Use fictional data and offline services for local development
+  and testing whenever possible.
+- Never commit credentials, private keys, authentication tokens,
+  personal information or infrastructure state.
+- Keep sensitive information out of logs, screenshots, test fixtures
+  and AI-generated documentation.
+- Preserve authorization boundaries and least-privilege access.
+- Obtain explicit authorization before interacting with production
+  data, sending real communications or performing destructive actions.
+
+### Testing and review
+
+- Add or update tests for changed behavior, including failure paths
+  and regression coverage.
+- Run focused checks first, followed by the repository's required
+  validation suite.
+- Verify cross-repository contracts when shared behavior changes.
+- For UI changes, compare the implementation against approved designs
+  using actual screenshots.
+- Obtain independent review before merging. Resolve findings and
+  repeat affected checks after revisions.
+- Report failed, skipped and unavailable checks accurately.
+- Never bypass branch protections or required checks.
+
+### Approval and release
+
+- Keep design approval, execution approval, merge approval and
+  production authorization separate.
+- Before requesting merge approval, summarize the changes, exact
+  candidate revisions, test results, review findings, deployment
+  effects and recovery plan.
+- Obtain explicit approval for the identified pull requests and
+  any automatic production releases they trigger.
+- Revalidate affected approvals when the candidate or scope changes.
+- Verify deployment health and expected behavior after release.
+- Stop dependent releases when verification fails.
+- Never assume a successful merge means a successful deployment.
+
+### Documentation and completion
+
+- Preserve important engineering decisions, approved designs,
+  implementation progress and recovery procedures.
+- Record what shipped, how it was verified, remaining risks and
+  deferred work.
+- Review temporary development artifacts and worktrees after completion.
+- Confirm work is integrated and inactive before recommending removal.
+- Keep local branches by default. Obtain separate authorization
+  before cleanup.
+- Never interrupt another developer's active work.
+
+<!-- END PCBC SHARED ENGINEERING STANDARDS -->
+
+## Website-specific engineering rules
+
+- Treat this repository as public. Review all committed content,
+  documentation, fixtures and images for public disclosure.
+- Preserve responsive layouts, accessibility, performance and
+  multilingual behavior.
+- Maintain visual consistency with the established church identity.
+- Preserve compatibility with Portal publishing and event contracts.
+- Keep editorial approval separate from code release approval.
+- Verify representative public pages and publishing behavior after
+  deployment.
+
+## Repository guidance
+
 Use [`$website-development`](.agents/skills/website-development/SKILL.md) to locate the code, content owner and tests for a website task. Read the guides that apply to the change.
 
 | Change | Start here |
