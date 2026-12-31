@@ -93,6 +93,13 @@
       show("disabled",ui.unavailable,true);
       return;
     }
+    const retrying=state==="retry";
+    // Hiding Retry can drop focus to the page. Never interrupt an edit that
+    // started while verification was loading, especially before an Enter key.
+    function restoreFocus() {
+      if (retrying && (document.activeElement===document.body || document.activeElement===retry))
+        (state==="ready"?button:retry).focus();
+    }
     show("loading",ui.loading);
     try {
       const response=await fetch(endpoint,{ headers:{Accept:"application/json"}, cache:"no-store",
@@ -103,6 +110,7 @@
           config.mode!==mode) throw new Error();
     } catch {
       show("retry",ui.unavailable,true);
+      restoreFocus();
       return;
     }
     try {
@@ -112,6 +120,7 @@
       script?.remove();
       show("retry",ui.verificationRetry,true);
     }
+    restoreFocus();
   }
   retry.addEventListener("click",initialize);
   another?.addEventListener("click",()=>{
@@ -172,7 +181,11 @@
         // A previously served form may fetch this script during activation.
         show(another ? "sent" : "ready",ui.success);
       } else if (response.status===400 && result.code==="invalid") return invalid(result.field);
-      else if (result.code==="verification_failed") show("retry",ui.verificationRetry,true);
+      else if (response.status===503 && result.code==="verification_unavailable") {
+        show("retry",ui.verificationUnavailable || ui.verificationRetry,true);
+        retry.focus();
+        return;
+      } else if (result.code==="verification_failed") show("retry",ui.verificationRetry,true);
       else if (result.code==="rate_limited") show("ready",ui.rateLimited,true);
       else show("ready",ui.error,true);
     } catch { show("ready",ui.error,true); }

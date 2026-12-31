@@ -183,7 +183,8 @@ async function googleForm(page) {
     body:`const script=document.createElement("script");
       script.src="https://www.gstatic.com/recaptcha/fixture.js";
       document.head.appendChild(script);
-      window.grecaptcha={enterprise:{ready:f=>script.onload=f,execute:async()=>'fixture-token'}};`,
+      const ready=new Promise(resolve=>script.onload=resolve);
+      window.grecaptcha={enterprise:{ready:f=>ready.then(f),execute:async()=>'fixture-token'}};`,
   }));
   await page.route("https://www.gstatic.com/recaptcha/fixture.js",route=>route.fulfill({
     contentType:"application/javascript",
@@ -220,6 +221,59 @@ for (const [lang,prefix] of [["zh-Hans",""],["zh-Hant","/zh-hant"],["en","/en"]]
     await expect(button).toHaveText(label);
     await expect(status).toHaveText(fallback);
     await expect(page.locator("#giving-email")).toBeVisible();
+  });
+
+  test(lang+" contact distinguishes verification outage from a lost acknowledgement",async({page})=>{
+    await googleForm(page);
+    let posts=0, reads=0;
+    const delayed=Promise.withResolvers();
+    await page.route(form,async route=>{
+      const method=route.request().method();
+      if(method==="OPTIONS")return route.fulfill({status:204,headers});
+      if(method==="GET"){
+        reads++;
+        if(reads===2)return route.fulfill({headers,status:503,json:{code:"unavailable"}});
+        if(reads===3)await delayed.promise;
+        return route.fulfill({headers,json:{code:"ready",mode:"production",siteKey:"offline"}});
+      }
+      if(++posts===1)return route.fulfill({headers,status:503,json:{code:"verification_unavailable"}});
+      return route.abort();
+    });
+    await page.goto(live+prefix+"/contact/");
+    const contact=page.locator("#contact-form"), submit=contact.locator("[type=submit]");
+    const message=page.locator("#contact-message"), status=page.locator("#contact-status");
+    const retry=page.locator("#contact-retry");
+    await page.locator("#contact-name").fill("Alex Chen");
+    await page.locator("#contact-email").fill("alex@example.test");
+    await page.locator("#contact-topic").selectOption("visit");
+    const text="I’m planning my first visit. Where should I park?";
+    await message.fill(text);
+    await submit.press("Enter");
+    await expect(retry).toBeFocused();
+    await expect(submit).toBeDisabled();
+    await expect(status).toHaveText(await contact.getAttribute("data-verification-unavailable"));
+    await expect(message).toHaveValue(text);
+    await retry.press("Enter");
+    await expect(status).toHaveText(await contact.getAttribute("data-unavailable"));
+    await expect(retry).toBeFocused();
+    await retry.press("Enter");
+    await expect(retry).toBeHidden();
+    if(lang==="en")await message.focus();
+    delayed.resolve();
+    await expect(submit).toBeEnabled();
+    if(lang==="en"){
+      await expect(message).toBeFocused();
+      await page.keyboard.press("Enter");
+      await expect(message).toHaveValue(/\n/);
+      await message.fill(text);
+    }else await expect(submit).toBeFocused();
+    expect(posts).toBe(1);
+    await submit.press("Enter");
+    await expect(status).toBeFocused();
+    await expect(status).toHaveText(await contact.getAttribute("data-error"));
+    await expect(message).toHaveValue(text);
+    await expect(retry).toBeHidden();
+    expect(posts).toBe(2);
   });
 
   test(lang+" contact form loads verification under enforced CSP, switches language and clears a successful submission",async({page})=>{
