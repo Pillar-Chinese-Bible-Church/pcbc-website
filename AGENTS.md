@@ -100,6 +100,10 @@
 
 - Treat this repository as public. Review all committed content,
   documentation, fixtures and images for public disclosure.
+- Keep personal details private by default. For public photos and
+  biographies, confirm permission for the exact content and follow
+  the [static content guidance](README.md#static-content-in-git).
+  Remove sensitive metadata from images before committing them.
 - Preserve responsive layouts, accessibility, performance and
   multilingual behavior.
 - Maintain visual consistency with the established church identity.
