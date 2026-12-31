@@ -94,6 +94,12 @@
       return;
     }
     const retrying=state==="retry";
+    // Hiding Retry can drop focus to the page. Never interrupt an edit that
+    // started while verification was loading, especially before an Enter key.
+    function restoreFocus() {
+      if (retrying && (document.activeElement===document.body || document.activeElement===retry))
+        (state==="ready"?button:retry).focus();
+    }
     show("loading",ui.loading);
     try {
       const response=await fetch(endpoint,{ headers:{Accept:"application/json"}, cache:"no-store",
@@ -104,16 +110,17 @@
           config.mode!==mode) throw new Error();
     } catch {
       show("retry",ui.unavailable,true);
+      restoreFocus();
       return;
     }
     try {
       await loadVerification();
       show("ready",ui.verification);
-      if (retrying) button.focus();
     } catch {
       script?.remove();
       show("retry",ui.verificationRetry,true);
     }
+    restoreFocus();
   }
   retry.addEventListener("click",initialize);
   another?.addEventListener("click",()=>{

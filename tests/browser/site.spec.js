@@ -225,11 +225,17 @@ for (const [lang,prefix] of [["zh-Hans",""],["zh-Hant","/zh-hant"],["en","/en"]]
 
   test(lang+" contact distinguishes verification outage from a lost acknowledgement",async({page})=>{
     await googleForm(page);
-    let posts=0;
-    await page.route(form,route=>{
+    let posts=0, reads=0;
+    const delayed=Promise.withResolvers();
+    await page.route(form,async route=>{
       const method=route.request().method();
       if(method==="OPTIONS")return route.fulfill({status:204,headers});
-      if(method==="GET")return route.fulfill({headers,json:{code:"ready",mode:"production",siteKey:"offline"}});
+      if(method==="GET"){
+        reads++;
+        if(reads===2)return route.fulfill({headers,status:503,json:{code:"unavailable"}});
+        if(reads===3)await delayed.promise;
+        return route.fulfill({headers,json:{code:"ready",mode:"production",siteKey:"offline"}});
+      }
       if(++posts===1)return route.fulfill({headers,status:503,json:{code:"verification_unavailable"}});
       return route.abort();
     });
@@ -248,7 +254,19 @@ for (const [lang,prefix] of [["zh-Hans",""],["zh-Hant","/zh-hant"],["en","/en"]]
     await expect(status).toHaveText(await contact.getAttribute("data-verification-unavailable"));
     await expect(message).toHaveValue(text);
     await retry.press("Enter");
-    await expect(submit).toBeFocused();
+    await expect(status).toHaveText(await contact.getAttribute("data-unavailable"));
+    await expect(retry).toBeFocused();
+    await retry.press("Enter");
+    await expect(retry).toBeHidden();
+    if(lang==="en")await message.focus();
+    delayed.resolve();
+    await expect(submit).toBeEnabled();
+    if(lang==="en"){
+      await expect(message).toBeFocused();
+      await page.keyboard.press("Enter");
+      await expect(message).toHaveValue(/\n/);
+      await message.fill(text);
+    }else await expect(submit).toBeFocused();
     expect(posts).toBe(1);
     await submit.press("Enter");
     await expect(status).toBeFocused();
