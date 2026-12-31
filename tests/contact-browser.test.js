@@ -71,16 +71,20 @@ test("a duplicate click never repeats delivery, including with the previous form
 });
 
 test("uncertain delivery and rejected tokens preserve fields and never trigger automatic replay",async()=>{
-  for(const result of ["send_failed","timeout","verification_failed","rate_limited"]){
+  for(const result of ["send_failed","timeout","unavailable","verification_failed","verification_unavailable","rate_limited"]){
     const ui=await page({result});
     ui.submit();await setImmediate();
     assert.deepEqual(ui.tokens,["token-0"]);
     assert.equal(ui.message.value,"Sunday visit question");
-    if(result==="verification_failed"){
+    if(result==="verification_failed" || result==="verification_unavailable"){
+      // A cached template has only the existing localized retry text.
+      assert.equal(ui.status.textContent,"Retry");
       assert.ok(!ui.retry.hidden && ui.button.disabled);
       await ui.restart();
     }
+    if(["send_failed","timeout","unavailable"].includes(result)) assert.equal(ui.status.textContent,"Error");
     assert.ok(!ui.button.disabled);
+    assert.deepEqual(ui.tokens,["token-0"]);
     ui.submit();await setImmediate();
     assert.deepEqual(ui.tokens,["token-0","token-1"]);
   }

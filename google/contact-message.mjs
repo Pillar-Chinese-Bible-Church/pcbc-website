@@ -54,10 +54,15 @@ export async function handleContact(request, { host, apiKey, address, reserve, s
     if (!await reserve(ip)) return reply(429, "rate_limited", {}, { "Retry-After": String(RATE_LIMIT_SECONDS) });
 
     const verification = await assessment.verify(token);
-    if (!verification.ok) return reply(503, "unavailable");
+    if (!verification.ok) return reply(503, "verification_unavailable");
     const challenge = await verification.json();
     if (!challenge.success || challenge.hostname !== url.hostname || challenge.action !== "contact") return reply(403, "verification_failed");
+  } catch {
+    // Reservations and verification run before any mail handoff.
+    return reply(503, "verification_unavailable");
+  }
 
+  try {
     const response = await send("https://api.resend.com/emails", {
       method: "POST",
       headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },

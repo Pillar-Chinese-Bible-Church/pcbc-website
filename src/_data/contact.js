@@ -1,6 +1,7 @@
 // Reviewed interface copy for all contact form states.
 export default {
   "zh-Hans": {
+    verificationUnavailable: "验证未能完成。留言尚未发送，您填写的内容仍在这里。",
     retryVerification: "重新验证", verificationRetry: "验证未能完成。请点击“重新验证”，或直接发送邮件。",
     title: "联系我们", intro: "想了解教会、参加聚会，或有问题想聊聊？欢迎与我们联系。",
     name: "姓名", email: "电子邮箱", topic: "想咨询什么？", chooseTopic: "请选择主题",
@@ -15,6 +16,7 @@ export default {
     visitTitle: "欢迎来参加主日崇拜", address: "地址", directions: "查看路线", home: "← 回到首页",
   },
   "zh-Hant": {
+    verificationUnavailable: "驗證未能完成。留言尚未送出，您填寫的內容仍在這裡。",
     retryVerification: "重新驗證", verificationRetry: "驗證未能完成。請點擊「重新驗證」，或直接發送郵件。",
     title: "聯絡我們", intro: "想了解教會、參加聚會，或有問題想聊聊？歡迎與我們聯絡。",
     name: "姓名", email: "電子信箱", topic: "想詢問什麼？", chooseTopic: "請選擇主題",
@@ -29,6 +31,7 @@ export default {
     visitTitle: "歡迎來參加主日崇拜", address: "地址", directions: "查看路線", home: "← 回到首頁",
   },
   en: {
+    verificationUnavailable: "Verification couldn’t finish. Your message wasn’t sent. Your text is still here.",
     retryVerification: "Try verification again", verificationRetry: "Verification could not finish. Try verification again, or email us directly.",
     title: "Contact Us", intro: "Curious about the church, joining a gathering, or have a question? We would love to hear from you.",
     name: "Name", email: "Email address", topic: "What would you like to ask about?", chooseTopic: "Choose a topic",

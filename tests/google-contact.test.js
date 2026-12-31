@@ -73,6 +73,7 @@ test("public candidate cannot send and ambiguous or failed providers never retry
     } });
     const response = await fn(input(), { ip:good });
     assert.equal(response.status, status);
+    assert.deepEqual(await response.json(), { code:status === 503 ? "unavailable" : "send_failed" });
     assert.equal(n, 1);
     assert.equal(response.headers.get("cache-control"), "no-store");
   }

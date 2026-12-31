@@ -21,6 +21,8 @@ Keep both secrets on the delivery service only. The form needs assessment permis
 - [Google reCAPTCHA](google/assessment.mjs) must return a valid token for `pillarcbc.org`, action `contact` and score from 0.5 to 1. Verification, rate limits and the fixed recipient are server enforced.
 - Keep the Resend sending domain verified and preserve its DNS records alongside Google mail records. The domain's DNS provider does not deliver form mail.
 
+A 503 with `verification_unavailable` means a reservation or verification check failed before mail handoff. The form keeps the text and offers verification again. This checks readiness only. The visitor must press Send to obtain a fresh token and submit. A lost response, a legacy `unavailable` result or a provider error leaves delivery uncertain. Never automatically replay a submission.
+
 ## Rendering and rollout
 
 Eleventy renders [the form](src/contact.njk) and [its browser script](src/assets/contact.js) directly. A local build uses the placeholder public key `offline`. The direct renderer passes the configured public key and includes it in the preview fingerprint. The secret keys stay on the form service.

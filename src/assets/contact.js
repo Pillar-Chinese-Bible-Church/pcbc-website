@@ -93,6 +93,7 @@
       show("disabled",ui.unavailable,true);
       return;
     }
+    const retrying=state==="retry";
     show("loading",ui.loading);
     try {
       const response=await fetch(endpoint,{ headers:{Accept:"application/json"}, cache:"no-store",
@@ -108,6 +109,7 @@
     try {
       await loadVerification();
       show("ready",ui.verification);
+      if (retrying) button.focus();
     } catch {
       script?.remove();
       show("retry",ui.verificationRetry,true);
@@ -172,7 +174,11 @@
         // A previously served form may fetch this script during activation.
         show(another ? "sent" : "ready",ui.success);
       } else if (response.status===400 && result.code==="invalid") return invalid(result.field);
-      else if (result.code==="verification_failed") show("retry",ui.verificationRetry,true);
+      else if (response.status===503 && result.code==="verification_unavailable") {
+        show("retry",ui.verificationUnavailable || ui.verificationRetry,true);
+        retry.focus();
+        return;
+      } else if (result.code==="verification_failed") show("retry",ui.verificationRetry,true);
       else if (result.code==="rate_limited") show("ready",ui.rateLimited,true);
       else show("ready",ui.error,true);
     } catch { show("ready",ui.error,true); }

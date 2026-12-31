@@ -73,10 +73,29 @@ test("provider rejection, malformed responses and network failure never report s
     t.mock.restoreAll();
   }
 });
+test("an outage before handoff has a distinct code and never calls the mail provider", async () => {
+  for (const verify of [
+    async () => new Response(null, {status:503}),
+    async () => { throw Error("private details"); },
+    async () => new Response("invalid json"),
+  ]) {
+    let calls = 0;
+    const response = await handleContact(request(), setup({
+      assessment:{siteKey:"public-sitekey", verify},
+      send:async () => { calls++; },
+    }));
+    assert.equal(calls, 0);
+    assert.equal(response.status, 503);
+    assert.deepEqual(await response.json(), {code:"verification_unavailable"});
+  }
+});
+
 test("limiter failure or exhausted quota never reaches verification or delivery", async t => {
   const calls = mockNetwork(t);
-  for(const reserve of [undefined, async()=>{throw new Error("counter unavailable");}])
-    assert.equal((await onRequest({request:request(),env:setup({reserve})})).status,503);
+  assert.equal((await handleContact(request(),setup({reserve:undefined}))).status,503);
+  const response=await handleContact(request(),setup({reserve:async()=>{throw Error("counter unavailable");}}));
+  assert.equal(response.status,503);
+  assert.deepEqual(await response.json(),{code:"verification_unavailable"});
   const denied=await onRequest({request:request(),env:setup({reserve:async()=>false})});
   assert.equal(denied.status,429);
   assert.equal(denied.headers.get("Retry-After"),"60");
