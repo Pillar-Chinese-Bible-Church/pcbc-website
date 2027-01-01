@@ -23,11 +23,12 @@ Run `npm run test:browser -- tests/browser/archive-loading.spec.js tests/browser
 
 ## Writing efficient tests
 
-- **Name the regression.** Look for a test that already exercises the behavior. Add a labeled input to an existing case when the expected rule is the same. Keep separate coverage for independent failures such as a stale approval and a failed upload.
-- **Choose the smallest test that can catch it.** Test data rules in Node, generated links and metadata against rendered output, and browser behavior such as focus and navigation in Playwright. Keep a real render when the output itself is under test.
-- **Reuse expensive setup safely.** Share a starting render only for identical inputs. Copy mutable files, buffers and records for each test, as in the [publisher fixture](publisher-v2/fixture.mjs). Keep workers independent and verify cache misses still reach the [real renderer](direct-fallback.test.js).
-- **Control time.** Use a fixed clock for date boundaries. For retries, record the requested delays and assert their sequence and final outcome without sleeping. See the [storage tests](release-store.test.js).
-- **Measure and preserve coverage.** Find the slowest cases in the test output. Repeat the same focused command before and after with comparable cache and worker settings. Report timings and test counts. Before removing a case, identify where the same failure is still caught, including affected languages and publishing paths. Never skip cases or weaken assertions for speed.
+- **Name the regression.** Find the closest existing test. Extend it with a labeled input when only the data changes. Give independent failures distinct assertions and names.
+- **Choose the smallest test that can catch it.** Check data rules in Node and generated links and metadata against real rendered output. Keep complete browser journeys for critical paths and interactions such as keyboard navigation, focus and responsive menus. Test content variations against the built pages when no interaction changes.
+- **Keep tests independent.** Share a starting render only for identical inputs. Copy mutable files, buffers and records for each test, as in the [publisher fixture](publisher-v2/fixture.mjs). Keep workers independent and verify cache misses still reach the [real renderer](direct-fallback.test.js).
+- **Control time.** Use a fixed clock for date boundaries. For application retries, record the requested delays and assert their sequence and final outcome as in the [storage tests](release-store.test.js). After navigating, wait for the expected page or focus change. Avoid fixed sleeps. Never mask a race with test retries or longer timeouts. Never skip cases or weaken assertions for speed.
+- **Prove coverage.** Before moving or deleting a case, name the surviving test and assertion that catch the same regression for each affected language, viewport, render mode and publishing path. Keep the original until the replacement can detect the failure.
+- **Measure the cost.** For substantial changes, report test counts by layer and before-and-after timings with the same workers and cache conditions. Look for repeated setup and slow waits. When CI changes, include elapsed time and total runner minutes. Keep private data out of diagnostics.
 
 ## Run the full checks
 
