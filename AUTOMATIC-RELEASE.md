@@ -2,13 +2,9 @@
 
 The [release profile](google/website_release/__init__.py) is `data`. Ordinary Portal publications save approved changes in Firestore. Only a website code release needs to build a full base. See [data-only publishing and rollback](DATA-PUBLISHING.md).
 
-The [record storage switch](google/COLLECTIONS.md#switch-from-paged-storage)
-is a separate operator action. After activation, verify
-`X-PCBC-Record-Version: 1` on both origins and keep it through every
-recovery or rebuild. Never deploy or restore a pre-switch image that
-requires content pages.
+Check `X-PCBC-Record-Version: 1` on both origins. Keep [record storage](google/COLLECTIONS.md#switch-from-paged-storage) compatible through every recovery and rebuild. Never deploy or restore an image that requires content pages.
 
-A reviewed merge to `main` starts the **production-website** trigger in [Cloud Build](https://console.cloud.google.com/cloud-build/builds?project=pcbc-production). Cloud Build deploys the website to Cloud Run. GitHub Actions runs read-only checks on pull requests and manual requests. The [Portal](PORTAL-PUBLISHING.md) is the publishing authority for public records. The protected historical branch is outside the publishing workflow. The public reader keeps the marker field `branch: "live"` to identify production for existing clients. Its revision identifies the active editorial version. A code deployment can change the build and release ID while preserving this revision.
+A reviewed merge to `main` starts the **production-website** trigger in [Cloud Build](https://console.cloud.google.com/cloud-build/builds?project=pcbc-production). The release driver checks the push and the active build before deciding whether to deploy to Cloud Run. GitHub Actions runs read-only checks on pull requests and manual requests. The [Portal](PORTAL-PUBLISHING.md) is the publishing authority for public records. The public reader keeps the marker field `branch: "live"` to identify production for existing clients. Its revision identifies the active editorial version. A code deployment can change the build and release ID while preserving this revision.
 
 | Change | Result |
 |---|---|
@@ -21,7 +17,7 @@ A reviewed merge to `main` starts the **production-website** trigger in [Cloud B
 
 Keep independent review, branch protection and the required `check` status. Verify the global `production-website` trigger in `pcbc-production` and confirm no other release or conflicting approval is underway. Record the current release, build and editorial revision. Use the [static file map](README.md#static-content-in-git) for routine copy and images. Inspect the [source inventory](google/source-inventory.mjs) when editing nested documentation. Deeper Markdown paths still count as build inputs. The Docker build excludes the same top-level Google documentation.
 
-The one-time migration is complete. Do not restore the retired publishing workflows or bootstrap the live database from Git. Preserve the historical seed, original media, exact approval history and subscriber decisions.
+Keep GitHub checks read-only. Never initialize the live database from Git. Preserve the seed, original media, exact approval history and subscriber decisions.
 
 For a code change, run the [pull request checks](.github/workflows/check.yml) with Node 22 and the locked dependencies. Use a clean checkout of the exact commit under review. The packaged reader tests in `npm run check` compare files with the committed source inventory.
 
@@ -36,13 +32,13 @@ npx --no-install playwright install --with-deps chromium
 npm run test:browser
 ```
 
-Run `npm run test:rehearsal` separately for historical Pages, mirror, comparison and Portal PR fixtures. Keep the old mirror adapters out of the publisher.
+Run `npm run test:rehearsal` separately for compatibility fixtures. Keep mirror adapters out of the publisher.
 
 ## Ordinary deployments
 
 The infrastructure-managed trigger checks the push, build and trigger identities, clones the public main branch into an isolated directory and takes a generation-guarded deployment lock. The [release driver](google/website_release/cloud_build.py) checks the origin, clean checkout, commit and [push plan](google/release-plan.mjs) before staging. A superseded build cannot deploy an older commit. Cloud Build uses the short-lived credentials of `website-releaser@pcbc-production.iam.gserviceaccount.com`. It needs registry writes, read/update on the public reader, form and three private services, read/update/run on website-mirror and the existing scoped impersonation permissions for their runtime identities. The public checkout needs no GitHub token. No subscriber job invocation, DNS administration or direct secret access is needed.
 
-For the one-time handoff, drain any existing GitHub release before merging. The trigger skips the old revision while `.github/workflows/main-release.yml` exists and stops if both release drivers are present. Remove that workflow and introduce the Cloud Build driver in the same merge. After verifying activation, retire the old Google identity binding for GitHub. To pause future code deployments, disable the Cloud Build trigger through infrastructure. Keep the GitHub deployment disabled.
+To change or pause the trigger, coordinate a separate Infra PR with the infrastructure operator. Merging that PR publishes the configuration. The operator prepares a saved Terraform plan locally, obtains explicit approval in chat and applies the exact plan once. Verify the installed trigger before the next Website merge. Keep GitHub deployment disabled. Re-enabling a trigger does not replay a missed push.
 
 1. The deployer checks both public markers, the current contact script, runtime identities, digests, settings and traffic. It builds `canonical-rendered` for the reader, `delivery` for the form and `direct-v2` for all three private services and the `website-mirror` job. The three image builds, offline checks and pushes run concurrently. BuildKit can reuse layers from the verified serving digests. The first build may have a cold cache. Runtime descriptions and language checks run in parallel. The full pull request suites stay off the deployment path. All three packages must pass before any incoming tags move. Traffic changes, rollback checks and the publishing handoff remain serialized. Keep the [four reviewed retention module hashes and image digest](google/website_release/retention-data.json) together. A conflicting `pcbc-retention-source-v2` or legacy `pcbc-retention-source` tag stops its build. Investigate the digest before retrying. Only incoming, live and rollback tags rotate automatically.
 2. Before replacing an enabled writer, the deployer temporarily switches the **current** job to `recover`, pins `RECOVERY_RELEASE_ID` and waits for that exact execution. It restores `PUBLISHER_MODE=rebuild` and removes the pin. The latest approved content stays public as a frozen full release. New approvals and expiry writes pause. An existing verified freeze needs no second recovery.
@@ -78,6 +74,6 @@ An active data release requires its matching [data-capable reader and publisher]
 
 ## Private-service access gate
 
-Before first deployment, before enabling automated releases and after any IAM change, the infrastructure operator must verify the effective invoker policy. Check the three private services with `gcloud run services get-iam-policy SERVICE --project=pcbc-production --region=us-west1`, the job with `gcloud run jobs get-iam-policy website-mirror --project=pcbc-production --region=us-west1`, and inherited project or group grants. Confirm only the intended principals in the [private service table](DIRECT-PUBLISHING.md) have routine invocation rights. Reject public access, broad authenticated-user grants, legacy invokers or unexpected overrides. Check the invoker IAM setting is enabled. Prove allowed callers and denial of unrelated identities with read-only probes. Review expiry and job invocation policy without running a mutation. Record the evidence before proceeding.
+Before enabling releases and after any IAM change, the infrastructure operator must verify the effective invoker policy. Check the three private services with `gcloud run services get-iam-policy SERVICE --project=pcbc-production --region=us-west1`, the job with `gcloud run jobs get-iam-policy website-mirror --project=pcbc-production --region=us-west1`, and inherited project or group grants. Confirm only the intended principals in the [private service table](DIRECT-PUBLISHING.md) have routine invocation rights. Reject public access, broad authenticated-user grants, legacy invokers or unexpected overrides. Check the invoker IAM setting is enabled. Prove allowed callers and denial of unrelated identities with read-only probes. Review expiry and job invocation policy without running a mutation. Record the evidence before proceeding.
 
 The existing release identity has service get/update permissions but lacks getIamPolicy. Keep policy inspection with the operator. During deployment the release driver independently rejects a disabled invoker check in the service description and requires anonymous GET requests to all three private services to return 401 or 403 before and after staging. A public 200, redirect, application 404 or unavailable service blocks release. These checks cannot detect an unintended named or inherited principal.
